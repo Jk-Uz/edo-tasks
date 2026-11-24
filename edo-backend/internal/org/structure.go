@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"edo-backend/internal/history"
 	"edo-backend/internal/httpx"
 	"edo-backend/internal/i18n"
+	"edo-backend/internal/response"
 )
 
 type Service struct {
@@ -204,7 +206,7 @@ func (s *Service) CreateOrganization(ctx context.Context, actor int64, lang stri
 			*in.Code, name, short, *in.TypeID, in.ParentID, in.CuratorUnitID,
 			in.InStaff == nil || *in.InStaff, in.Active == nil || *in.Active), lang)
 		if _, dup := httpx.IsUnique(err); dup {
-			return httpx.Invalid("code %q is already used", *in.Code)
+			return &response.AppError{Status: http.StatusBadRequest, Code: i18n.MsgCodeTaken}
 		}
 		return err
 	})
@@ -355,7 +357,7 @@ func (s *Service) CreatePosition(ctx context.Context, actor int64, lang string, 
 		 values ($1, $2, $3, $4, $5, $6) returning `+positionColumns,
 		*in.Code, name, *in.Category, rank, emptyToNil(in.DefaultRole), in.Active == nil || *in.Active), lang)
 	if _, dup := httpx.IsUnique(err); dup {
-		return nil, httpx.Invalid("code %q is already used", *in.Code)
+		return nil, &response.AppError{Status: http.StatusBadRequest, Code: i18n.MsgCodeTaken}
 	}
 	if err != nil {
 		return nil, err
@@ -604,7 +606,7 @@ func (s *Service) UpdateUnit(ctx context.Context, actor, id int64, lang string, 
 				return err
 			}
 			if staff > 0 || children > 0 {
-				return httpx.Conflict("the unit has %d active employee(s) and %d active sub-unit(s); move them first", staff, children)
+				return &response.AppError{Status: http.StatusConflict, Code: i18n.MsgUnitBusy} // BR-080
 			}
 		}
 		var name []byte
@@ -664,7 +666,7 @@ func (s *Service) MoveUnit(ctx context.Context, actor, id int64, newParent *int6
 				return httpx.Invalid("parentId must be an active unit of the same organisation")
 			}
 			if inSubtree {
-				return httpx.Invalid("a unit cannot be moved under itself or its own sub-unit")
+				return &response.AppError{Status: http.StatusBadRequest, Code: i18n.MsgUnitCycle} // BR-079
 			}
 		}
 		if _, err := tx.Exec(ctx, `update org_unit set parent_id = $2, updated_at = now() where id = $1`, id, newParent); err != nil {

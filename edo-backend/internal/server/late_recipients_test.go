@@ -96,7 +96,7 @@ func TestLateRecipients(t *testing.T) {
 	}
 
 	for _, bad := range []any{[]string{}, []string{"EVERYONE"}, []string{"GIVER", "GIVER"}, "GIVER"} {
-		w.admin.fails(fmt.Sprintf("recipients %v", bad), "PUT", "/settings/reminder.late_recipients", map[string]any{"value": bad}, 400, "ERR-VALIDATION")
+		w.admin.fails(fmt.Sprintf("recipients %v", bad), "PUT", "/settings/reminder.late_recipients", map[string]any{"value": bad}, 400, "SET-RECIPIENTS")
 	}
 	var all map[string]json.RawMessage
 	w.admin.ok("GET", "/settings/", nil, &all)

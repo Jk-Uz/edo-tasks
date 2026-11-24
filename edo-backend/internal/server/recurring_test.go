@@ -442,7 +442,7 @@ func TestTelegram(t *testing.T) {
 	k.fails("link before setup", "POST", "/me/telegram/link", nil, 409, "ERR-CONFLICT")
 
 	// The token is a secret: stored encrypted, never shown, never in the audit log.
-	a.fails("something that is not a token", "PUT", "/settings/telegram.bot_token", map[string]any{"value": "hello"}, 400, "ERR-VALIDATION")
+	a.fails("something that is not a token", "PUT", "/settings/telegram.bot_token", map[string]any{"value": "hello"}, 400, "SET-TOKEN")
 	a.ok("PUT", "/settings/telegram.bot_token", map[string]any{"value": bot.token}, nil)
 	a.ok("PUT", "/settings/telegram.enabled", map[string]any{"value": true}, nil)
 	var all map[string]json.RawMessage

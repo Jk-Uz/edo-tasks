@@ -216,7 +216,8 @@ func TestSettings(t *testing.T) {
 		"telegram.detail_level": "EVERYTHING", "app.timezone": "Mars/Olympus",
 	}
 	for k, v := range bad {
-		if status, env := set(k, v); status != 400 || env.Code != "ERR-VALIDATION" {
+		// Each refusal is a message the administrator reads in their language (SET-...).
+		if status, env := set(k, v); status != 400 || !strings.HasPrefix(env.Code, "SET-") || strings.HasPrefix(env.Reason, "SET-") {
 			t.Errorf("%s = %v accepted: %d %s", k, v, status, env.Code)
 		}
 	}
@@ -510,8 +511,8 @@ func TestUnitTree(t *testing.T) {
 	}
 
 	// A unit cannot go under itself or its own descendant.
-	a.fails("move under itself", "POST", fmt.Sprintf("/org-units/%d/move", s.depA), map[string]any{"parentId": s.depA}, 400, "ERR-VALIDATION")
-	a.fails("move under own descendant", "POST", fmt.Sprintf("/org-units/%d/move", s.depA), map[string]any{"parentId": s.sectionA1}, 400, "ERR-VALIDATION")
+	a.fails("move under itself", "POST", fmt.Sprintf("/org-units/%d/move", s.depA), map[string]any{"parentId": s.depA}, 400, "MSG-15")
+	a.fails("move under own descendant", "POST", fmt.Sprintf("/org-units/%d/move", s.depA), map[string]any{"parentId": s.sectionA1}, 400, "MSG-15")
 	same("after refused moves", closureOf(t, e, names), want(append(self,
 		"R>A:1", "R>B:1", "R>dA:2", "R>dB:2", "R>A1:3", "A>dA:1", "A>A1:2", "B>dB:1", "dA>A1:1")...))
 
@@ -526,11 +527,11 @@ func TestUnitTree(t *testing.T) {
 		"R>A:1", "R>B:1", "R>dB:2", "B>dB:1", "dA>A1:1")...))
 
 	// A unit with active sub-units or staff cannot be made inactive (BR-080).
-	a.fails("deactivate a unit with sub-units", "PATCH", fmt.Sprintf("/org-units/%d", s.deptA), map[string]any{"active": false}, 409, "ERR-CONFLICT")
+	a.fails("deactivate a unit with sub-units", "PATCH", fmt.Sprintf("/org-units/%d", s.deptA), map[string]any{"active": false}, 409, "MSG-14")
 	var emp idOnly
 	a.ok("POST", "/employees", map[string]any{"fullName": "Saidov O.", "login": "saidov.o"}, &emp)
 	a.ok("POST", fmt.Sprintf("/employees/%d/employments", emp.ID), map[string]any{"unitId": s.sectionA1, "positionId": s.specPos}, nil)
-	a.fails("deactivate a unit with staff", "PATCH", fmt.Sprintf("/org-units/%d", s.sectionA1), map[string]any{"active": false}, 409, "ERR-CONFLICT")
+	a.fails("deactivate a unit with staff", "PATCH", fmt.Sprintf("/org-units/%d", s.sectionA1), map[string]any{"active": false}, 409, "MSG-14")
 	a.ok("PATCH", fmt.Sprintf("/org-units/%d", s.depA), map[string]any{"active": false, "staffCount": 4}, nil)
 	a.fails("new unit under an inactive parent", "POST", "/org-units",
 		map[string]any{"organizationId": s.org, "name": name("x"), "typeId": s.unitType, "parentId": s.depA}, 400, "ERR-VALIDATION")
@@ -576,9 +577,9 @@ func TestEmployeesWorkplacesAndRoles(t *testing.T) {
 	if k.HasPassword || k.Status != "ACTIVE" {
 		t.Fatalf("new employee: %+v", k)
 	}
-	a.fails("login taken (other case)", "POST", "/employees", map[string]any{"fullName": "x", "login": "KARIMOV.A"}, 400, "ERR-VALIDATION")
+	a.fails("login taken (other case)", "POST", "/employees", map[string]any{"fullName": "x", "login": "KARIMOV.A"}, 400, "MSG-17")
 	a.fails("pinfl taken", "POST", "/employees", map[string]any{"fullName": "x", "login": "other1", "pinfl": pinfl}, 400, "ERR-VALIDATION")
-	a.fails("email taken (other case)", "POST", "/employees", map[string]any{"fullName": "x", "login": "other2", "email": "karimov@EXAMPLE.uz"}, 400, "ERR-VALIDATION")
+	a.fails("email taken (other case)", "POST", "/employees", map[string]any{"fullName": "x", "login": "other2", "email": "karimov@EXAMPLE.uz"}, 400, "MSG-17")
 	a.fails("bad pinfl", "POST", "/employees", map[string]any{"fullName": "x", "login": "other3", "pinfl": "123"}, 400, "ERR-VALIDATION")
 	a.fails("short password", "POST", "/employees", map[string]any{"fullName": "x", "login": "other4", "password": "short"}, 400, "ERR-VALIDATION")
 	a.fails("login change", "PATCH", fmt.Sprintf("/employees/%d", k.ID), map[string]any{"login": "new"}, 400, "ERR-VALIDATION")
@@ -660,8 +661,8 @@ func TestEmployeesWorkplacesAndRoles(t *testing.T) {
 	// The last administrator cannot lose the role or be dismissed (BR-088).
 	var adminID, adminRole int64
 	e.pool.QueryRow(ctx, `select employee_id, id from role_assignment where role = 'ADMIN'`).Scan(&adminID, &adminRole)
-	a.fails("remove the last admin role", "DELETE", fmt.Sprintf("/role-assignments/%d", adminRole), nil, 409, "ERR-CONFLICT")
-	a.fails("dismiss the last admin", "POST", fmt.Sprintf("/employees/%d/dismiss", adminID), nil, 409, "ERR-CONFLICT")
+	a.fails("remove the last admin role", "DELETE", fmt.Sprintf("/role-assignments/%d", adminRole), nil, 409, "MSG-18")
+	a.fails("dismiss the last admin", "POST", fmt.Sprintf("/employees/%d/dismiss", adminID), nil, 409, "MSG-18")
 	// With a second administrator it becomes possible.
 	a.ok("POST", roles, map[string]any{"role": "ADMIN"}, nil)
 	a.ok("DELETE", fmt.Sprintf("/role-assignments/%d", adminRole), nil, nil)

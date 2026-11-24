@@ -57,11 +57,29 @@ var (
 	extRe   = regexp.MustCompile(`^[a-z0-9]{1,10}$`)
 )
 
+// problem is a refused value, as a message code (SET-...) the administrator reads in
+// their own language.
+type problem struct {
+	code   string
+	params map[string]string
+}
+
+func (p problem) Error() string { return p.code }
+
+// bad makes a problem; kv are parameter name and value pairs.
+func bad(code string, kv ...string) error {
+	p := problem{code: code, params: map[string]string{}}
+	for i := 0; i+1 < len(kv); i += 2 {
+		p.params[kv[i]] = kv[i+1]
+	}
+	return p
+}
+
 func intBetween(lo, hi int) func(json.RawMessage) error {
 	return func(raw json.RawMessage) error {
 		var n int
 		if json.Unmarshal(raw, &n) != nil || n < lo || n > hi {
-			return fmt.Errorf("must be a whole number from %d to %d", lo, hi)
+			return bad("SET-NUMBER", "min", fmt.Sprint(lo), "max", fmt.Sprint(hi))
 		}
 		return nil
 	}
@@ -71,7 +89,7 @@ func str(check func(string) error) func(json.RawMessage) error {
 	return func(raw json.RawMessage) error {
 		var s string
 		if json.Unmarshal(raw, &s) != nil {
-			return fmt.Errorf("must be text")
+			return bad("SET-TEXT")
 		}
 		return check(s)
 	}
@@ -81,15 +99,20 @@ func str(check func(string) error) func(json.RawMessage) error {
 var validators = map[string]func(json.RawMessage) error{
 	KeyTimezone: str(func(s string) error {
 		if _, err := time.LoadLocation(s); err != nil || s == "" || s == "Local" {
-			return fmt.Errorf("unknown time zone; use a name like Asia/Tashkent")
+			return bad("SET-TIMEZONE")
 		}
 		return nil
 	}),
-	KeyNumberTemplate: str(func(s string) error { _, err := numbering.Parse(s); return err }),
-	KeyMaxExecutors:   intBetween(1, 500),
+	KeyNumberTemplate: str(func(s string) error {
+		if _, err := numbering.Parse(s); err != nil {
+			return bad("SET-TEMPLATE")
+		}
+		return nil
+	}),
+	KeyMaxExecutors: intBetween(1, 500),
 	KeyReminderTime: str(func(s string) error {
 		if !timeRe.MatchString(s) {
-			return fmt.Errorf("must be a time like 09:00")
+			return bad("SET-TIME")
 		}
 		return nil
 	}),
@@ -97,15 +120,12 @@ var validators = map[string]func(json.RawMessage) error{
 	KeyLateRecipients: func(raw json.RawMessage) error {
 		var list []string
 		if json.Unmarshal(raw, &list) != nil || len(list) == 0 {
-			return fmt.Errorf("must be a list with at least one of EXECUTORS, GIVER, HEADS")
+			return bad("SET-RECIPIENTS")
 		}
 		seen := map[string]bool{}
 		for _, r := range list {
-			if r != "EXECUTORS" && r != "GIVER" && r != "HEADS" {
-				return fmt.Errorf("%q: recipients are EXECUTORS, GIVER and HEADS", r)
-			}
-			if seen[r] {
-				return fmt.Errorf("%q is listed twice", r)
+			if (r != "EXECUTORS" && r != "GIVER" && r != "HEADS") || seen[r] {
+				return bad("SET-RECIPIENTS")
 			}
 			seen[r] = true
 		}
@@ -115,38 +135,38 @@ var validators = map[string]func(json.RawMessage) error{
 	KeyFileTypes: func(raw json.RawMessage) error {
 		var list []string
 		if json.Unmarshal(raw, &list) != nil || len(list) == 0 || len(list) > 50 {
-			return fmt.Errorf("must be a list of 1–50 file extensions")
+			return bad("SET-EXTS")
 		}
 		for _, e := range list {
 			if !extRe.MatchString(e) {
-				return fmt.Errorf("%q: extensions are lower-case letters and digits without a dot", e)
+				return bad("SET-EXT", "ext", e)
 			}
 		}
 		return nil
 	},
 	KeySystemName: func(raw json.RawMessage) error {
 		var t i18n.Text
-		if json.Unmarshal(raw, &t) != nil {
-			return fmt.Errorf("must be an object with the name per language")
+		if json.Unmarshal(raw, &t) != nil || t.Validate("value") != nil {
+			return bad("SET-NAME")
 		}
-		return t.Validate("value")
+		return nil
 	},
 	KeyTelegramOn: func(raw json.RawMessage) error {
 		var b bool
 		if json.Unmarshal(raw, &b) != nil {
-			return fmt.Errorf("must be true or false")
+			return bad("SET-BOOL")
 		}
 		return nil
 	},
 	KeyTelegramToken: str(func(s string) error {
 		if s != "" && !tokenRe.MatchString(s) {
-			return fmt.Errorf("does not look like a bot token from @BotFather")
+			return bad("SET-TOKEN")
 		}
 		return nil
 	}),
 	KeyTelegramDetail: str(func(s string) error {
 		if s != "MINIMAL" && s != "FULL" {
-			return fmt.Errorf("must be MINIMAL or FULL")
+			return bad("SET-DETAIL")
 		}
 		return nil
 	}),
@@ -212,6 +232,10 @@ func (s *Service) Set(ctx context.Context, actor int64, key string, value json.R
 		return nil // the masked value sent back unchanged: keep what is stored
 	}
 	if err := check(value); err != nil {
+		var p problem
+		if errors.As(err, &p) {
+			return &response.AppError{Status: http.StatusBadRequest, Code: p.code, Params: p.params}
+		}
 		return httpx.Invalid("%s: %v", key, err)
 	}
 	if key == KeyTimezone {
@@ -223,7 +247,7 @@ func (s *Service) Set(ctx context.Context, actor int64, key string, value json.R
 			return err
 		}
 		if !known {
-			return httpx.Invalid("%s: the database does not know this time zone", key)
+			return &response.AppError{Status: http.StatusBadRequest, Code: "SET-TIMEZONE"}
 		}
 	}
 	if secretKeys[key] {

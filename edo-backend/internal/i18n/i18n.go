@@ -54,6 +54,10 @@ const (
 	MsgConfirmStop      = "MSG-19" // a question, like MSG-09: asking to take a series off control
 	MsgReasonRequired   = "MSG-10"
 	MsgRejectReason     = "MSG-20"
+	MsgUnitBusy         = "MSG-14" // a unit with active people or sub-units cannot be made inactive
+	MsgUnitCycle        = "MSG-15" // a unit cannot move under its own sub-unit
+	MsgCodeTaken        = "MSG-17" // organisation, position or employee code (login, e-mail) in use
+	MsgLastAdmin        = "MSG-18" // the last administrator keeps the role
 
 	// Replies of the Telegram bot.
 	TgLinked        = "TG-LINKED"

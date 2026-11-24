@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -13,6 +14,7 @@ import (
 	"edo-backend/internal/db"
 	"edo-backend/internal/httpx"
 	"edo-backend/internal/i18n"
+	"edo-backend/internal/response"
 )
 
 var (
@@ -268,9 +270,9 @@ func uniqueEmployeeError(err error) error {
 	}
 	switch constraint {
 	case "employee_login_uq":
-		return httpx.Invalid("login is already used")
+		return &response.AppError{Status: http.StatusBadRequest, Code: i18n.MsgCodeTaken}
 	case "employee_email_uq":
-		return httpx.Invalid("email is already used by another employee")
+		return &response.AppError{Status: http.StatusBadRequest, Code: i18n.MsgCodeTaken}
 	case "employee_pinfl_uq":
 		return httpx.Invalid("pinfl is already used by another employee")
 	}
@@ -602,7 +604,7 @@ func (s *Service) RemoveRole(ctx context.Context, actor, assignmentID int64) err
 				return err
 			}
 			if left == 0 {
-				return httpx.Conflict("this is the last administrator; give the role to someone else first")
+				return &response.AppError{Status: http.StatusConflict, Code: i18n.MsgLastAdmin}
 			}
 		}
 		_, err = tx.Exec(ctx, `delete from role_assignment where id = $1`, assignmentID)
@@ -701,7 +703,7 @@ func (s *Service) Dismiss(ctx context.Context, actor, id int64) (*DismissResult,
 			return err
 		}
 		if isAdmin && left == 0 {
-			return httpx.Conflict("this is the last administrator; give the role to someone else first")
+			return &response.AppError{Status: http.StatusConflict, Code: i18n.MsgLastAdmin}
 		}
 		if _, err := tx.Exec(ctx, `update employee set status = 'LEFT', updated_at = now() where id = $1`, id); err != nil {
 			return err
