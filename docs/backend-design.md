@@ -264,7 +264,7 @@ Values are stored on the task in `custom jsonb` (`{"code": value}`), validated b
 | custom jsonb | custom field values |
 | giver_id | creator; an admin can transfer to another giver |
 | distribution | `MAIN_WITH_CO` / `EQUAL`; never changes |
-| recurrence | `ONCE`, `EVERY_N_DAYS`, `WEEKLY`, `MONTHLY`, `PERMANENT` |
+| recurrence | `ONCE`, `DAILY`, `EVERY_N_DAYS`, `WEEKLY`, `MONTHLY`, `PERMANENT` (FR-007; `DAILY` since migration 00010) |
 | due_date | null only for `PERMANENT` |
 | series_id, series_seq | recurring instances |
 | closed_by_main_at | 1-tur: main executor sent the result → co-executor entries read-only (BR-025); cleared on return |

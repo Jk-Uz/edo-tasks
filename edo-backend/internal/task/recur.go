@@ -40,6 +40,8 @@ func NextDue(prev time.Time, recurrence string, intervalDays, monthDay int, toda
 		case RecMonthly:
 			first := time.Date(d.Year(), d.Month()+1, 1, 0, 0, 0, 0, d.Location())
 			return first.AddDate(0, 0, min(monthDay, lastDayOf(first))-1)
+		case RecDaily:
+			return d.AddDate(0, 0, 1)
 		default: // RecEveryN
 			return d.AddDate(0, 0, max(intervalDays, 1))
 		}

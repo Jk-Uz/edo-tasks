@@ -91,6 +91,9 @@ func (s *Service) Send(ctx context.Context, p *auth.Principal, in Input, draftID
 		if !refsOK {
 			return httpx.Invalid("document type, task type and form must be active values of their lists") // BR-001–003
 		}
+		if err := c.plan(today); err != nil {
+			return err
+		}
 		if c.due != nil && c.due.Before(today) {
 			return msg(i18n.MsgDueInPast) // BR-015
 		}
@@ -137,14 +140,14 @@ func (s *Service) Send(ctx context.Context, p *auth.Principal, in Input, draftID
 		// A recurring task gets its series; each instance is an ordinary task (BR-049).
 		var seriesID *int64
 		var seriesSeq *int
-		if c.Recurrence == RecEveryN || c.Recurrence == RecWeekly || c.Recurrence == RecMonthly {
+		if IsPeriodic(c.Recurrence) {
 			var id int64
 			if err := tx.QueryRow(ctx,
 				`insert into task_series (giver_id, doc_type_id, task_type_id, form_id, text, custom, distribution,
 				                          recurrence, interval_days, weekday, month_day, start_date, end_date)
 				 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
 				p.EmployeeID, c.DocTypeID, c.TaskTypeID, c.FormID, c.Text, customJSON, c.Distribution,
-				c.Recurrence, c.IntervalDays, c.weekday, c.monthDay, today, c.end).Scan(&id); err != nil {
+				c.Recurrence, c.IntervalDays, c.weekday, c.monthDay, *c.start, c.end).Scan(&id); err != nil {
 				return err
 			}
 			for _, e := range c.Executors {

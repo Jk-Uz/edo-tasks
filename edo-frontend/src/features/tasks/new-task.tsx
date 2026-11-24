@@ -6,13 +6,47 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { api, query } from '@/api/client'
 import type { Employee, ExecutorRole, FileRef, TaskCard, TaskForm } from '@/api/types'
 import { FilePicker } from '@/components/files'
-import { Button, Card, ErrorNote, Field, Pill, QueryState, inputClass, textareaClass } from '@/components/ui'
+import { Button, Card, ErrorNote, Field, Pill, QueryState, formatDate, inputClass, textareaClass } from '@/components/ui'
 
 import { type CustomFieldDef, CustomFieldInputs } from './custom-fields'
 import { EmployeePicker } from './employee-picker'
 import { StructurePicker } from './structure-picker'
 
 type Chosen = Employee & { role: ExecutorRole }
+
+const RECURRENCES = ['ONCE', 'DAILY', 'EVERY_N_DAYS', 'WEEKLY', 'MONTHLY', 'PERMANENT'] as const
+const PERIODIC: string[] = ['DAILY', 'EVERY_N_DAYS', 'WEEKLY', 'MONTHLY']
+
+const isoDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const today = () => {
+  const d = new Date()
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate())
+}
+
+/** The first deadline the backend will set, shown before sending; the backend decides
+ *  (task.FirstDue). Null while the rule is not filled in. */
+function firstDue(start: Date, recurrence: string, n: number, weekday: number, monthDay: number): Date | null {
+  const add = (d: Date, days: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days)
+  const daysIn = (y: number, m: number) => new Date(y, m + 1, 0).getDate()
+  switch (recurrence) {
+    case 'DAILY':
+      return start
+    case 'EVERY_N_DAYS':
+      return n >= 1 ? add(start, n - 1) : null
+    case 'WEEKLY': {
+      if (!(weekday >= 1 && weekday <= 7)) return null
+      const iso = start.getDay() || 7
+      return add(start, (weekday - iso + 7) % 7)
+    }
+    case 'MONTHLY': {
+      if (!(monthDay >= 1 && monthDay <= 31)) return null
+      const inMonth = (y: number, m: number) => new Date(y, m, Math.min(monthDay, daysIn(y, m)))
+      const d = inMonth(start.getFullYear(), start.getMonth())
+      return d < start ? inMonth(start.getFullYear(), start.getMonth() + 1) : d
+    }
+  }
+  return null
+}
 
 /** What a draft keeps: the task as it would be sent, plus what the form needs to show it
  *  again (names of executors and files). The backend ignores the underscored extras. */
@@ -29,7 +63,10 @@ export type DraftPayload = {
   executors?: { employeeId: number; role: ExecutorRole }[]
   recurrence?: string
   dueDate?: string | null
+  startDate?: string
   intervalDays?: number
+  weekday?: number
+  monthDay?: number
   endDate?: string
   _executors?: Chosen[]
   _files?: FileRef[]
@@ -56,7 +93,10 @@ export function NewTaskPage() {
   const [executors, setExecutors] = useState<Chosen[]>([])
   const [recurrence, setRecurrence] = useState('ONCE')
   const [dueDate, setDueDate] = useState('')
-  const [intervalDays, setIntervalDays] = useState('1')
+  const [intervalDays, setIntervalDays] = useState('2')
+  const [startDate, setStartDate] = useState('')
+  const [weekday, setWeekday] = useState('')
+  const [monthDay, setMonthDay] = useState('')
   const [endDate, setEndDate] = useState('')
   const [custom, setCustom] = useState<Record<string, unknown>>({})
   const [files, setFiles] = useState<FileRef[]>([])
@@ -87,7 +127,10 @@ export function NewTaskPage() {
     setExecutors(p._executors ?? [])
     setRecurrence(p.recurrence ?? 'ONCE')
     setDueDate(p.dueDate ?? '')
-    setIntervalDays(String(p.intervalDays ?? 1))
+    setIntervalDays(String(p.intervalDays ?? 2))
+    setStartDate(p.startDate ?? '')
+    setWeekday(p.weekday ? String(p.weekday) : '')
+    setMonthDay(p.monthDay ? String(p.monthDay) : '')
     setEndDate(p.endDate ?? '')
     setCustom(p.custom ?? {})
     setFiles(p._files ?? [])
@@ -108,7 +151,7 @@ export function NewTaskPage() {
   const makeMain = (id: number) =>
     setExecutors((list) => withRoles([...list.filter((e) => e.id === id), ...list.filter((e) => e.id !== id)], distribution))
 
-  const periodic = recurrence === 'EVERY_N_DAYS' || recurrence === 'WEEKLY' || recurrence === 'MONTHLY'
+  const periodic = PERIODIC.includes(recurrence)
   const payload = (): DraftPayload => ({
     docTypeId: Number(docTypeId) || undefined,
     taskTypeId: Number(taskTypeId) || undefined,
@@ -121,8 +164,12 @@ export function NewTaskPage() {
     distribution,
     executors: executors.map((e) => ({ employeeId: e.id, role: e.role })),
     recurrence,
-    dueDate: recurrence === 'PERMANENT' ? null : dueDate || null,
+    // A recurring task's first deadline follows from its start and rule (FR-007).
+    dueDate: recurrence === 'ONCE' ? dueDate || null : null,
+    startDate: periodic && startDate ? startDate : undefined,
     intervalDays: recurrence === 'EVERY_N_DAYS' ? Number(intervalDays) : undefined,
+    weekday: recurrence === 'WEEKLY' && weekday ? Number(weekday) : undefined,
+    monthDay: recurrence === 'MONTHLY' && monthDay ? Number(monthDay) : undefined,
     endDate: periodic && endDate ? endDate : undefined,
     _executors: executors,
     _files: files,
@@ -294,21 +341,43 @@ export function NewTaskPage() {
         <div className="grid gap-3 md:grid-cols-4">
           <Field label={t('task.recurrence')}>
             <select className={inputClass} value={recurrence} onChange={(e) => setRecurrence(e.target.value)}>
-              {['ONCE', 'EVERY_N_DAYS', 'WEEKLY', 'MONTHLY', 'PERMANENT'].map((r) => (
+              {RECURRENCES.map((r) => (
                 <option key={r} value={r}>
                   {t(`recurrence.${r}`)}
                 </option>
               ))}
             </select>
           </Field>
-          {recurrence !== 'PERMANENT' && (
+          {recurrence === 'ONCE' && (
             <Field label={t('task.due')}>
               <input type="date" className={inputClass} value={dueDate} onChange={(e) => setDueDate(e.target.value)} required />
             </Field>
           )}
+          {periodic && (
+            <Field label={t('new.startDate')}>
+              <input type="date" className={inputClass} value={startDate} min={isoDate(new Date())} onChange={(e) => setStartDate(e.target.value)} />
+            </Field>
+          )}
           {recurrence === 'EVERY_N_DAYS' && (
             <Field label={t('new.intervalDays')}>
-              <input type="number" min={1} className={inputClass} value={intervalDays} onChange={(e) => setIntervalDays(e.target.value)} required />
+              <input type="number" min={1} max={3650} className={inputClass} value={intervalDays} onChange={(e) => setIntervalDays(e.target.value)} required />
+            </Field>
+          )}
+          {recurrence === 'WEEKLY' && (
+            <Field label={t('new.weekday')}>
+              <select className={inputClass} value={weekday} onChange={(e) => setWeekday(e.target.value)} required>
+                <option value="">{t('new.choose')}</option>
+                {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                  <option key={d} value={d}>
+                    {t(`series.wd.${d}`)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {recurrence === 'MONTHLY' && (
+            <Field label={t('new.monthDay')}>
+              <input type="number" min={1} max={31} className={inputClass} value={monthDay} onChange={(e) => setMonthDay(e.target.value)} required />
             </Field>
           )}
           {periodic && (
@@ -317,6 +386,16 @@ export function NewTaskPage() {
             </Field>
           )}
         </div>
+        {periodic && (
+          <p className="mt-3 text-sm text-muted">
+            {(() => {
+              const first = firstDue(startDate ? new Date(startDate + 'T00:00:00') : today(), recurrence, Number(intervalDays), Number(weekday), Number(monthDay))
+              if (!first) return t('new.firstDueUnknown')
+              const note = recurrence === 'MONTHLY' && Number(monthDay) > 28 ? ' ' + t('new.monthEndNote') : ''
+              return t('new.firstDue', { date: formatDate(isoDate(first)) }) + note
+            })()}
+          </p>
+        )}
       </Card>
 
       <ErrorNote error={send.error ?? saveDraft.error ?? removeDraft.error} />

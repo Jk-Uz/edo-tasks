@@ -83,6 +83,7 @@
   },
   "recurrence": {
     "ONCE": "Bir martalik",
+    "DAILY": "Har kunlik",
     "EVERY_N_DAYS": "Har N kunda",
     "WEEKLY": "Har hafta",
     "MONTHLY": "Har oy",
@@ -209,7 +210,7 @@
     "addExecutor": "Xodim qo'shish",
     "findEmployee": "F.I.O., lavozim, bo'lim yoki tashkilot bo'yicha qidirish",
     "noExecutors": "Ijrochi tanlanmagan",
-    "intervalDays": "Necha kunda",
+    "intervalDays": "Necha kunda bir (N)",
     "endDate": "Tugash sanasi (ixtiyoriy)",
     "main": "Asosiy",
     "remove": "O'chirish",
@@ -226,7 +227,13 @@
       "nobody": "Bu birlikda bevosita xodim yo'q",
       "added": "«{{unit}}»: {{count}} ta xodim qo'shildi (ro'yxatda bori: {{already}})",
       "tooMany": "Ijrochilar soni {{count}} — ruxsat etilgani {{max}} tagacha. Ro'yxatni qisqartiring."
-    }
+    },
+    "startDate": "Boshlanish sanasi (bo'sh — bugun)",
+    "weekday": "Hafta kuni",
+    "monthDay": "Oy kuni (1–31)",
+    "firstDue": "Birinchi muddat: {{date}}.",
+    "firstDueUnknown": "Birinchi muddat davriylik parametrlari to'ldirilgach ko'rinadi.",
+    "monthEndNote": "Bunday kun bo'lmagan oyda muddat oyning oxirgi kuniga tushadi."
   },
   "ntf": {
     "title": "Bildirishnomalar",
@@ -539,7 +546,8 @@
       "6": "shanba",
       "7": "yakshanba"
     },
-    "empty": "Davriy topshiriqlar yo'q"
+    "empty": "Davriy topshiriqlar yo'q",
+    "daily": "har kuni"
   },
   "profile": {
     "title": "Profil",

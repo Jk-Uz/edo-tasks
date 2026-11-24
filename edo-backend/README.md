@@ -100,7 +100,7 @@ Every action answers with the updated task card. The card lists the actions the 
 
 ## What exists (build step 6 — recurring tasks, reminders, Telegram)
 
-**Recurring tasks.** Releasing the last executor of an instance creates the next instance in the same transaction: one period after the previous deadline, moved forward past periods that are already gone. Executors come from the series, so a one-off replacement on one instance does not carry over unless the request says `updateSeries: true`.
+**Recurring tasks** (FR-007). `recurrence`: `ONCE` (needs `dueDate`), `DAILY`, `EVERY_N_DAYS` (`intervalDays`), `WEEKLY` (`weekday`, 1 = Monday), `MONTHLY` (`monthDay` 1–31; the month's last day when it is shorter, and back to the chosen day the month after), `PERMANENT` (no deadline). A recurring task takes `startDate` (default today, not in the past) and `endDate`; its first deadline is the first date from the start that fits the rule — or `dueDate`, if given, which must fit it. Releasing the last executor of an instance creates the next instance in the same transaction: one period after the previous deadline, moved forward past periods that are already gone. Executors come from the series, so a one-off replacement on one instance does not carry over unless the request says `updateSeries: true`.
 
 | Endpoint | Who | Notes |
 |---|---|---|

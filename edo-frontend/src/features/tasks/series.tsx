@@ -9,7 +9,7 @@ import { Button, Card, ErrorNote, Field, Modal, Pill, QueryState, formatDate, in
 type Series = {
   id: number
   status: 'ACTIVE' | 'STOPPED'
-  recurrence: 'EVERY_N_DAYS' | 'WEEKLY' | 'MONTHLY'
+  recurrence: 'DAILY' | 'EVERY_N_DAYS' | 'WEEKLY' | 'MONTHLY'
   intervalDays: number | null
   weekday: number | null
   monthDay: number | null
@@ -30,6 +30,8 @@ function useRule() {
     switch (s.recurrence) {
       case 'EVERY_N_DAYS':
         return t('series.everyN', { count: s.intervalDays ?? 1 })
+      case 'DAILY':
+        return t('series.daily')
       case 'WEEKLY':
         return t('series.weekly', { day: t(`series.wd.${s.weekday}`) })
       default:
