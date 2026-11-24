@@ -32,6 +32,10 @@ func (h *Handler) Routes(r chi.Router) {
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(admin)
+		r.Get("/structure-import", h.importStatus)
+		r.Get("/structure-import/template.xlsx", h.importTemplate)
+		r.Post("/structure-import", h.importStructure)
+
 		r.Post("/organizations", h.createOrganization)
 		r.Patch("/organizations/{id}", h.updateOrganization)
 
@@ -63,6 +67,46 @@ func lang(r *http.Request) string { return i18n.LangFrom(r.Context()) }
 // showAll: inactive records are for the administration screens only.
 func showAll(r *http.Request) bool {
 	return r.URL.Query().Get("all") == "true" && auth.PrincipalFrom(r.Context()).HasRole(auth.RoleAdmin)
+}
+
+// maxImportFile bounds the structure workbook; a few thousand rows are well under it.
+const maxImportFile = 5 << 20
+
+func (h *Handler) importStatus(w http.ResponseWriter, r *http.Request) {
+	allowed, err := h.svc.StructureImportAllowed(r.Context())
+	httpx.Write(w, r, map[string]bool{"allowed": allowed}, err)
+}
+
+func (h *Handler) importTemplate(w http.ResponseWriter, r *http.Request) {
+	x, err := h.svc.StructureTemplate(r.Context(), lang(r))
+	if err != nil {
+		response.Error(w, r, err)
+		return
+	}
+	defer x.Close()
+	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	w.Header().Set("Content-Disposition", `attachment; filename="structure.xlsx"`)
+	w.Header().Set("Cache-Control", "no-store")
+	x.WriteTo(w)
+}
+
+// importStructure takes the workbook as the multipart field "file". With ?dryRun=true it
+// only checks; otherwise it loads the structure if the file has no problems.
+func (h *Handler) importStructure(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxImportFile+64<<10)
+	if err := r.ParseMultipartForm(maxImportFile); err != nil {
+		response.Error(w, r, httpx.Invalid("%s", i18n.T(lang(r), "IMP-NOT-XLSX", nil)))
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	f, _, err := r.FormFile("file")
+	if err != nil {
+		response.Error(w, r, httpx.Invalid("%s", i18n.T(lang(r), "IMP-NOT-XLSX", nil)))
+		return
+	}
+	defer f.Close()
+	res, err := h.svc.ImportStructure(r.Context(), actor(r), lang(r), f, r.URL.Query().Get("dryRun") == "true")
+	httpx.Write(w, r, res, err)
 }
 
 func (h *Handler) organizations(w http.ResponseWriter, r *http.Request) {

@@ -16,7 +16,7 @@ React 19 + Vite + TypeScript + TanStack Query + Tailwind 4 + i18next — the sam
 | Recurring series | `/series` | Givers: active and stopped series, the rule in words, the latest instance; set or clear an end date, stop a series with a reason. |
 | Profile | `/profile` | Name, roles, interface language, Telegram linking (a one-time bot link; the page notices when Start is pressed) and unlinking. Shows "not configured" when the installation has no bot. |
 | Notifications | `/notifications` | Unread filter, mark all read; the header shows the unread count. |
-| Administration | `/admin/...` | Administrators only: references, custom fields, structure (units, organisations, positions), employees (card with workplaces, roles, linked accounts, password, dismissal), settings, sign-in providers. |
+| Administration | `/admin/...` | Administrators only: references, custom fields, structure (units, organisations, positions; on an empty installation also the one-time Excel load of the starting structure — template, check with errors by sheet/row/column and a tree preview, then load), employees (card with workplaces, roles, linked accounts, password, dismissal), settings, sign-in providers. |
 
 Three interface languages (`uz`, `uz-Cyrl`, `ru`), switched in the header. The choice is kept on the device and saved to the person's profile; it is sent to the backend with every request, so labels and messages come back in the same language.
 

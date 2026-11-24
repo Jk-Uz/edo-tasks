@@ -58,6 +58,7 @@ All under `/api/v1`. Reading: as noted; changing: administrators only. Every cha
 | Organisations | `GET|POST /organizations`, `PATCH /organizations/{id}` | One main organisation; a subordinate one needs a curator unit. |
 | Units | `GET /org-units?organizationId=`, `POST /org-units`, `PATCH /org-units/{id}`, `POST /org-units/{id}/move`, `GET /org-units/{id}/employees?recursive=true` | Flat list with `parentId` and `depth`. |
 | Positions | `GET|POST /positions`, `PATCH|DELETE /positions/{id}` | |
+| Starting structure (FR-045) | `GET /structure-import`, `GET /structure-import/template.xlsx`, `POST /structure-import?dryRun=true` | Administrators. One-time load from Excel while no organisation exists: sheets `types`, `positions`, `organizations`, `units` (the template's first sheet explains them). `dryRun` only checks and returns every problem with sheet, row and column plus a preview of the tree; without it the file is loaded in one transaction, and only if it has no problems. Afterwards `409`. Unit keys are kept in `org_unit.external_id`. |
 | Employees | `GET /employees?q=&unitId=&status=&page=&size=`, `GET|PATCH /employees/{id}`, `POST /employees` | Task givers, heads and administrators read. |
 | Employee actions | `POST /employees/{id}/password`, `/sessions/revoke`, `/dismiss`, `/employments`, `/roles`, `/identities`; `PATCH /employments/{id}`; `DELETE /role-assignments/{id}`, `/identities/{id}` | |
 

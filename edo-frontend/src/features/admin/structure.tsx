@@ -6,6 +6,7 @@ import { api } from '@/api/client'
 import { Button, Card, ErrorNote, Field, Modal, Pill, QueryState, inputClass } from '@/components/ui'
 
 import { ActivePill, Check, NameFields, type Names, Tabs, cleanNames } from './common'
+import { StructureImportCard } from './structure-import'
 
 type RefItem = { id: number; label: string }
 export type Org = { id: number; code: string; name: Names; label: string; typeId: number; parentId: number | null; curatorUnitId: number | null; inStaff: boolean; active: boolean }
@@ -64,6 +65,7 @@ export function StructurePage() {
   const [tab, setTab] = useState<'units' | 'organizations' | 'positions'>('units')
   return (
     <Card title={t('admin.section.structure')}>
+      <StructureImportCard />
       <Tabs value={tab} onChange={setTab} items={(['units', 'organizations', 'positions'] as const).map((k) => ({ key: k, label: t(`admin.st.${k}`) }))} />
       {tab === 'units' && <Units />}
       {tab === 'organizations' && <Organizations />}

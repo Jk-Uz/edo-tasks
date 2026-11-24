@@ -377,6 +377,31 @@
       "ip": "IP",
       "allActions": "Barcha amallar",
       "system": "Tizim"
+    },
+    "imp": {
+      "title": "Boshlang'ich tuzilmani Excel'dan yuklash",
+      "intro": "Bir martalik: tizimda hali tashkilot yo'q. Tashkilotlar, birliklar daraxti, turlar va lavozimlar bitta fayldan yuklanadi; keyin tuzilma shu sahifada o'zgartiriladi.",
+      "template": "Shablonni yuklab olish",
+      "templateNote": "(birinchi varaqda yo'riqnoma)",
+      "file": "Tuzilma fayli",
+      "check": "Tekshirish",
+      "load": "Yuklash",
+      "loadNote": "Xatosiz tekshiruvdan keyin ochiladi; fayl to'liq yuklanadi yoki umuman yuklanmaydi.",
+      "confirm": "Tuzilma yuklansinmi? Buni faqat bir marta qilish mumkin.",
+      "done": "Tuzilma yuklandi: tashkilotlar — {{orgs}}, birliklar — {{units}}.",
+      "problems": "Xatolar: {{count}}. Faylni tuzatib, qayta tekshiring.",
+      "noProblems": "Xato yo'q — yuklash mumkin.",
+      "sheet": "Varaq",
+      "row": "Satr",
+      "column": "Ustun",
+      "message": "Xato",
+      "preview": "Daraxtni ko'rish",
+      "c": {
+        "orgs": "Tashkilotlar: {{count}}",
+        "units": "Birliklar: {{count}}",
+        "types": "Yangi turlar: {{count}} (bori: {{existing}})",
+        "positions": "Yangi lavozimlar: {{count}} (bori: {{existing}})"
+      }
     }
   },
   "dash": {
