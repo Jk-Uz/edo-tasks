@@ -51,6 +51,7 @@ const (
 	MsgInactiveExecutor = "MSG-06"
 	MsgResultEmpty      = "MSG-07"
 	MsgConfirmClose     = "MSG-09" // a question: the client confirms and repeats the request
+	MsgConfirmStop      = "MSG-19" // a question, like MSG-09: asking to take a series off control
 	MsgReasonRequired   = "MSG-10"
 	MsgRejectReason     = "MSG-20"
 

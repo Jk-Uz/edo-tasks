@@ -312,12 +312,14 @@ func TestDrafts(t *testing.T) {
 	var d idOnly
 	g.ok("POST", "/task-drafts", map[string]any{"payload": map[string]any{"text": "Chala"}}, &d)
 	g.fails("payload that is not an object", "POST", "/task-drafts", map[string]any{"payload": []int{1}}, 400, "ERR-VALIDATION")
+	g.fails("empty draft", "POST", "/task-drafts", map[string]any{"payload": map[string]any{"text": "  ", "dueDate": day(3)}}, 400, "MSG-04")
+	g.fails("emptied draft", "PUT", fmt.Sprintf("/task-drafts/%d", d.ID), map[string]any{"payload": map[string]any{"docTypeId": w.doc}}, 400, "MSG-04")
 	w.karimov.fails("an executor keeps drafts", "GET", "/task-drafts", nil, 403, "AUTH-FORBIDDEN")
 
 	// Only the author sees, changes, sends or deletes it.
 	path := fmt.Sprintf("/task-drafts/%d", d.ID)
 	for _, c := range []struct{ method, path string }{{"GET", path}, {"PUT", path}, {"DELETE", path}, {"POST", path + "/send"}} {
-		other.fails("another giver "+c.method, c.method, c.path, map[string]any{"payload": map[string]any{}}, 404, "ERR-NOT-FOUND")
+		other.fails("another giver "+c.method, c.method, c.path, map[string]any{"payload": map[string]any{"text": "begona"}}, 404, "ERR-NOT-FOUND")
 	}
 	var theirs []idOnly
 	other.ok("GET", "/task-drafts", nil, &theirs)
@@ -351,7 +353,7 @@ func TestDrafts(t *testing.T) {
 	}
 
 	// The only thing a giver can delete is their own draft (BR-018).
-	g.ok("POST", "/task-drafts", map[string]any{"payload": map[string]any{}}, &d)
+	g.ok("POST", "/task-drafts", map[string]any{"payload": map[string]any{"text": "O'chiriladi"}}, &d)
 	g.ok("DELETE", fmt.Sprintf("/task-drafts/%d", d.ID), nil, nil)
 	g.fails("delete a task", "DELETE", fmt.Sprintf("/tasks/%d", c.ID), nil, 405, "ERR-METHOD-NOT-ALLOWED")
 }

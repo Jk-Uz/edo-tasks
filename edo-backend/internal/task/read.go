@@ -187,6 +187,9 @@ type Item struct {
 	NeedsReassign bool    `json:"needsReassign"`
 	Recurrence    string  `json:"recurrence"`
 	MyRole        *string `json:"myRole"` // the reader's role on the task, if an executor
+	// AwaitingReview: how many executors have sent a result the giver has not yet released
+	// or returned (FR-023); shown to those who manage the task.
+	AwaitingReview int `json:"awaitingReview"`
 	// Custom holds the values of the active fields marked "show in list", by field code.
 	Custom map[string]any `json:"custom"`
 }
@@ -206,12 +209,13 @@ type Filter struct {
 	SentFrom      string // period: sent on or after this date
 	SentTo        string // ... and on or before this one
 	// Responsible: the executor and unit filters count main and equal executors only.
-	Responsible   bool
-	Query         string // part of the number or the text
-	NeedsReassign bool
-	Mine          bool              // only tasks where the reader is an executor
-	Custom        map[string]string // custom field code → value (filterable fields only)
-	Sort          string            // dueDate (default), -dueDate, sentAt, -sentAt, number
+	Responsible    bool
+	Query          string // part of the number or the text
+	NeedsReassign  bool
+	AwaitingReview bool              // only tasks with a result waiting for the giver (FR-023)
+	Mine           bool              // only tasks where the reader is an executor
+	Custom         map[string]string // custom field code → value (filterable fields only)
+	Sort           string            // dueDate (default), -dueDate, sentAt, -sentAt, number
 }
 
 var sorts = map[string]string{
@@ -245,6 +249,7 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f Filter, lang st
 		return nil, 0, err
 	}
 	me := add(p.EmployeeID)
+	manages := map[bool]string{true: "true", false: "false"}[access.CanManage(p)]
 	rows, err := s.pool.Query(ctx, `
 		select t.id, t.number, `+lbl("d")+`, `+lbl("y")+`, `+lbl("f")+`, left(coalesce(t.text, ''), 200), g.full_name,
 		       coalesce((select string_agg(e.full_name, ', ' order by case x.role when 'MAIN' then 0 when 'EQUAL' then 1 else 2 end, x.id)
@@ -253,6 +258,8 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f Filter, lang st
 		       to_char(t.due_date, 'YYYY-MM-DD'), t.status, t.days_left, t.deadline_group, t.completed_late,
 		       t.needs_reassign, t.recurrence,
 		       (select x.role from task_executor x where x.task_id = t.id and x.removed_at is null and x.employee_id = `+me+`),
+		       case when `+manages+` then (select count(*) from task_executor x
+		                 where x.task_id = t.id and x.removed_at is null and x.status = 'RESULT_SUBMITTED') else 0 end,
 		       coalesce((select jsonb_object_agg(k, v) from jsonb_each(t.custom) c(k, v)
 		                  where exists (select 1 from custom_field cf where cf.code = c.k and cf.active and cf.show_in_list)), '{}')
 		  from task_v t
@@ -268,7 +275,7 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f Filter, lang st
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Item, error) {
 		it := &Item{}
 		return it, r.Scan(&it.ID, &it.Number, &it.DocType, &it.TaskType, &it.Form, &it.Summary, &it.Giver, &it.Executors,
-			&it.DueDate, &it.Status, &it.DaysLeft, &it.DeadlineGroup, &it.CompletedLate, &it.NeedsReassign, &it.Recurrence, &it.MyRole, &it.Custom)
+			&it.DueDate, &it.Status, &it.DaysLeft, &it.DeadlineGroup, &it.CompletedLate, &it.NeedsReassign, &it.Recurrence, &it.MyRole, &it.AwaitingReview, &it.Custom)
 	})
 	return list, total, err
 }
@@ -338,6 +345,10 @@ func (s *Service) Where(ctx context.Context, p *auth.Principal, f Filter, args *
 	}
 	if f.NeedsReassign {
 		where = append(where, "t.needs_reassign")
+	}
+	if f.AwaitingReview {
+		where = append(where, `t.completed_at is null and exists (select 1 from task_executor fx
+			where fx.task_id = t.id and fx.removed_at is null and fx.status = 'RESULT_SUBMITTED')`)
 	}
 	if len(f.Custom) > 0 {
 		defs, err := s.fields.List(ctx, true)

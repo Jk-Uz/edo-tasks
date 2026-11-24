@@ -307,7 +307,7 @@ export function NewTaskPage() {
           </Button>
         )}
         <Button onClick={() => void navigate(draftId ? '/drafts' : '/tasks')}>{t('app.cancel')}</Button>
-        {/* Saving a draft needs nothing filled in: a draft may be incomplete. */}
+        {/* A draft may be incomplete, but needs the text or a file (MSG-04); the backend says so. */}
         <Button disabled={saveDraft.isPending} onClick={() => saveDraft.mutate()}>
           {t('drafts.save')}
         </Button>

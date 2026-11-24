@@ -317,6 +317,7 @@ func (s *Service) MakeSvod(ctx context.Context, p *auth.Principal, f task.Filter
 	if err != nil {
 		return nil, err
 	}
+	taskArgs := append([]any{}, args...) // the total below uses only the task condition
 	out := &Svod{GroupBy: groupBy, GeneratedAt: time.Now()}
 	for _, g := range groupBy {
 		out.GroupNames = append(out.GroupNames, tr(lang, "GRP-"+g))
@@ -344,8 +345,13 @@ func (s *Service) MakeSvod(ctx context.Context, p *auth.Principal, f task.Filter
 	}
 	source := `(select t.* from t) r`
 	if perExecutor {
-		source = `(select t.*, x.employee_id, coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id)) as unit_id
-		             from t join task_executor x on x.task_id = t.id and x.removed_at is null and x.role <> 'CO') r`
+		// Only executors the reader may see by person or unit: a deputy's svod shows a shared
+		// task under his own vertical, not under another one (BR-057).
+		unit := "coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id))"
+		view := access.ExecutorInView(p, "t", "x.employee_id", unit, &args)
+		source = `(select t.*, x.employee_id, ` + unit + ` as unit_id
+		             from t join task_executor x on x.task_id = t.id and x.removed_at is null and x.role <> 'CO'
+		            where ` + view + `) r`
 	}
 	var sel, join, grp []string
 	for i, g := range groupBy {
@@ -420,7 +426,7 @@ func (s *Service) MakeSvod(ctx context.Context, p *auth.Principal, f task.Filter
 	}
 	tc := strings.Replace(counts, "r.", "t.", -1)
 	// $1 (the language) is not used here; the cast keeps its type known.
-	if err := s.pool.QueryRow(ctx, `select `+tc+` from task_v t where $1::text is not null and `+cond, args...).Scan(
+	if err := s.pool.QueryRow(ctx, `select `+tc+` from task_v t where $1::text is not null and `+cond, taskArgs...).Scan(
 		&out.Total.Total, &out.Total.Done, &out.Total.DoneLate, &out.Total.InProgress, &out.Total.Overdue); err != nil {
 		return nil, err
 	}
@@ -495,6 +501,9 @@ func (s *Service) describe(ctx context.Context, p *auth.Principal, f task.Filter
 	}
 	if f.NeedsReassign {
 		parts = append(parts, tr(lang, "FLT-needsReassign"))
+	}
+	if f.AwaitingReview {
+		parts = append(parts, tr(lang, "FLT-awaitingReview"))
 	}
 	if len(f.Custom) > 0 {
 		defs, err := s.fields.List(ctx, true)

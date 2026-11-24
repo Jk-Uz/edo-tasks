@@ -71,7 +71,7 @@ Task number template tokens: `{DOC}`, `{YYYY}`, `{YY}`, `{MM}` and one counter `
 | `POST /tasks` | task giver | Sends a task: all rules checked, number issued, executors notified, in one transaction. |
 | `GET /task-numbers/preview?docTypeId=` | task giver | The number the next task would get. |
 | `GET|POST /task-drafts`, `GET|PUT|DELETE /task-drafts/{id}`, `POST /task-drafts/{id}/send` | task giver | A draft is private to its author and is not a task. |
-| `GET /tasks` | everyone | Only tasks the reader may see. Filters: `status`, `deadlineGroup`, `docType`, `taskType`, `form`, `unitId`, `executorId`, `giverId`, `from`, `to`, `q`, `mine`, `needsReassign`, `cf.<code>`; `sort`, `page`, `size`. |
+| `GET /tasks` | everyone | Only tasks the reader may see. Filters: `status`, `deadlineGroup`, `docType`, `taskType`, `form`, `unitId`, `executorId`, `giverId`, `from`, `to`, `q`, `mine`, `needsReassign`, `awaitingReview` (a result waits for the giver; rows carry `awaitingReview` counts for givers), `cf.<code>`; `sort`, `page`, `size`. |
 | `GET /tasks/{id}`, `GET /tasks/{id}/history` | everyone | Outside the reader's visibility: 403 `MSG-12`, written to the audit log. |
 
 Who sees a task is decided in one place, `internal/access`: executors see their own tasks; a task giver or head without a scope sees all; a head with a scope unit sees tasks with an executor in that unit, below it, or in an organisation it curates; an administrator sees none.
@@ -84,13 +84,14 @@ Every action answers with the updated task card. The card lists the actions the 
 
 | Endpoint | Who | Body |
 |---|---|---|
-| `POST /tasks/{id}/result` | main or equal executor | `text`, `stopSeries`, `confirmClose` (main executor: first call answers 409 `MSG-09`, repeat with `confirmClose: true`) |
+| `POST /tasks/{id}/result` | main or equal executor | `text`, `stopSeries`, `confirmClose` (main executor: first call answers 409 `MSG-09`, repeat with `confirmClose: true`), `confirmStop` (with `stopSeries`: first call answers 409 `MSG-19`, repeat with `confirmStop: true`) |
 | `POST /tasks/{id}/entries` | executor | `text` — a note, or a co-executor's comment |
 | `DELETE /tasks/{id}/entries/{entryId}` | co-executor | takes back own comment (marked, not deleted) |
 | `GET /tasks/{id}/entries` | anyone who sees the task | each reader gets only what they may read |
 | `POST /tasks/{id}/executors/{executorId}/release` | task giver | |
 | `POST /tasks/{id}/executors/{executorId}/return` | task giver | `comment` |
 | `POST /tasks/{id}/executors/{executorId}/replace` | task giver | `employeeId`, `reason` |
+| `POST /tasks/{id}/executors/{executorId}/make-main` | task giver | 1-tur: a co-executor becomes the main executor in place (keeps their entries); the previous main executor becomes a co-executor, or is taken off if they have left. `reason`, `updateSeries` |
 | `POST /tasks/{id}/executors` | task giver | `employeeId`, `reason` — co-executor in 1-tur, equal executor in 2-tur |
 | `PATCH /tasks/{id}/due-date` | task giver | `dueDate`, `reason` |
 | `PATCH /tasks/{id}/number` | task giver | `number`, `reason` |
@@ -127,8 +128,8 @@ All take the same filter as `GET /tasks` (now also `sentFrom`/`sentTo` for the p
 |---|---|---|
 | `GET /dashboard/summary` | everyone | total, done (with late and %), in progress, near, today, overdue — tasks counted once |
 | `GET /dashboard/overdue-by-form` | everyone | overdue tasks per form |
-| `GET /dashboard/by-executor?size=10` | everyone (own visibility) | task–executor pairs, co-executors left out |
-| `GET /dashboard/by-unit?parentId=` | everyone (own visibility) | one level of the structure, a task once per unit; a subordinate organisation sits under its curator; with `parentId`, also the people of that unit |
+| `GET /dashboard/by-executor?size=10` | everyone (own visibility) | task–executor pairs, co-executors left out; a scoped head or giver sees only executors in their vertical (BR-057), an executor only themselves |
+| `GET /dashboard/by-unit?parentId=` | everyone (own visibility) | one level of the structure, a task once per unit; a subordinate organisation sits under its curator; with `parentId`, also the people of that unit; same vertical rule as by-executor, also for the svod's executor/unit/organisation groupings |
 | `GET /reports/tasks.xlsx` | everyone | the list as Excel, one row per executor; result comments only where the reader may read them |
 | `GET /reports/svod?groupBy=a,b`, `GET /reports/svod.xlsx` | task givers, heads | counts grouped by one or two of `executor, unit, organization, docType, taskType, form, status, month`, with subtotals and a grand total equal to the dashboard's; the file is laid out for A4 |
 

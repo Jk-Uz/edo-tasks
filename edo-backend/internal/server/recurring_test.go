@@ -126,7 +126,8 @@ func TestRecurringSeries(t *testing.T) {
 	// --- "Take off control for good" (BR-052, BR-053) ---
 	cur := in[3].ID
 	p := fmt.Sprintf("/tasks/%d", cur)
-	w.saidov.ok("POST", p+"/result", map[string]any{"text": "Endi kerak emas", "stopSeries": true}, nil)
+	w.saidov.fails("stop request without the confirmation", "POST", p+"/result", map[string]any{"text": "Endi kerak emas", "stopSeries": true}, 409, "MSG-19")
+	w.saidov.ok("POST", p+"/result", map[string]any{"text": "Endi kerak emas", "stopSeries": true, "confirmStop": true}, nil)
 	c := open(g, cur)
 	sx, _ := c.ex(t, w.saidovID)
 	if !c.Executors[0].StopRequested || strings.Join(c.Executors[0].Actions, ",") != "seriesDecision,return,replace" {
@@ -155,7 +156,7 @@ func TestRecurringSeries(t *testing.T) {
 	// Approved: the executor is released, the series ends, no further instance.
 	cur = in[4].ID
 	p = fmt.Sprintf("/tasks/%d", cur)
-	w.saidov.ok("POST", p+"/result", map[string]any{"text": "Yakunlandi", "stopSeries": true}, nil)
+	w.saidov.ok("POST", p+"/result", map[string]any{"text": "Yakunlandi", "stopSeries": true, "confirmStop": true}, nil)
 	sx, _ = open(g, cur).ex(t, w.saidovID)
 	g.ok("POST", fmt.Sprintf("%s/executors/%d/series-decision", p, sx), map[string]any{"approve": true}, &c)
 	if c.Status != "DONE" || seriesStatus(w, sid) != "STOPPED" || len(w.instances(sid)) != 5 {

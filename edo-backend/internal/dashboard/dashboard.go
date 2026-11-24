@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"edo-backend/internal/access"
 	"edo-backend/internal/auth"
 	"edo-backend/internal/httpx"
 	"edo-backend/internal/i18n"
@@ -109,11 +110,18 @@ func (s *Service) OverdueByForm(ctx context.Context, p *auth.Principal, f task.F
 // pairs is the visible, filtered tasks joined with their main and equal executors and the
 // unit each executor belongs to for this task: where they were when the task was closed,
 // or where they work now (BR-064). $1 is the language.
-const pairs = `
-	with t as (select t.* from task_v t where %s),
+//
+// Only executors the reader may see in a breakdown are kept: a deputy sees a shared task
+// under his own vertical's units and people, not under another vertical's (BR-057).
+func pairs(p *auth.Principal, cond string, args *[]any) string {
+	view := access.ExecutorInView(p, "t", "x.employee_id", "coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id))", args)
+	return `
+	with t as (select t.* from task_v t where ` + cond + `),
 	     p as (select t.id, t.status, t.completed_late, x.employee_id,
 	                  coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id)) as unit_id
-	             from t join task_executor x on x.task_id = t.id and x.removed_at is null and x.role <> 'CO')`
+	             from t join task_executor x on x.task_id = t.id and x.removed_at is null and x.role <> 'CO'
+	            where ` + view + `)`
+}
 
 // ExecutorRow is one executor's tasks by state (FR-039).
 type ExecutorRow struct {
@@ -133,8 +141,9 @@ func (s *Service) ByExecutor(ctx context.Context, p *auth.Principal, f task.Filt
 	if limit <= 0 {
 		limit = 1000
 	}
+	with := pairs(p, cond, &args)
 	args = append(args, limit)
-	rows, err := s.pool.Query(ctx, sprintf(pairs, cond)+`
+	rows, err := s.pool.Query(ctx, with+`
 		select e.id, e.full_name,
 		       (select coalesce(nullif(u.name ->> $1, ''), u.name ->> 'uz') from org_unit u where u.id = edo_employee_unit(e.id)),
 		       `+countCols+`
@@ -177,9 +186,10 @@ func (s *Service) ByUnit(ctx context.Context, p *auth.Principal, f task.Filter, 
 	if err != nil {
 		return nil, err
 	}
+	with := pairs(p, cond, &args)
 	args = append(args, parent)
 	ph := "$" + itoa(len(args))
-	rows, err := s.pool.Query(ctx, sprintf(pairs, cond)+`
+	rows, err := s.pool.Query(ctx, with+`
 		select u.id, coalesce(nullif(u.name ->> $1, ''), u.name ->> 'uz'),
 		       exists (select 1 from org_unit k where k.parent_id = u.id)
 		           or exists (select 1 from organization o where o.curator_unit_id = u.id),
@@ -204,7 +214,7 @@ func (s *Service) ByUnit(ctx context.Context, p *auth.Principal, f task.Filter, 
 	if err != nil || parent == 0 {
 		return out, err
 	}
-	rows, err = s.pool.Query(ctx, sprintf(pairs, cond)+`
+	rows, err = s.pool.Query(ctx, with+`
 		select e.id, e.full_name, (select coalesce(nullif(u.name ->> $1, ''), u.name ->> 'uz') from org_unit u where u.id = `+ph+`), `+countCols+`
 		  from p t join employee e on e.id = t.employee_id
 		 where t.unit_id = `+ph+`

@@ -29,6 +29,7 @@ const (
 	ActReturned       = "RETURNED"
 	ActReplaced       = "EXECUTOR_REPLACED"
 	ActExecutorAdded  = "EXECUTOR_ADDED"
+	ActMainChanged    = "MAIN_CHANGED"
 	ActDueChanged     = "DUE_DATE_CHANGED"
 	ActNumberChanged  = "NUMBER_CHANGED"
 	ActReopened       = "REOPENED"
@@ -196,6 +197,9 @@ type ResultInput struct {
 	// ConfirmClose: the main executor confirms that sending the result closes the task
 	// for co-executors, whose entries become read-only (BR-026).
 	ConfirmClose bool `json:"confirmClose"`
+	// ConfirmStop: the executor confirms that StopSeries goes to the giver for approval and
+	// the series continues until then (MSG-19, BR-052).
+	ConfirmStop bool `json:"confirmStop"`
 	// FileIDs: files uploaded beforehand through /files.
 	FileIDs []int64 `json:"fileIds"`
 }
@@ -223,6 +227,10 @@ func (s *Service) SubmitResult(ctx context.Context, p *auth.Principal, taskID in
 		}
 		if in.StopSeries && t.seriesID == nil {
 			return httpx.Invalid("stopSeries applies to recurring tasks only")
+		}
+		if in.StopSeries && !in.ConfirmStop {
+			// The client shows the confirmation and repeats the request with confirmStop.
+			return &response.AppError{Status: http.StatusConflict, Code: i18n.MsgConfirmStop}
 		}
 		if me.role == RoleMain && !in.ConfirmClose {
 			// The client shows the confirmation and repeats the request with confirmClose.
@@ -555,6 +563,102 @@ func (s *Service) Replace(ctx context.Context, p *auth.Principal, taskID, execut
 			return err
 		}
 		return notify(ctx, tx, newEmployeeID, NtfReassigned, t, map[string]any{"role": e.role})
+	})
+}
+
+// MakeMain makes a co-executor of a 1-tur task its main executor (FR-013), typically after
+// the main executor has left (MSG-13). Both rows change role in place, so what each of them
+// wrote stays theirs: the new main executor starts work, and the previous one becomes a
+// co-executor — or, if they no longer work here, is taken off the task (BR-037, BR-065).
+// With updateSeries, a recurring task's future instances get the same roles.
+func (s *Service) MakeMain(ctx context.Context, p *auth.Principal, taskID, executorID int64, why string, updateSeries bool) error {
+	why, err := reason(why)
+	if err != nil {
+		return err
+	}
+	return s.act(ctx, p, taskID, true, func(tx pgx.Tx, t *state) error {
+		if t.completed {
+			return conflict("the task is completed; reopen it first")
+		}
+		if t.distribution != DistMainWithCo {
+			return httpx.Invalid("only a 1-tur task has a main executor")
+		}
+		e, err := target(ctx, tx, taskID, executorID)
+		if err != nil {
+			return err
+		}
+		if e.role != RoleCo {
+			return conflict("only a co-executor can be made the main executor")
+		}
+		var active bool
+		if err := tx.QueryRow(ctx, `select status = 'ACTIVE' from employee where id = $1`, e.employeeID).Scan(&active); err != nil {
+			return err
+		}
+		if !active {
+			return msg(i18n.MsgInactiveExecutor) // BR-012
+		}
+		// The previous main executor steps down first: a task has one active main executor.
+		var oldID, oldEmployee int64
+		var oldActive bool
+		err = tx.QueryRow(ctx,
+			`select x.id, x.employee_id, e.status = 'ACTIVE' from task_executor x join employee e on e.id = x.employee_id
+			  where x.task_id = $1 and x.role = 'MAIN' and x.removed_at is null`, taskID).Scan(&oldID, &oldEmployee, &oldActive)
+		hasOld := err == nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if hasOld {
+			if oldActive {
+				_, err = tx.Exec(ctx, `update task_executor set role = 'CO', status = null where id = $1`, oldID)
+			} else {
+				_, err = tx.Exec(ctx, `update task_executor set removed_at = now(), status = 'REMOVED' where id = $1`, oldID)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `update task_executor set role = 'MAIN', status = $2 where id = $1`, e.id, ExInProgress); err != nil {
+			return err
+		}
+		// A new main executor starts the work again, so co-executors can write again.
+		if _, err := tx.Exec(ctx, `update task set closed_by_main_at = null where id = $1`, taskID); err != nil {
+			return err
+		}
+		if err := refreshReassignFlag(ctx, tx, taskID); err != nil {
+			return err
+		}
+		if updateSeries && t.seriesID != nil {
+			if hasOld {
+				if _, err := tx.Exec(ctx, `delete from task_series_executor where series_id = $1 and employee_id = $2 and role = 'MAIN'`, *t.seriesID, oldEmployee); err != nil {
+					return err
+				}
+				if oldActive {
+					if _, err := tx.Exec(ctx, `insert into task_series_executor (series_id, employee_id, role) values ($1, $2, 'CO') on conflict do nothing`, *t.seriesID, oldEmployee); err != nil {
+						return err
+					}
+				}
+			}
+			if _, err := tx.Exec(ctx, `delete from task_series_executor where series_id = $1 and employee_id = $2`, *t.seriesID, e.employeeID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `insert into task_series_executor (series_id, employee_id, role) values ($1, $2, 'MAIN')`, *t.seriesID, e.employeeID); err != nil {
+				return err
+			}
+		}
+		old := map[string]any{}
+		if hasOld {
+			old["employeeId"] = oldEmployee
+			old["kept"] = oldActive
+		}
+		if err := addHistory(ctx, tx, taskID, &p.EmployeeID, ActMainChanged, &e.id, old, map[string]any{"employeeId": e.employeeID}, why); err != nil {
+			return err
+		}
+		if hasOld {
+			if err := notify(ctx, tx, oldEmployee, NtfReassigned, t, map[string]any{"removed": !oldActive}); err != nil {
+				return err
+			}
+		}
+		return notify(ctx, tx, e.employeeID, NtfReassigned, t, map[string]any{"role": RoleMain})
 	})
 }
 

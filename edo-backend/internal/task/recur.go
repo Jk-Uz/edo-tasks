@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"edo-backend/internal/access"
 	"edo-backend/internal/auth"
 	"edo-backend/internal/httpx"
 	"edo-backend/internal/i18n"
@@ -256,20 +257,34 @@ func scanSeries(row pgx.Row) (*Series, error) {
 	return s, err
 }
 
-// SeriesList returns the recurring tasks; status "" means all.
-func (s *Service) SeriesList(ctx context.Context, status string) ([]*Series, error) {
+// seriesVisible is a SQL condition on the series row s: the reader gave it, or may see at
+// least one of its instances. A giver limited to a unit sees and manages only the series
+// that reach that unit, like the tasks themselves (BR-060).
+func seriesVisible(p *auth.Principal, args *[]any) string {
+	cond := access.TaskCondition(p, "st", args)
+	*args = append(*args, p.EmployeeID)
+	return fmt.Sprintf(`(s.giver_id = $%d or exists (select 1 from task st where st.series_id = s.id and %s))`, len(*args), cond)
+}
+
+// SeriesList returns the recurring tasks the reader may see; status "" means all.
+func (s *Service) SeriesList(ctx context.Context, p *auth.Principal, status string) ([]*Series, error) {
 	if status != "" && status != SeriesActive && status != SeriesStopped {
 		return nil, httpx.Invalid("status must be ACTIVE or STOPPED")
 	}
-	rows, err := s.pool.Query(ctx, seriesSelect+` where $1 = '' or s.status = $1 order by s.id desc`, status)
+	args := []any{status}
+	vis := seriesVisible(p, &args)
+	rows, err := s.pool.Query(ctx, seriesSelect+` where ($1 = '' or s.status = $1) and `+vis+` order by s.id desc`, args...)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Series, error) { return scanSeries(r) })
 }
 
-func (s *Service) SeriesGet(ctx context.Context, id int64) (*Series, error) {
-	sr, err := scanSeries(s.pool.QueryRow(ctx, seriesSelect+` where s.id = $1`, id))
+// SeriesGet returns one series; one the reader may not see is "not found".
+func (s *Service) SeriesGet(ctx context.Context, p *auth.Principal, id int64) (*Series, error) {
+	args := []any{id}
+	vis := seriesVisible(p, &args)
+	sr, err := scanSeries(s.pool.QueryRow(ctx, seriesSelect+` where s.id = $1 and `+vis, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, httpx.NotFound()
 	}
@@ -283,6 +298,9 @@ func (s *Service) StopSeries(ctx context.Context, p *auth.Principal, id int64, w
 	if err != nil {
 		return nil, err
 	}
+	if _, err := s.SeriesGet(ctx, p, id); err != nil {
+		return nil, err
+	}
 	var lastTask *int64
 	err = s.pool.QueryRow(ctx,
 		`update task_series set status = $2, stopped_at = now(), stopped_by = $3
@@ -290,9 +308,6 @@ func (s *Service) StopSeries(ctx context.Context, p *auth.Principal, id int64, w
 		returning (select t.id from task t where t.series_id = $1 order by t.series_seq desc limit 1)`,
 		id, SeriesStopped, p.EmployeeID, SeriesActive).Scan(&lastTask)
 	if errors.Is(err, pgx.ErrNoRows) {
-		if _, err := s.SeriesGet(ctx, id); err != nil {
-			return nil, err
-		}
 		return nil, conflict("the series is already stopped")
 	}
 	if err != nil {
@@ -305,14 +320,17 @@ func (s *Service) StopSeries(ctx context.Context, p *auth.Principal, id int64, w
 			return nil, err
 		}
 	}
-	return s.SeriesGet(ctx, id)
+	return s.SeriesGet(ctx, p, id)
 }
 
 // SetSeriesEnd changes or clears the date after which no instance is created. It affects
 // future instances only (BR-054).
-func (s *Service) SetSeriesEnd(ctx context.Context, id int64, endDate *string) (*Series, error) {
+func (s *Service) SetSeriesEnd(ctx context.Context, p *auth.Principal, id int64, endDate *string) (*Series, error) {
 	end, err := parseDate("endDate", endDate)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := s.SeriesGet(ctx, p, id); err != nil {
 		return nil, err
 	}
 	tag, err := s.pool.Exec(ctx, `update task_series set end_date = $2 where id = $1 and status = $3`, id, end, SeriesActive)
@@ -320,10 +338,7 @@ func (s *Service) SetSeriesEnd(ctx context.Context, id int64, endDate *string) (
 		return nil, err
 	}
 	if tag.RowsAffected() == 0 {
-		if _, err := s.SeriesGet(ctx, id); err != nil {
-			return nil, err
-		}
 		return nil, conflict("the series is stopped")
 	}
-	return s.SeriesGet(ctx, id)
+	return s.SeriesGet(ctx, p, id)
 }

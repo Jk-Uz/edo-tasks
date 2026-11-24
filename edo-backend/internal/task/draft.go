@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -11,6 +12,7 @@ import (
 	"edo-backend/internal/auth"
 	"edo-backend/internal/db"
 	"edo-backend/internal/httpx"
+	"edo-backend/internal/i18n"
 )
 
 // A draft is the task form saved half-filled. It is not a task: it has no number and no
@@ -25,7 +27,9 @@ type Draft struct {
 
 const maxDraftBytes = 256 * 1024
 
-// checkPayload accepts any JSON object of a sane size; a draft may be incomplete or wrong.
+// checkPayload accepts any JSON object of a sane size that has the task's text or at least
+// one basis file: everything else may be missing or wrong, but an empty draft is not kept
+// (FR-001, MSG-04).
 func checkPayload(raw json.RawMessage) error {
 	if len(raw) == 0 || len(raw) > maxDraftBytes {
 		return httpx.Invalid("payload is required and limited to %d KB", maxDraftBytes/1024)
@@ -33,6 +37,15 @@ func checkPayload(raw json.RawMessage) error {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		return httpx.Invalid("payload must be a JSON object")
+	}
+	var content struct {
+		Text    any   `json:"text"`
+		FileIDs []any `json:"fileIds"`
+	}
+	json.Unmarshal(raw, &content) // a wrongly typed field simply counts as empty
+	text, _ := content.Text.(string)
+	if strings.TrimSpace(text) == "" && len(content.FileIDs) == 0 {
+		return msg(i18n.MsgTextOrFile)
 	}
 	return nil
 }

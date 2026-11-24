@@ -32,7 +32,7 @@ func (h *Handler) Routes(r chi.Router) {
 
 		// Actions. Who may do what is checked per task inside the service.
 		r.Post("/tasks/{id}/result", h.action(func(r *http.Request, b *actionBody, id int64) error {
-			return h.svc.SubmitResult(r.Context(), who(r), id, ResultInput{Text: b.Text, StopSeries: b.StopSeries, ConfirmClose: b.ConfirmClose, FileIDs: b.FileIDs})
+			return h.svc.SubmitResult(r.Context(), who(r), id, ResultInput{Text: b.Text, StopSeries: b.StopSeries, ConfirmClose: b.ConfirmClose, ConfirmStop: b.ConfirmStop, FileIDs: b.FileIDs})
 		}))
 		r.Post("/tasks/{id}/entries", h.action(func(r *http.Request, b *actionBody, id int64) error {
 			return h.svc.AddEntry(r.Context(), who(r), id, b.Text, b.FileIDs)
@@ -51,6 +51,9 @@ func (h *Handler) Routes(r chi.Router) {
 		}))
 		r.Post("/tasks/{id}/executors/{executorId}/replace", h.action(func(r *http.Request, b *actionBody, id int64) error {
 			return h.svc.Replace(r.Context(), who(r), id, pathID(r, "executorId"), b.EmployeeID, b.Reason, b.UpdateSeries)
+		}))
+		r.Post("/tasks/{id}/executors/{executorId}/make-main", h.action(func(r *http.Request, b *actionBody, id int64) error {
+			return h.svc.MakeMain(r.Context(), who(r), id, pathID(r, "executorId"), b.Reason, b.UpdateSeries)
 		}))
 		r.Post("/tasks/{id}/executors", h.action(func(r *http.Request, b *actionBody, id int64) error {
 			return h.svc.AddExecutor(r.Context(), who(r), id, b.EmployeeID, b.Reason, b.UpdateSeries)
@@ -71,12 +74,12 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(giver)
 		r.Get("/series", func(w http.ResponseWriter, r *http.Request) {
-			list, err := h.svc.SeriesList(r.Context(), r.URL.Query().Get("status"))
+			list, err := h.svc.SeriesList(r.Context(), who(r), r.URL.Query().Get("status"))
 			httpx.Write(w, r, list, err)
 		})
 		r.Get("/series/{id}", func(w http.ResponseWriter, r *http.Request) {
 			if id, ok := httpx.ID(w, r, "id"); ok {
-				sr, err := h.svc.SeriesGet(r.Context(), id)
+				sr, err := h.svc.SeriesGet(r.Context(), who(r), id)
 				httpx.Write(w, r, sr, err)
 			}
 		})
@@ -84,7 +87,7 @@ func (h *Handler) Routes(r chi.Router) {
 			id, ok := httpx.ID(w, r, "id")
 			var b actionBody
 			if ok && httpx.Decode(w, r, &b) {
-				sr, err := h.svc.SetSeriesEnd(r.Context(), id, b.EndDate)
+				sr, err := h.svc.SetSeriesEnd(r.Context(), who(r), id, b.EndDate)
 				httpx.Write(w, r, sr, err)
 			}
 		})
@@ -115,6 +118,7 @@ type actionBody struct {
 	Text         string  `json:"text"`
 	StopSeries   bool    `json:"stopSeries"`
 	ConfirmClose bool    `json:"confirmClose"`
+	ConfirmStop  bool    `json:"confirmStop"`
 	Comment      string  `json:"comment"`
 	Reason       string  `json:"reason"`
 	EmployeeID   int64   `json:"employeeId"`
@@ -178,7 +182,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 // FilterFromQuery reads the task filter from the address, the same way for the list, the
 // dashboard and the reports: status, deadlineGroup, docType, taskType, form, unitId,
 // executorId, giverId, from, to (deadline), sentFrom, sentTo, q, needsReassign, mine,
-// responsible, sort, and cf.<code> for custom fields.
+// awaitingReview, responsible, sort, and cf.<code> for custom fields.
 func FilterFromQuery(r *http.Request) Filter {
 	q := r.URL.Query()
 	f := Filter{
@@ -187,7 +191,8 @@ func FilterFromQuery(r *http.Request) Filter {
 		UnitID: httpx.QueryID(r, "unitId"), ExecutorID: httpx.QueryID(r, "executorId"), GiverID: httpx.QueryID(r, "giverId"),
 		DueFrom: q.Get("from"), DueTo: q.Get("to"), SentFrom: q.Get("sentFrom"), SentTo: q.Get("sentTo"), Query: q.Get("q"),
 		NeedsReassign: q.Get("needsReassign") == "true", Mine: q.Get("mine") == "true",
-		Responsible: q.Get("responsible") == "true", Sort: q.Get("sort"),
+		AwaitingReview: q.Get("awaitingReview") == "true",
+		Responsible:    q.Get("responsible") == "true", Sort: q.Get("sort"),
 	}
 	for key, vals := range q {
 		if code, ok := strings.CutPrefix(key, "cf."); ok && len(vals) > 0 {

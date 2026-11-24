@@ -1,22 +1,21 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 
 import { api } from '@/api/client'
-import type { Employee, TaskForm, TaskItem } from '@/api/types'
+import type { TaskForm, TaskItem } from '@/api/types'
 import { Button, Card, Pager, Pill, QueryState, inputClass } from '@/components/ui'
-import { type Org, type Unit, asTree, indent } from '@/features/admin/structure'
 import { hasRole, useMe } from '@/features/auth/auth'
 
 import { type CustomFieldDef, customValueText, pick } from './custom-fields'
-import { EmployeePicker } from './employee-picker'
+import { StructureFilter } from './structure-filter'
 import { DueCell, StatusPill } from './shared'
 
 const SIZE = 20
 // The filters behind "More filters" (FR-054); the panel starts open when one of them is set.
 const MORE_KEYS = ['docType', 'taskType', 'form', 'from', 'to', 'sort', 'executorId', 'org', 'unitId']
-const OWN_KEYS = ['status', 'deadlineGroup', 'q', 'mine', 'needsReassign', 'page', 'sort', 'docType', 'taskType', 'form', 'from', 'to']
+const OWN_KEYS = ['status', 'deadlineGroup', 'q', 'mine', 'needsReassign', 'awaitingReview', 'page', 'sort', 'docType', 'taskType', 'form', 'from', 'to']
 const SORTS = ['dueDate', '-dueDate', '-sentAt', 'sentAt', 'number'] as const
 
 /** The task list. Filters live in the address, so a filtered view can be bookmarked or sent to a colleague. */
@@ -31,6 +30,7 @@ export function TaskListPage() {
     q: params.get('q') ?? '',
     mine: params.get('mine') === 'true',
     needsReassign: params.get('needsReassign') === 'true',
+    awaitingReview: params.get('awaitingReview') === 'true',
     page: Number(params.get('page') ?? 0),
   }
   const set = (patch: Record<string, string | boolean>) => {
@@ -61,6 +61,7 @@ export function TaskListPage() {
 
   const me = useMe()
   const seesStructure = hasRole(me.data, 'GIVER', 'HEAD', 'ADMIN')
+  const isGiver = hasRole(me.data, 'GIVER')
   // A unit filter is "ours" only when it came with its organisation (chosen here); one the
   // dashboard added on its own is shown as an outside filter.
   const own = [
@@ -126,6 +127,12 @@ export function TaskListPage() {
           <input type="checkbox" checked={filters.needsReassign} onChange={(e) => set({ needsReassign: e.target.checked })} />
           {t('tasks.needsReassign')}
         </label>
+        {isGiver && (
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={filters.awaitingReview} onChange={(e) => set({ awaitingReview: e.target.checked })} />
+            {t('tasks.awaitingReview')}
+          </label>
+        )}
         <Button variant="link" aria-expanded={more} onClick={() => setMore(!more)}>
           {more ? t('tasks.f.less') : t('tasks.f.more')}
         </Button>
@@ -175,6 +182,12 @@ export function TaskListPage() {
                           <Pill tone="warn">{t('tasks.needsReassign')}</Pill>
                         </span>
                       )}
+                      {task.awaitingReview > 0 && (
+                        <span className="ml-2">
+                          <Pill tone="info">{t('tasks.toReview', { count: task.awaitingReview })}</Pill>
+                        </span>
+                      )}
+                      {task.myRole && <span className="mt-0.5 block text-xs text-muted">{t('tasks.myRole', { role: t(`exRole.${task.myRole}`) })}</span>}
                     </td>
                     <td className="text-muted">
                       {task.docType} · {task.taskType} · {task.form}
@@ -205,17 +218,7 @@ export function TaskListPage() {
 function MoreFilters({ params, set, seesStructure }: { params: URLSearchParams; set: (patch: Record<string, string>) => void; seesStructure: boolean }) {
   const { t, i18n } = useTranslation()
   const lang = i18n.language
-  const qc = useQueryClient()
   const form = useQuery({ queryKey: ['task-form', lang], queryFn: () => api.get<TaskForm>('/task-form') })
-  const orgId = params.get('org') ?? ''
-  const executorId = params.get('executorId') ?? ''
-  const orgs = useQuery({ queryKey: ['orgs', lang], queryFn: () => api.get<Org[]>('/organizations'), enabled: seesStructure })
-  const units = useQuery({
-    queryKey: ['units', orgId, lang],
-    queryFn: async () => asTree(await api.get<Unit[]>(`/org-units?organizationId=${orgId}`)),
-    enabled: seesStructure && !!orgId,
-  })
-  const executor = useQuery({ queryKey: ['employee', executorId, lang], queryFn: () => api.get<Employee>(`/employees/${executorId}`), enabled: seesStructure && !!executorId })
 
   const select = (key: string, label: string, items: { value: string | number; label: string }[] | undefined, all = true) => (
     <select className={inputClass + ' max-w-56'} aria-label={label} value={params.get(key) ?? ''} onChange={(e) => set({ [key]: e.target.value })}>
@@ -250,56 +253,7 @@ function MoreFilters({ params, set, seesStructure }: { params: URLSearchParams; 
           {select('sort', t('tasks.f.sort'), SORTS.map((s) => ({ value: s === 'dueDate' ? '' : s, label: t(`tasks.f.sorts.${s}`) })), false)}
         </span>
       </div>
-      {seesStructure && (
-        <div className="flex flex-wrap items-center gap-2">
-          {executorId ? (
-            <span className="inline-flex h-8 items-center gap-2 rounded-control border border-line bg-white px-2 text-sm">
-              {t('tasks.f.executor')}: {executor.data?.fullName ?? '…'}
-              <button type="button" className="text-muted hover:text-bad" aria-label={t('tasks.f.remove')} onClick={() => set({ executorId: '' })}>
-                ✕
-              </button>
-            </span>
-          ) : (
-            <div className="w-64">
-              <EmployeePicker onPick={(e) => set({ executorId: String(e.id) })} />
-            </div>
-          )}
-          <select
-            className={inputClass + ' max-w-64'}
-            aria-label={t('tasks.f.org')}
-            value={orgId}
-            onChange={async (e) => {
-              // Choosing an organisation filters by its top unit straight away; a narrower unit can be picked next.
-              const id = e.target.value
-              if (!id) return set({ org: '', unitId: '' })
-              const list = await qc.fetchQuery({ queryKey: ['units', id, lang], queryFn: async () => asTree(await api.get<Unit[]>(`/org-units?organizationId=${id}`)) })
-              const roots = list.filter((u) => u.depth === 0)
-              set({ org: id, unitId: roots.length === 1 ? String(roots[0]!.id) : '' })
-            }}
-          >
-            <option value="">
-              {t('tasks.f.org')}: {t('app.all')}
-            </option>
-            {orgs.data?.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-          {orgId && units.data && (
-            // The organisation's top unit stands for the whole organisation, so there is no "all" choice.
-            <select className={inputClass + ' max-w-80'} aria-label={t('tasks.f.unit')} value={params.get('unitId') ?? ''} onChange={(e) => set({ unitId: e.target.value })}>
-              {!params.get('unitId') && <option value="">{t('new.choose')}</option>}
-              {units.data.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {indent(u.depth)}
-                  {u.label}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-      )}
+      {seesStructure && <StructureFilter params={params} set={set} />}
     </div>
   )
 }

@@ -77,6 +77,8 @@ export function TaskCardPage() {
         return { action, executor: x, fields: ['comment'], path: path + 'return' }
       case 'replace':
         return { action, executor: x, fields: recurring ? ['employee', 'reason', 'updateSeries'] : ['employee', 'reason'], path: path + 'replace' }
+      case 'makeMain':
+        return { action, executor: x, fields: recurring ? ['reason', 'updateSeries'] : ['reason'], path: path + 'make-main', note: t('task.makeMainNote', { name: x.fullName }) }
       default:
         return { action: 'seriesDecision', executor: x, fields: ['approve', 'comment'], path: path + 'series-decision' }
     }
@@ -281,6 +283,9 @@ function Info({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** One dialog for every action: it shows the fields the action needs and sends them. */
+// Questions the backend asks before a step, and the flag that answers each with yes.
+const QUESTIONS: Record<string, 'confirmClose' | 'confirmStop'> = { 'MSG-09': 'confirmClose', 'MSG-19': 'confirmStop' }
+
 function ActionDialog({ dialog, taskExecutors, onClose, onDone }: { dialog: Dialog; taskExecutors: TaskExecutor[]; onClose: () => void; onDone: (c: TaskCard) => void }) {
   const { t } = useTranslation()
   const [text, setText] = useState('')
@@ -290,12 +295,14 @@ function ActionDialog({ dialog, taskExecutors, onClose, onDone }: { dialog: Dial
   const [stopSeries, setStopSeries] = useState(false)
   const [files, setFiles] = useState<FileRef[]>([])
   const [updateSeries, setUpdateSeries] = useState(false)
-  // Closing a 1-tur task needs a second, explicit yes (MSG-09).
-  const [confirmClose, setConfirmClose] = useState<string | null>(null)
+  // Some steps need a second, explicit yes: closing a 1-tur task (MSG-09) and asking to take
+  // a series off control (MSG-19). The backend asks; the answer is sent with the request again.
+  const [ask, setAsk] = useState<{ code: string; message: string } | null>(null)
+  const [confirmed, setConfirmed] = useState<{ confirmClose?: boolean; confirmStop?: boolean }>({})
   const has = (f: Dialog['fields'][number]) => dialog.fields.includes(f)
 
   const run = useMutation({
-    mutationFn: (extra: { approve?: boolean; confirmClose?: boolean }) => {
+    mutationFn: (extra: { approve?: boolean; confirmClose?: boolean; confirmStop?: boolean }) => {
       const body = {
         text,
         comment: text,
@@ -312,14 +319,14 @@ function ActionDialog({ dialog, taskExecutors, onClose, onDone }: { dialog: Dial
     },
     onSuccess: onDone,
     onError: (e) => {
-      if (e instanceof ApiError && e.code === 'MSG-09') setConfirmClose(e.message)
+      if (e instanceof ApiError && QUESTIONS[e.code]) setAsk({ code: e.code, message: e.message })
     },
   })
 
   const textLabel = has('comment') ? t('task.field.comment') : has('reason') ? t('task.field.reason') : t('task.field.text')
   const title = t(`task.action.${dialog.action}`) + (dialog.executor ? ` — ${dialog.executor.fullName}` : '')
 
-  if (confirmClose)
+  if (ask)
     return (
       <Modal
         title={title}
@@ -327,13 +334,22 @@ function ActionDialog({ dialog, taskExecutors, onClose, onDone }: { dialog: Dial
         footer={
           <>
             <Button onClick={onClose}>{t('app.cancel')}</Button>
-            <Button variant="primary" disabled={run.isPending} onClick={() => run.mutate({ confirmClose: true })}>
+            <Button
+              variant="primary"
+              disabled={run.isPending}
+              onClick={() => {
+                const next = { ...confirmed, [QUESTIONS[ask.code]!]: true }
+                setConfirmed(next)
+                setAsk(null)
+                run.mutate(next)
+              }}
+            >
               {t('app.yes')}
             </Button>
           </>
         }
       >
-        <p>{confirmClose}</p>
+        <p>{ask.message}</p>
       </Modal>
     )
 
@@ -354,7 +370,7 @@ function ActionDialog({ dialog, taskExecutors, onClose, onDone }: { dialog: Dial
               </Button>
             </>
           ) : (
-            <Button variant="primary" disabled={run.isPending} onClick={() => run.mutate({})}>
+            <Button variant="primary" disabled={run.isPending} onClick={() => run.mutate(confirmed)}>
               {t('app.confirm')}
             </Button>
           )}
@@ -404,7 +420,7 @@ function ActionDialog({ dialog, taskExecutors, onClose, onDone }: { dialog: Dial
           {t('task.field.updateSeries')}
         </label>
       )}
-      {!(run.error instanceof ApiError && run.error.code === 'MSG-09') && <ErrorNote error={run.error} />}
+      {!(run.error instanceof ApiError && QUESTIONS[run.error.code]) && <ErrorNote error={run.error} />}
     </Modal>
   )
 }

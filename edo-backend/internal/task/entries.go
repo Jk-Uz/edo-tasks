@@ -169,5 +169,8 @@ func (c *Card) allowed() {
 		if !done && st != ExReleased {
 			x.Actions = append(x.Actions, "replace")
 		}
+		if !done && x.Role == RoleCo {
+			x.Actions = append(x.Actions, "makeMain") // 1-tur: a co-executor becomes the main one (FR-013)
+		}
 	}
 }

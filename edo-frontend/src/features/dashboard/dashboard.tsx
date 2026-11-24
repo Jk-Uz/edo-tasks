@@ -9,6 +9,7 @@ import type { TaskForm, TaskItem } from '@/api/types'
 import { Button, Card, QueryState, inputClass } from '@/components/ui'
 import { hasRole, useMe } from '@/features/auth/auth'
 import { DueCell } from '@/features/tasks/shared'
+import { StructureFilter } from '@/features/tasks/structure-filter'
 
 type Counts = { total: number; done: number; doneLate: number; inProgress: number; overdue: number; percent: number }
 type Summary = Counts & { near: number; today: number }
@@ -17,7 +18,9 @@ type ExecutorRow = Counts & { employeeId: number; fullName: string; unitName: st
 type UnitRow = Counts & { unitId: number; label: string; hasChildren: boolean }
 
 // The filters every figure on the page shares; they live in the address.
-export const FILTER_KEYS = ['sentFrom', 'sentTo', 'docType', 'taskType', 'form'] as const
+// executorId and unitId narrow every figure (FR-041); org only remembers which organisation's
+// units the unit list shows.
+export const FILTER_KEYS = ['sentFrom', 'sentTo', 'docType', 'taskType', 'form', 'executorId', 'org', 'unitId'] as const
 
 /** The shared filters as a query string fragment (without the leading "?"). */
 export function useSharedFilters() {
@@ -27,14 +30,17 @@ export function useSharedFilters() {
     const v = params.get(k)
     if (v) shared.set(k, v)
   }
-  const set = (k: string, v: string) => {
+  const setMany = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params)
-    if (v) next.set(k, v)
-    else next.delete(k)
+    for (const [k, v] of Object.entries(patch)) {
+      if (v) next.set(k, v)
+      else next.delete(k)
+    }
     setParams(next, { replace: true })
   }
+  const set = (k: string, v: string) => setMany({ [k]: v })
   const reset = () => setParams(new URLSearchParams(), { replace: true })
-  return { params, shared: shared.toString(), set, reset }
+  return { params, shared: shared.toString(), set, setMany, reset }
 }
 
 /** Joins query fragments, leaving out empty ones. */
@@ -43,7 +49,8 @@ export const qs = (...parts: string[]) => parts.filter(Boolean).join('&')
 /** Period and classification, in one row above everything they affect. */
 export function SharedFilterBar({ extra }: { extra?: ReactNode }) {
   const { t, i18n } = useTranslation()
-  const { params, set, reset } = useSharedFilters()
+  const { params, set, setMany, reset } = useSharedFilters()
+  const me = useMe()
   const form = useQuery({ queryKey: ['task-form', i18n.language], queryFn: () => api.get<TaskForm>('/task-form') })
   const select = (key: string, label: string, items?: { id: number; label: string }[]) => (
     <select className={inputClass + ' max-w-52'} aria-label={label} value={params.get(key) ?? ''} onChange={(e) => set(key, e.target.value)}>
@@ -67,6 +74,11 @@ export function SharedFilterBar({ extra }: { extra?: ReactNode }) {
       {select('taskType', t('task.taskType'), form.data?.taskTypes)}
       {select('form', t('task.form'), form.data?.taskForms)}
       {extra}
+      {hasRole(me.data, 'GIVER', 'HEAD') && (
+        <div className="basis-full">
+          <StructureFilter params={params} set={setMany} />
+        </div>
+      )}
       <Button variant="link" className="ml-auto" onClick={reset}>
         {t('dash.reset')}
       </Button>

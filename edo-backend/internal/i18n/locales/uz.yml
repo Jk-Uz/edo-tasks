@@ -148,3 +148,5 @@ IMP-GUIDE-4: "positions — lavozimlar. category: HEAD (rahbar), SPECIALIST (mut
 IMP-GUIDE-5: "organizations — tashkilotlar. Bittasining parent ustuni bo'sh bo'ladi: bu asosiy tashkilot (Qo'mita). Boshqalarining parent — ota-tashkilot kodi, curator_unit — asosiy tashkilotdagi kurator birlik kaliti (units varag'idagi key). type — ORG_TYPE kodi. in_staff — shtatga kiradimi: «ha» yoki «yo'q» (bo'sh bo'lsa «ha»)."
 IMP-GUIDE-6: "units — tuzilma birliklari. key — fayl ichidagi noyob kalit (masalan, QOMITA-RAIS, DEP-1); organization — tashkilot kodi; parent — ota-birlik kaliti (eng yuqori birlik uchun bo'sh; ota-birlik shu tashkilotdan bo'lishi kerak); type — UNIT_TYPE kodi; head_position — rahbar lavozimi kodi; staff — shtat soni; sort — tartib."
 IMP-GUIDE-7: "Avval «Tekshirish» tugmasini bosing: tizim xatolarni varaq, satr va ustun bo'yicha va daraxtni oldindan ko'rsatadi. Xato bo'lmasa «Yuklash» tugmasi ochiladi; fayl to'liq bir yo'la yuklanadi yoki umuman yuklanmaydi."
+FLT-awaitingReview: "ko'rib chiqishni kutayotgan natijalar"
+MSG-19: "Belgi Topshiriq beruvchiga rozilik uchun yuboriladi; rozilikgacha seriya davom etadi. Davom etasizmi?"

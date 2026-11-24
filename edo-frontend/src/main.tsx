@@ -8,24 +8,28 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 
 import { ApiError } from '@/api/client'
 import { AppLayout } from '@/app/layout'
-import { AuditPage } from '@/features/admin/audit'
+import { page } from '@/app/lazy'
 import { AdminLayout } from '@/features/admin/common'
-import { CustomFieldsPage } from '@/features/admin/custom-fields'
-import { EmployeeDetailPage, EmployeesPage } from '@/features/admin/employees'
-import { ProvidersPage } from '@/features/admin/providers'
-import { ReferencesPage } from '@/features/admin/references'
-import { SettingsPage } from '@/features/admin/settings'
-import { StructurePage } from '@/features/admin/structure'
 import { LoginPage } from '@/features/auth/auth'
-import { ProfilePage } from '@/features/auth/profile'
-import { DashboardPage } from '@/features/dashboard/dashboard'
-import { SvodPage } from '@/features/dashboard/svod'
-import { NotificationsPage } from '@/features/notifications/notifications'
-import { DraftsPage } from '@/features/tasks/drafts'
-import { NewTaskPage } from '@/features/tasks/new-task'
-import { SeriesPage } from '@/features/tasks/series'
-import { TaskCardPage } from '@/features/tasks/task-card'
-import { TaskListPage } from '@/features/tasks/task-list'
+
+// Each page is its own chunk, loaded when first opened; sign-in and the shells load at once.
+const AuditPage = page(() => import('@/features/admin/audit'), 'AuditPage')
+const CustomFieldsPage = page(() => import('@/features/admin/custom-fields'), 'CustomFieldsPage')
+const EmployeeDetailPage = page(() => import('@/features/admin/employees'), 'EmployeeDetailPage')
+const EmployeesPage = page(() => import('@/features/admin/employees'), 'EmployeesPage')
+const ProvidersPage = page(() => import('@/features/admin/providers'), 'ProvidersPage')
+const ReferencesPage = page(() => import('@/features/admin/references'), 'ReferencesPage')
+const SettingsPage = page(() => import('@/features/admin/settings'), 'SettingsPage')
+const StructurePage = page(() => import('@/features/admin/structure'), 'StructurePage')
+const ProfilePage = page(() => import('@/features/auth/profile'), 'ProfilePage')
+const DashboardPage = page(() => import('@/features/dashboard/dashboard'), 'DashboardPage')
+const SvodPage = page(() => import('@/features/dashboard/svod'), 'SvodPage')
+const NotificationsPage = page(() => import('@/features/notifications/notifications'), 'NotificationsPage')
+const DraftsPage = page(() => import('@/features/tasks/drafts'), 'DraftsPage')
+const NewTaskPage = page(() => import('@/features/tasks/new-task'), 'NewTaskPage')
+const SeriesPage = page(() => import('@/features/tasks/series'), 'SeriesPage')
+const TaskCardPage = page(() => import('@/features/tasks/task-card'), 'TaskCardPage')
+const TaskListPage = page(() => import('@/features/tasks/task-list'), 'TaskListPage')
 
 const queryClient = new QueryClient({
   defaultOptions: {

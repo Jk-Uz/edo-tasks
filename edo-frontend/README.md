@@ -41,8 +41,11 @@ Demo data for an empty installation: `go run ./cmd/devseed` in `../edo-backend` 
 
 ```
 npm run typecheck
+npm run lint         # ESLint: TypeScript, React hooks rules
 npm run build        # dist/, to be served by the backend on the same origin
 ```
+
+Each page is its own chunk, loaded the first time it is opened (`src/app/lazy.tsx`); sign-in, the layout and shared code load at once. If a tab still open after a new deployment asks for a chunk that no longer exists, the page reloads once to pick up the new version.
 
 ## Layout
 

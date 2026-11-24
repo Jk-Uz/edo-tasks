@@ -35,6 +35,8 @@ export type TaskItem = {
   needsReassign: boolean
   recurrence: string
   myRole: ExecutorRole | null
+  /** Results waiting for the giver to release or return (only for those who manage the task). */
+  awaitingReview: number
   /** Values of the custom fields shown as list columns, by field code. */
   custom: Record<string, unknown>
 }

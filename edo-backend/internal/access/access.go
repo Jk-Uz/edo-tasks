@@ -59,6 +59,44 @@ func TaskCondition(p *auth.Principal, alias string, args *[]any) string {
 	return "(" + strings.Join(conds, "\n or ") + ")"
 }
 
+// ExecutorInView returns a SQL condition on one executor of a visible task: may p see that
+// executor in breakdowns by person or unit (dashboard, svod)? A task can be visible because
+// one executor is in the reader's vertical; the other executors' units and figures belong
+// to other verticals and are not shown (BR-057, FR-038).
+//
+//	Unscoped giver or head (Rais) — every executor.
+//	Scoped head or giver — executors whose unit is in the scope; a scoped giver also every
+//	                       executor of a task they gave.
+//	Anyone — themselves.
+//
+// taskAlias is the task row, empExpr the executor's employee id, unitExpr their unit for
+// this task (where they were at release, else where they work now — BR-064).
+func ExecutorInView(p *auth.Principal, taskAlias, empExpr, unitExpr string, args *[]any) string {
+	if p == nil {
+		return "false"
+	}
+	add := func(v any) string {
+		*args = append(*args, v)
+		return fmt.Sprintf("$%d", len(*args))
+	}
+	for _, r := range p.Roles {
+		if (r.Role == auth.RoleGiver || r.Role == auth.RoleHead) && r.ScopeUnitID == nil {
+			return "true"
+		}
+	}
+	me := add(p.EmployeeID)
+	conds := []string{fmt.Sprintf("%s = %s", empExpr, me)}
+	for _, r := range p.Roles {
+		if (r.Role == auth.RoleGiver || r.Role == auth.RoleHead) && r.ScopeUnitID != nil {
+			conds = append(conds, fmt.Sprintf("edo_unit_in_scope(%s, %s)", unitExpr, add(*r.ScopeUnitID)))
+			if r.Role == auth.RoleGiver {
+				conds = append(conds, fmt.Sprintf("%s.giver_id = %s", taskAlias, me))
+			}
+		}
+	}
+	return "(" + strings.Join(conds, " or ") + ")"
+}
+
 // CanManage reports whether p acts as a task giver. Until the rule on givers acting on
 // each other's tasks is decided, any giver who can see a task may manage it.
 func CanManage(p *auth.Principal) bool { return p.HasRole(auth.RoleGiver) }

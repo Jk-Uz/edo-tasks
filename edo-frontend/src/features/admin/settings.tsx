@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api/client'
@@ -23,7 +23,12 @@ function Row({ name, value, children, toSend }: { name: string; value: unknown; 
   const label = useSettingLabel()
   const qc = useQueryClient()
   const [draft, setDraft] = useState(value)
-  useEffect(() => setDraft(value), [value])
+  // When the saved value changes (after Save, or someone else's change), start from it again.
+  const [base, setBase] = useState(value)
+  if (JSON.stringify(base) !== JSON.stringify(value)) {
+    setBase(value)
+    setDraft(value)
+  }
   const save = useMutation({
     mutationFn: () => api.put(`/settings/${name}`, { value: toSend ? toSend(draft) : draft }),
     onSuccess: () => {

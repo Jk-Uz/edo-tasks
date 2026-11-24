@@ -116,7 +116,10 @@
         "sentAt": "yuborilgan: eskilari",
         "number": "raqam bo'yicha"
       }
-    }
+    },
+    "awaitingReview": "Ko'rib chiqishni kutayotganlar",
+    "toReview": "ko'rib chiqish: {{count}}",
+    "myRole": "Siz: {{role}}"
   },
   "task": {
     "content": "Topshiriq mazmuni",
@@ -164,7 +167,8 @@
       "reopen": "Qayta ochish",
       "withdraw": "Olib tashlash",
       "approve": "Rozilik berish",
-      "reject": "Rad etish"
+      "reject": "Rad etish",
+      "makeMain": "Asosiy ijrochi qilish"
     },
     "field": {
       "text": "Matn",
@@ -192,8 +196,10 @@
       "COMPLETED": "Topshiriq bajarildi",
       "OVERDUE": "Muddat o'tdi",
       "SERIES_STOPPED": "Seriya to'xtatildi",
-      "SERIES_STOP_REJECTED": "Seriyani to'xtatish rad etildi"
-    }
+      "SERIES_STOP_REJECTED": "Seriyani to'xtatish rad etildi",
+      "MAIN_CHANGED": "Asosiy ijrochi o'zgartirildi"
+    },
+    "makeMainNote": "{{name}} asosiy ijrochi bo'ladi. Hozirgi asosiy ijrochi hamijrochi bo'lib qoladi (ishdan ketgan bo'lsa — topshiriqdan chiqariladi)."
   },
   "new": {
     "title": "Yangi topshiriq",
