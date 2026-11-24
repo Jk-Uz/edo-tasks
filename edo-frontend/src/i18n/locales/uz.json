@@ -229,7 +229,11 @@
       "inList": "ro'yxatda",
       "nobody": "Bu birlikda bevosita xodim yo'q",
       "added": "«{{unit}}»: {{count}} ta xodim qo'shildi (ro'yxatda bori: {{already}})",
-      "tooMany": "Ijrochilar soni {{count}} — ruxsat etilgani {{max}} tagacha. Ro'yxatni qisqartiring."
+      "tooMany": "Ijrochilar soni {{count}} — ruxsat etilgani {{max}} tagacha. Ro'yxatni qisqartiring.",
+      "withBelow": "Quyi bo'limlar xodimlari bilan",
+      "addAll": "Hammasini qo'shish ({{count}})",
+      "removeAll": "Hammasini olib tashlash ({{count}})",
+      "nobodyBelow": "Bu bo'lim va uning quyi bo'limlarida xodim yo'q"
     },
     "startDate": "Boshlanish sanasi (bo'sh — bugun)",
     "weekday": "Hafta kuni",
@@ -239,7 +243,10 @@
     "monthEndNote": "Bunday kun bo'lmagan oyda muddat oyning oxirgi kuniga tushadi.",
     "basisNo": "Asos hujjat raqami",
     "basisDate": "Asos hujjat sanasi",
-    "dueSection": "Muddat va davriylik"
+    "dueSection": "Muddat va davriylik",
+    "mainHint": "1-tur: asosiy ijrochini «Asosiy» ustunida belgilang — u natijani yuboradi va topshiriqni yopadi. Qolganlar hamijrochilar.",
+    "mainColumn": "Asosiy",
+    "makeMain": "{{name}} — asosiy ijrochi"
   },
   "ntf": {
     "title": "Bildirishnomalar",

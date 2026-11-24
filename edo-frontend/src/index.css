@@ -14,6 +14,7 @@
   --color-primary-dark: #325ecd;
   --color-accent: #2f5bff;
   --color-chip: #f6f8ff;
+  --color-selected: #e8eeff; /* a chosen row or item */
 
   --color-grid: #b6c8ed;
   --color-th-green: #e2efda;
@@ -83,4 +84,10 @@ body {
 .grid-table tbody tr.clickable:hover td {
   background: var(--color-chip);
   cursor: pointer;
+}
+
+/* 1-tur: the main executor's row in the executors table. */
+.grid-table tbody tr.main-row td,
+.grid-table tbody tr.main-row:nth-child(even) td {
+  background: var(--color-selected);
 }

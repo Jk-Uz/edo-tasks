@@ -1,3 +1,4 @@
+import clsx from 'clsx'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -150,6 +151,7 @@ export function NewTaskPage() {
   // Adds people once each, in the order given; roles follow the distribution type.
   const addExecutors = (people: Employee[]) =>
     setExecutors((list) => withRoles([...list, ...people.filter((p) => !list.some((e) => e.id === p.id)).map((p) => ({ ...p, role: 'EQUAL' as const }))], distribution))
+  const removeExecutors = (ids: number[]) => setExecutors((list) => withRoles(list.filter((x) => !ids.includes(x.id)), distribution))
   const [browse, setBrowse] = useState(false)
   const makeMain = (id: number) =>
     setExecutors((list) => withRoles([...list.filter((e) => e.id === id), ...list.filter((e) => e.id !== id)], distribution))
@@ -309,7 +311,7 @@ export function NewTaskPage() {
         </div>
         {browse && (
           <div className="mt-3">
-            <StructurePicker chosen={executors.map((e) => e.id)} onAdd={addExecutors} />
+            <StructurePicker chosen={executors.map((e) => e.id)} onAdd={addExecutors} onRemove={removeExecutors} />
           </div>
         )}
         {form.data?.maxExecutors !== undefined && executors.length > form.data.maxExecutors && (
@@ -318,40 +320,66 @@ export function NewTaskPage() {
         {executors.length === 0 ? (
           <p className="mt-3 text-muted">{t('new.noExecutors')}</p>
         ) : (
-          <table className="grid-table mt-3">
-            <thead>
-              <tr>
-                <th>{t('task.field.employee')}</th>
-                <th>{t('task.unit')}</th>
-                <th>{t('task.role')}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {executors.map((e) => (
-                <tr key={e.id}>
-                  <td>{e.fullName}</td>
-                  <td>
-                    {e.unitName}
-                    {e.organizationName && <span className="block text-xs text-muted">{e.organizationName}</span>}
-                  </td>
-                  <td>{t(`exRole.${e.role}`)}</td>
-                  <td>
-                    <div className="flex gap-3">
-                      {e.role === 'CO' && (
-                        <Button variant="link" onClick={() => makeMain(e.id)}>
-                          {t('new.main')}
-                        </Button>
-                      )}
-                      <Button variant="link" onClick={() => setExecutors((list) => withRoles(list.filter((x) => x.id !== e.id), distribution))}>
-                        {t('new.remove')}
-                      </Button>
-                    </div>
-                  </td>
+          <>
+            {/* 1-tur: one main executor, picked with the radio button; the rest help (BR-008). */}
+            {distribution === 'MAIN_WITH_CO' && <p className="mt-3 text-sm text-muted">{t('new.mainHint')}</p>}
+            {/* On a narrow screen the table scrolls sideways inside the card, not the page. */}
+            <div className="mt-2 overflow-x-auto">
+              <table className="grid-table">
+              <thead>
+                <tr>
+                  {distribution === 'MAIN_WITH_CO' && <th className="w-20 text-center">{t('new.mainColumn')}</th>}
+                  <th>{t('task.field.employee')}</th>
+                  <th>{t('task.unit')}</th>
+                  <th>{t('task.role')}</th>
+                  <th className="w-12">
+                    <span className="sr-only">{t('new.remove')}</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {executors.map((e) => {
+                  const main = e.role === 'MAIN'
+                  return (
+                    <tr key={e.id} className={clsx(main && 'main-row')}>
+                      {distribution === 'MAIN_WITH_CO' && (
+                        <td className="text-center">
+                          <input
+                            type="radio"
+                            name="main-executor"
+                            className="h-4 w-4 accent-primary"
+                            checked={main}
+                            aria-label={t('new.makeMain', { name: e.fullName })}
+                            onChange={() => makeMain(e.id)}
+                          />
+                        </td>
+                      )}
+                      <td className={clsx(main && 'font-medium')}>{e.fullName}</td>
+                      <td>
+                        {e.unitName}
+                        {e.organizationName && <span className="block text-xs text-muted">{e.organizationName}</span>}
+                      </td>
+                      <td>
+                        <Pill tone={main ? 'info' : 'neutral'}>{t(`exRole.${e.role}`)}</Pill>
+                      </td>
+                      <td className="text-center">
+                        <button
+                          type="button"
+                          className="grid h-7 w-7 place-items-center rounded-control text-muted hover:bg-bad-bg hover:text-bad"
+                          aria-label={`${t('new.remove')}: ${e.fullName}`}
+                          title={t('new.remove')}
+                          onClick={() => removeExecutors([e.id])}
+                        >
+                          ×
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 
