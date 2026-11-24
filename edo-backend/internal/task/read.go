@@ -1,0 +1,397 @@
+package task
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"edo-backend/internal/access"
+	"edo-backend/internal/auth"
+	"edo-backend/internal/history"
+	"edo-backend/internal/httpx"
+)
+
+// Ref is a reference value as shown on a task.
+type Ref struct {
+	ID    int64  `json:"id"`
+	Code  string `json:"code"`
+	Label string `json:"label"`
+}
+
+type Person struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// Executor is one person on a task. Status is nil for a co-executor.
+type Executor struct {
+	ID         int64   `json:"id"`
+	EmployeeID int64   `json:"employeeId"`
+	FullName   string  `json:"fullName"`
+	UnitName   *string `json:"unitName"`
+	Role       string  `json:"role"`
+	Status     *string `json:"status"`
+	Removed    bool    `json:"removed"`
+	// StopRequested: their result asks to take the recurring task off control for good,
+	// and the giver has not answered yet.
+	StopRequested bool `json:"stopRequested"`
+	// Actions the reader may take on this executor: release, return, replace, seriesDecision.
+	Actions []string `json:"actions"`
+}
+
+// Mine is the reader's own place on the task, when they are an executor.
+type Mine struct {
+	ExecutorID int64   `json:"executorId"`
+	Role       string  `json:"role"`
+	Status     *string `json:"status"`
+}
+
+// Card is a task in full. Status, DaysLeft and DeadlineGroup are computed on read.
+type Card struct {
+	ID            int64          `json:"id"`
+	Number        string         `json:"number"`
+	DocType       Ref            `json:"docType"`
+	TaskType      Ref            `json:"taskType"`
+	Form          Ref            `json:"form"`
+	Text          string         `json:"text"`
+	BasisDocNo    *string        `json:"basisDocNo"`
+	BasisDocDate  *string        `json:"basisDocDate"`
+	Custom        map[string]any `json:"custom"`
+	Giver         Person         `json:"giver"`
+	Distribution  string         `json:"distribution"`
+	Recurrence    string         `json:"recurrence"`
+	DueDate       *string        `json:"dueDate"`
+	Status        string         `json:"status"`        // IN_PROGRESS | OVERDUE | DONE
+	DaysLeft      *int           `json:"daysLeft"`      // negative when overdue; null without a deadline
+	DeadlineGroup *string        `json:"deadlineGroup"` // NEAR (1–3 days) | TODAY | OVERDUE
+	CompletedAt   *time.Time     `json:"completedAt"`
+	CompletedLate bool           `json:"completedLate"`
+	NeedsReassign bool           `json:"needsReassign"`
+	// ClosedByMain: 1-tur, the main executor has sent the result; co-executor entries are read-only.
+	ClosedByMain bool       `json:"closedByMain"`
+	SeriesID     *int64     `json:"seriesId"`
+	SentAt       time.Time  `json:"sentAt"`
+	Version      int        `json:"version"`
+	Executors    []Executor `json:"executors"`
+	My           *Mine      `json:"my"`
+	// CanManage: the reader may act on this task as a task giver.
+	CanManage bool `json:"canManage"`
+	// Actions the reader may take on the task now: submitResult, addEntry, changeDueDate,
+	// changeNumber, addExecutor, reopen.
+	Actions []string `json:"actions"`
+	// Files: the task's own (basis) files.
+	Files []FileRef `json:"files"`
+}
+
+// label picks a translated name in SQL; $1 is always the language.
+const label = `coalesce(nullif(%[1]s.name ->> $1, ''), %[1]s.name ->> 'uz')`
+
+func lbl(alias string) string { return fmt.Sprintf(label, alias) }
+
+// Card returns one task. A task that exists but is outside the reader's visibility is
+// refused with MSG-12 and the attempt is written to the audit log (BR-060).
+func (s *Service) Card(ctx context.Context, p *auth.Principal, id int64, lang string) (*Card, error) {
+	args := []any{lang, id}
+	visible := access.TaskCondition(p, "t", &args)
+	c := &Card{}
+	var custom []byte
+	var allowed bool
+	err := s.pool.QueryRow(ctx, `
+		select t.id, t.number,
+		       d.id, d.code, `+lbl("d")+`, y.id, y.code, `+lbl("y")+`, f.id, f.code, `+lbl("f")+`,
+		       coalesce(t.text, ''), t.basis_doc_no, to_char(t.basis_doc_date, 'YYYY-MM-DD'), t.custom,
+		       g.id, g.full_name, t.distribution, t.recurrence, to_char(t.due_date, 'YYYY-MM-DD'),
+		       t.status, t.days_left, t.deadline_group, t.completed_at, t.completed_late, t.needs_reassign,
+		       t.closed_by_main_at is not null, t.series_id, t.sent_at, t.version, `+visible+`
+		  from task_v t
+		  join reference_item d on d.id = t.doc_type_id
+		  join reference_item y on y.id = t.task_type_id
+		  join reference_item f on f.id = t.form_id
+		  join employee g on g.id = t.giver_id
+		 where t.id = $2`, args...).Scan(
+		&c.ID, &c.Number,
+		&c.DocType.ID, &c.DocType.Code, &c.DocType.Label, &c.TaskType.ID, &c.TaskType.Code, &c.TaskType.Label,
+		&c.Form.ID, &c.Form.Code, &c.Form.Label,
+		&c.Text, &c.BasisDocNo, &c.BasisDocDate, &custom,
+		&c.Giver.ID, &c.Giver.Name, &c.Distribution, &c.Recurrence, &c.DueDate,
+		&c.Status, &c.DaysLeft, &c.DeadlineGroup, &c.CompletedAt, &c.CompletedLate, &c.NeedsReassign,
+		&c.ClosedByMain, &c.SeriesID, &c.SentAt, &c.Version, &allowed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, httpx.NotFound()
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !allowed {
+		s.audit.Write(ctx, history.Entry{ActorID: &p.EmployeeID, Action: history.ActionAccessDenied,
+			ObjectType: "task", ObjectID: fmt.Sprint(id)})
+		return nil, forbidden()
+	}
+	json.Unmarshal(custom, &c.Custom)
+	if c.Custom == nil {
+		c.Custom = map[string]any{}
+	}
+
+	// The list of executors is visible to everyone who sees the task (BR-055).
+	rows, err := s.pool.Query(ctx, `
+		select x.id, x.employee_id, e.full_name,
+		       (select coalesce(nullif(u.name ->> $1, ''), u.name ->> 'uz') from org_unit u
+		         where u.id = coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id))),
+		       x.role, x.status, x.removed_at is not null, `+sprintf(pendingStopSQL, "x.id")+`
+		  from task_executor x join employee e on e.id = x.employee_id
+		 where x.task_id = $2
+		 order by x.removed_at is not null, case x.role when 'MAIN' then 0 when 'EQUAL' then 1 else 2 end, x.id`, lang, id)
+	if err != nil {
+		return nil, err
+	}
+	c.Executors, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (x Executor, err error) {
+		err = r.Scan(&x.ID, &x.EmployeeID, &x.FullName, &x.UnitName, &x.Role, &x.Status, &x.Removed, &x.StopRequested)
+		return
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range c.Executors {
+		if x.EmployeeID == p.EmployeeID && !x.Removed {
+			c.My = &Mine{ExecutorID: x.ID, Role: x.Role, Status: x.Status}
+		}
+	}
+	c.CanManage = access.CanManage(p)
+	c.allowed()
+	if c.Files, err = s.taskFiles(ctx, id); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// Item is a task in a list.
+type Item struct {
+	ID            int64   `json:"id"`
+	Number        string  `json:"number"`
+	DocType       string  `json:"docType"`
+	TaskType      string  `json:"taskType"`
+	Form          string  `json:"form"`
+	Summary       string  `json:"summary"` // first 200 characters of the text
+	Giver         string  `json:"giver"`
+	Executors     string  `json:"executors"` // names, main executor first
+	DueDate       *string `json:"dueDate"`
+	Status        string  `json:"status"`
+	DaysLeft      *int    `json:"daysLeft"`
+	DeadlineGroup *string `json:"deadlineGroup"`
+	CompletedLate bool    `json:"completedLate"`
+	NeedsReassign bool    `json:"needsReassign"`
+	Recurrence    string  `json:"recurrence"`
+	MyRole        *string `json:"myRole"` // the reader's role on the task, if an executor
+}
+
+// Filter narrows the task list; every field is optional.
+type Filter struct {
+	Status        string // IN_PROGRESS | OVERDUE | DONE
+	DeadlineGroup string // NEAR | TODAY | OVERDUE
+	DocTypeID     int64
+	TaskTypeID    int64
+	FormID        int64
+	UnitID        int64 // tasks with an executor in this unit or below it
+	ExecutorID    int64
+	GiverID       int64
+	DueFrom       string
+	DueTo         string
+	SentFrom      string // period: sent on or after this date
+	SentTo        string // ... and on or before this one
+	// Responsible: the executor and unit filters count main and equal executors only.
+	Responsible   bool
+	Query         string // part of the number or the text
+	NeedsReassign bool
+	Mine          bool              // only tasks where the reader is an executor
+	Custom        map[string]string // custom field code → value (filterable fields only)
+	Sort          string            // dueDate (default), -dueDate, sentAt, -sentAt, number
+}
+
+var sorts = map[string]string{
+	"":         "t.due_date asc nulls last, t.id desc",
+	"dueDate":  "t.due_date asc nulls last, t.id desc",
+	"-dueDate": "t.due_date desc nulls last, t.id desc",
+	"sentAt":   "t.sent_at asc, t.id asc",
+	"-sentAt":  "t.sent_at desc, t.id desc",
+	"number":   "t.number asc",
+}
+
+// List returns the tasks the reader may see that match f, one page at a time.
+func (s *Service) List(ctx context.Context, p *auth.Principal, f Filter, lang string, page, size int) ([]*Item, int64, error) {
+	order, ok := sorts[f.Sort]
+	if !ok {
+		return nil, 0, httpx.Invalid("sort must be dueDate, -dueDate, sentAt, -sentAt or number")
+	}
+	args := []any{lang}
+	cond, err := s.Where(ctx, p, f, &args)
+	if err != nil {
+		return nil, 0, err
+	}
+	add := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	}
+
+	var total int64
+	// $1 (language) is not used by the count; the cast keeps its type known.
+	if err := s.pool.QueryRow(ctx, `select count(*) from task_v t where $1::text is not null and `+cond, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	me := add(p.EmployeeID)
+	rows, err := s.pool.Query(ctx, `
+		select t.id, t.number, `+lbl("d")+`, `+lbl("y")+`, `+lbl("f")+`, left(coalesce(t.text, ''), 200), g.full_name,
+		       coalesce((select string_agg(e.full_name, ', ' order by case x.role when 'MAIN' then 0 when 'EQUAL' then 1 else 2 end, x.id)
+		                   from task_executor x join employee e on e.id = x.employee_id
+		                  where x.task_id = t.id and x.removed_at is null), ''),
+		       to_char(t.due_date, 'YYYY-MM-DD'), t.status, t.days_left, t.deadline_group, t.completed_late,
+		       t.needs_reassign, t.recurrence,
+		       (select x.role from task_executor x where x.task_id = t.id and x.removed_at is null and x.employee_id = `+me+`)
+		  from task_v t
+		  join reference_item d on d.id = t.doc_type_id
+		  join reference_item y on y.id = t.task_type_id
+		  join reference_item f on f.id = t.form_id
+		  join employee g on g.id = t.giver_id
+		 where `+cond+`
+		 order by `+order+` limit `+add(size)+` offset `+add(page*size), args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Item, error) {
+		it := &Item{}
+		return it, r.Scan(&it.ID, &it.Number, &it.DocType, &it.TaskType, &it.Form, &it.Summary, &it.Giver, &it.Executors,
+			&it.DueDate, &it.Status, &it.DaysLeft, &it.DeadlineGroup, &it.CompletedLate, &it.NeedsReassign, &it.Recurrence, &it.MyRole)
+	})
+	return list, total, err
+}
+
+// Where returns the SQL condition, on task_v aliased t, for the tasks p may see that match
+// f; its parameters are appended to args. The list, the dashboard and the reports all use
+// it, so a number on the dashboard is the number of rows the list shows for it.
+func (s *Service) Where(ctx context.Context, p *auth.Principal, f Filter, args *[]any) (string, error) {
+	add := func(v any) string {
+		*args = append(*args, v)
+		return fmt.Sprintf("$%d", len(*args))
+	}
+	where := []string{access.TaskCondition(p, "t", args)}
+	// With Responsible, executor and unit filters look at main and equal executors only:
+	// co-executors take no part in execution figures (BR-027).
+	role := ""
+	if f.Responsible {
+		role = " and fx.role <> 'CO'"
+	}
+
+	if f.Status != "" {
+		if f.Status != "IN_PROGRESS" && f.Status != "OVERDUE" && f.Status != "DONE" {
+			return "", httpx.Invalid("status must be IN_PROGRESS, OVERDUE or DONE")
+		}
+		where = append(where, "t.status = "+add(f.Status))
+	}
+	if f.DeadlineGroup != "" {
+		if f.DeadlineGroup != "NEAR" && f.DeadlineGroup != "TODAY" && f.DeadlineGroup != "OVERDUE" {
+			return "", httpx.Invalid("deadlineGroup must be NEAR, TODAY or OVERDUE")
+		}
+		where = append(where, "t.deadline_group = "+add(f.DeadlineGroup))
+	}
+	for col, v := range map[string]int64{"t.doc_type_id": f.DocTypeID, "t.task_type_id": f.TaskTypeID, "t.form_id": f.FormID, "t.giver_id": f.GiverID} {
+		if v != 0 {
+			where = append(where, col+" = "+add(v))
+		}
+	}
+	if f.UnitID != 0 {
+		where = append(where, `exists (select 1 from task_executor fx where fx.task_id = t.id and fx.removed_at is null`+role+`
+			and edo_unit_in_scope(coalesce(fx.unit_id_at_close, edo_employee_unit(fx.employee_id)), `+add(f.UnitID)+`))`)
+	}
+	if f.ExecutorID != 0 {
+		where = append(where, `exists (select 1 from task_executor fx where fx.task_id = t.id and fx.removed_at is null`+role+` and fx.employee_id = `+add(f.ExecutorID)+`)`)
+	}
+	if f.Mine {
+		where = append(where, `exists (select 1 from task_executor fx where fx.task_id = t.id and fx.removed_at is null and fx.employee_id = `+add(p.EmployeeID)+`)`)
+	}
+	for _, d := range []struct{ field, value, sql string }{
+		{"from", f.DueFrom, "t.due_date >= %s::date"},
+		{"to", f.DueTo, "t.due_date <= %s::date"},
+		// The period of a dashboard or report: when the task was sent, in the installation's time zone.
+		{"sentFrom", f.SentFrom, "t.sent_at >= %s::date::timestamp at time zone (select coalesce((select value #>> '{}' from system_setting where key = 'app.timezone'), 'Asia/Tashkent'))"},
+		{"sentTo", f.SentTo, "t.sent_at < (%s::date + 1)::timestamp at time zone (select coalesce((select value #>> '{}' from system_setting where key = 'app.timezone'), 'Asia/Tashkent'))"},
+	} {
+		if d.value == "" {
+			continue
+		}
+		if _, err := time.Parse(dateStyle, d.value); err != nil {
+			return "", httpx.Invalid("%s must be a date like 2026-12-31", d.field)
+		}
+		where = append(where, fmt.Sprintf(d.sql, add(d.value)))
+	}
+	if q := strings.TrimSpace(f.Query); q != "" {
+		q = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) // a literal, not a pattern
+		ph := add(q)
+		where = append(where, `(t.number ilike '%' || `+ph+` || '%' or t.text ilike '%' || `+ph+` || '%')`)
+	}
+	if f.NeedsReassign {
+		where = append(where, "t.needs_reassign")
+	}
+	if len(f.Custom) > 0 {
+		defs, err := s.fields.List(ctx, true)
+		if err != nil {
+			return "", err
+		}
+		for code, v := range f.Custom {
+			var typ string
+			for _, d := range defs {
+				if d.Code == code && d.Filterable {
+					typ = d.Type
+				}
+			}
+			switch typ {
+			case "":
+				return "", httpx.Invalid("cf.%s: not a filterable field", code)
+			case "MULTI_SELECT":
+				where = append(where, "t.custom -> "+add(code)+" ? "+add(v))
+			case "BOOLEAN":
+				where = append(where, "t.custom ->> "+add(code)+" = "+add(v))
+			default:
+				where = append(where, "t.custom ->> "+add(code)+" = "+add(v))
+			}
+		}
+	}
+	return "(" + strings.Join(where, "\n and ") + ")", nil
+}
+
+// HistoryLine is one recorded action on a task.
+type HistoryLine struct {
+	At       time.Time       `json:"at"`
+	Action   string          `json:"action"`
+	Actor    *string         `json:"actor"` // null = the system
+	Executor *string         `json:"executor"`
+	Old      json.RawMessage `json:"old,omitempty"`
+	New      json.RawMessage `json:"new,omitempty"`
+	Comment  *string         `json:"comment"`
+}
+
+// History returns a task's history, oldest first, to anyone who may see the task.
+func (s *Service) History(ctx context.Context, p *auth.Principal, id int64) ([]HistoryLine, error) {
+	if _, err := s.Card(ctx, p, id, "uz"); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `
+		select h.at, h.action, a.full_name, xe.full_name, h.old_value, h.new_value, h.comment
+		  from task_history h
+		  left join employee a on a.id = h.actor_id
+		  left join task_executor x on x.id = h.executor_id
+		  left join employee xe on xe.id = x.employee_id
+		 where h.task_id = $1 order by h.id`, id)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (h HistoryLine, err error) {
+		var oldV, newV []byte
+		err = r.Scan(&h.At, &h.Action, &h.Actor, &h.Executor, &oldV, &newV, &h.Comment)
+		h.Old, h.New = oldV, newV
+		return
+	})
+}

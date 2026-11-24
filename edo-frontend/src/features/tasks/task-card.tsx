@@ -1,0 +1,410 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import clsx from 'clsx'
+import { type ReactNode, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useParams } from 'react-router'
+
+import { ApiError, api } from '@/api/client'
+import type { Employee, Entry, FileRef, HistoryLine, TaskCard, TaskExecutor } from '@/api/types'
+import { FileLinks, FilePicker } from '@/components/files'
+import { Button, Card, ErrorNote, Field, Modal, Pill, QueryState, formatDate, formatDateTime, inputClass, textareaClass } from '@/components/ui'
+
+import { type CustomFieldDef, customValueText } from './custom-fields'
+import { EmployeePicker } from './employee-picker'
+import { DueCell, ExecutorStatusPill, StatusPill } from './shared'
+
+/** What a dialog needs to perform one action. */
+type Dialog = {
+  action: string
+  executor?: TaskExecutor
+  fields: ('text' | 'comment' | 'reason' | 'dueDate' | 'number' | 'employee' | 'stopSeries' | 'updateSeries' | 'approve' | 'files')[]
+  path: string
+  method?: 'POST' | 'PATCH'
+  note?: string
+}
+
+export function TaskCardPage() {
+  const { id } = useParams()
+  const { t, i18n } = useTranslation()
+  const qc = useQueryClient()
+  const [tab, setTab] = useState<'entries' | 'history'>('entries')
+  const [dialog, setDialog] = useState<Dialog | null>(null)
+
+  const key = ['task', id, i18n.language]
+  const card = useQuery({ queryKey: key, queryFn: () => api.get<TaskCard>(`/tasks/${id}`) })
+  const entries = useQuery({ queryKey: ['task', id, 'entries'], queryFn: () => api.get<Entry[]>(`/tasks/${id}/entries`), enabled: !!card.data })
+  // Definitions of the installation's own fields, to label the values the task carries.
+  const defs = useQuery({ queryKey: ['custom-fields', 'all'], queryFn: () => api.get<CustomFieldDef[]>('/custom-fields/'), staleTime: 300_000 })
+  const history = useQuery({
+    queryKey: ['task', id, 'history'],
+    queryFn: () => api.get<HistoryLine[]>(`/tasks/${id}/history`),
+    enabled: !!card.data && tab === 'history',
+  })
+
+  // Every action answers with the updated card; the lists that depend on it are fetched again.
+  const done = (updated: TaskCard) => {
+    qc.setQueryData(key, updated)
+    void qc.invalidateQueries({ queryKey: ['task', id, 'entries'] })
+    void qc.invalidateQueries({ queryKey: ['task', id, 'history'] })
+    void qc.invalidateQueries({ queryKey: ['tasks'] })
+    void qc.invalidateQueries({ queryKey: ['notifications'] })
+    setDialog(null)
+  }
+  const withdraw = useMutation({ mutationFn: (entryId: number) => api.del<TaskCard>(`/tasks/${id}/entries/${entryId}`), onSuccess: done })
+  // A co-executor takes back one of their own files; it stays in the history (BR-027).
+  const withdrawFile = useMutation({ mutationFn: (fileId: number) => api.del<TaskCard>(`/tasks/${id}/files/${fileId}`), onSuccess: done })
+
+  if (!card.data) return <QueryState loading={card.isLoading} error={card.error} onRetry={() => void card.refetch()} />
+  const c = card.data
+  const base = `/tasks/${c.id}`
+  const recurring = c.seriesId !== null
+
+  // The backend says which actions are open to this person right now; a button exists only for those.
+  const taskDialogs: Record<string, Dialog> = {
+    submitResult: { action: 'submitResult', fields: recurring ? ['text', 'files', 'stopSeries'] : ['text', 'files'], path: `${base}/result` },
+    addEntry: { action: 'addEntry', fields: ['text', 'files'], path: `${base}/entries` },
+    changeDueDate: { action: 'changeDueDate', fields: ['dueDate', 'reason'], path: `${base}/due-date`, method: 'PATCH' },
+    changeNumber: { action: 'changeNumber', fields: ['number', 'reason'], path: `${base}/number`, method: 'PATCH' },
+    addExecutor: { action: 'addExecutor', fields: recurring ? ['employee', 'reason', 'updateSeries'] : ['employee', 'reason'], path: `${base}/executors` },
+    reopen: { action: 'reopen', fields: ['reason'], path: `${base}/reopen` },
+  }
+  const executorDialog = (action: string, x: TaskExecutor): Dialog => {
+    const path = `${base}/executors/${x.id}/`
+    switch (action) {
+      case 'release':
+        return { action, executor: x, fields: [], path: path + 'release', note: t('task.confirmRelease', { name: x.fullName }) }
+      case 'return':
+        return { action, executor: x, fields: ['comment'], path: path + 'return' }
+      case 'replace':
+        return { action, executor: x, fields: recurring ? ['employee', 'reason', 'updateSeries'] : ['employee', 'reason'], path: path + 'replace' }
+      default:
+        return { action: 'seriesDecision', executor: x, fields: ['approve', 'comment'], path: path + 'series-decision' }
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Card>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link to="/tasks" className="text-accent hover:underline">
+            ← {t('app.back')}
+          </Link>
+          <h1 className="text-xl font-semibold">{c.number}</h1>
+          <StatusPill status={c.status} late={c.completedLate} />
+          <DueCell dueDate={c.dueDate} daysLeft={c.daysLeft} group={c.deadlineGroup} done={c.status === 'DONE'} />
+          <div className="ml-auto flex flex-wrap gap-2">
+            {c.actions.map((a) => {
+              const d = taskDialogs[a]
+              return (
+                d && (
+                  <Button key={a} variant={a === 'submitResult' ? 'primary' : 'default'} onClick={() => setDialog(d)}>
+                    {t(`task.action.${a}`)}
+                  </Button>
+                )
+              )
+            })}
+          </div>
+        </div>
+        {c.needsReassign && <p className="mt-3 rounded-control bg-warn-bg px-3 py-2 text-warn">{t('task.needsReassign')}</p>}
+        {c.closedByMain && c.status !== 'DONE' && <p className="mt-3 rounded-control bg-chip px-3 py-2 text-nav">{t('task.closedByMain')}</p>}
+      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card title={t('task.content')} className="lg:col-span-2">
+          {c.text && <p className="whitespace-pre-wrap">{c.text}</p>}
+          {c.files.length > 0 && (
+            <div className="mt-3">
+              <p className="mb-1.5 text-sm text-muted">{t('files.basis')}</p>
+              <FileLinks files={c.files} />
+            </div>
+          )}
+        </Card>
+        <Card>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+            <Info label={t('task.docType')}>{c.docType.label}</Info>
+            <Info label={t('task.taskType')}>{c.taskType.label}</Info>
+            <Info label={t('task.form')}>{c.form.label}</Info>
+            <Info label={t('task.giver')}>{c.giver.name}</Info>
+            <Info label={t('task.sent')}>{formatDateTime(c.sentAt)}</Info>
+            {(c.basisDocNo || c.basisDocDate) && (
+              <Info label={t('task.basis')}>
+                {c.basisDocNo} {formatDate(c.basisDocDate)}
+              </Info>
+            )}
+            <Info label={t('task.distribution')}>{t(`distribution.${c.distribution}`)}</Info>
+            <Info label={t('task.recurrence')}>{t(`recurrence.${c.recurrence}`)}</Info>
+            {Object.entries(c.custom).map(([code, value]) => {
+              const def = defs.data?.find((d) => d.code === code)
+              return (
+                <Info key={code} label={def ? def.label[i18n.language] || def.label.uz || code : code}>
+                  {customValueText(def, value, i18n.language, t('app.yes'))}
+                </Info>
+              )
+            })}
+          </dl>
+        </Card>
+      </div>
+
+      <Card title={t('task.executors')}>
+        <div className="overflow-x-auto">
+          <table className="grid-table">
+            <thead>
+              <tr>
+                <th>{t('task.field.employee')}</th>
+                <th>{t('task.unit')}</th>
+                <th>{t('task.role')}</th>
+                <th>{t('task.exStatus')}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {c.executors.map((x) => (
+                <tr key={x.id} className={clsx(x.removed && 'text-muted')}>
+                  <td>
+                    {x.fullName}
+                    {x.removed && <span className="ml-2 text-xs">({t('task.removed')})</span>}
+                    {x.stopRequested && (
+                      <span className="ml-2">
+                        <Pill tone="warn">{t('task.stopRequested')}</Pill>
+                      </span>
+                    )}
+                  </td>
+                  <td>{x.unitName}</td>
+                  <td>{t(`exRole.${x.role}`)}</td>
+                  <td>
+                    <ExecutorStatusPill status={x.status} />
+                  </td>
+                  <td>
+                    <div className="flex flex-wrap gap-2">
+                      {x.actions.map((a) => (
+                        <Button key={a} variant={a === 'release' || a === 'seriesDecision' ? 'primary' : 'default'} onClick={() => setDialog(executorDialog(a, x))}>
+                          {t(`task.action.${a}`)}
+                        </Button>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <Card>
+        <div className="mb-3 flex gap-1" role="tablist">
+          {(['entries', 'history'] as const).map((k) => (
+            <button
+              key={k}
+              role="tab"
+              aria-selected={tab === k}
+              className={clsx('rounded-full px-4 py-1.5 text-sm font-medium', tab === k ? 'bg-primary text-white' : 'text-nav hover:bg-chip')}
+              onClick={() => setTab(k)}
+            >
+              {t(`task.tab.${k}`)}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'entries' && (
+          <>
+            <QueryState loading={entries.isLoading} error={entries.error} />
+            {entries.data?.length === 0 && <p className="text-muted">{t('task.noEntries')}</p>}
+            <ul className="flex flex-col gap-3">
+              {entries.data?.map((e) => (
+                <li key={e.id} className="rounded-control border border-line p-3">
+                  <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                    <Pill tone={e.kind === 'RETURN' ? 'warn' : e.kind === 'RESULT' ? 'info' : 'neutral'}>{t(`task.entryKind.${e.kind}`)}</Pill>
+                    <span className="font-medium text-ink">{e.author.name}</span>
+                    <span>{formatDateTime(e.createdAt)}</span>
+                    {e.withdrawn && <Pill tone="bad">{t('task.withdrawn')}</Pill>}
+                    {e.stopSeries && <Pill tone="warn">{t('task.stopRequested')}</Pill>}
+                    {/* A co-executor may take back their own comment while the task is open. */}
+                    {e.kind === 'CO_COMMENT' && !e.withdrawn && c.my?.role === 'CO' && c.actions.includes('addEntry') && (
+                      <Button variant="link" className="ml-auto" disabled={withdraw.isPending} onClick={() => withdraw.mutate(e.id)}>
+                        {t('task.action.withdraw')}
+                      </Button>
+                    )}
+                  </div>
+                  {e.text && <p className={clsx('whitespace-pre-wrap', e.withdrawn && 'text-muted line-through')}>{e.text}</p>}
+                  {e.files.length > 0 && (
+                    <div className="mt-2">
+                      <FileLinks
+                        files={e.files}
+                        onRemove={
+                          // Only a co-executor's own comment, while the task is still open to them.
+                          e.kind === 'CO_COMMENT' && !e.withdrawn && c.my?.role === 'CO' && c.actions.includes('addEntry')
+                            ? (f) => window.confirm(t('files.confirmRemove')) && withdrawFile.mutate(f.id)
+                            : undefined
+                        }
+                      />
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <ErrorNote error={withdraw.error ?? withdrawFile.error} />
+          </>
+        )}
+
+        {tab === 'history' && (
+          <>
+            <QueryState loading={history.isLoading} error={history.error} />
+            <ol className="flex flex-col gap-2">
+              {history.data?.map((h, i) => (
+                <li key={i} className="flex flex-wrap gap-x-3 border-b border-line pb-2 last:border-0">
+                  <span className="w-36 shrink-0 text-muted">{formatDateTime(h.at)}</span>
+                  <span className="font-medium">{t(`task.history.${h.action}`, h.action)}</span>
+                  <span className="text-muted">
+                    {h.actor ?? t('task.system')}
+                    {h.executor && h.executor !== h.actor ? ` → ${h.executor}` : ''}
+                  </span>
+                  {h.comment && <span className="w-full pl-36 text-nav">«{h.comment}»</span>}
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+      </Card>
+
+      {dialog && <ActionDialog dialog={dialog} taskExecutors={c.executors} onClose={() => setDialog(null)} onDone={done} />}
+    </div>
+  )
+}
+
+function Info({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted">{label}</dt>
+      <dd>{children}</dd>
+    </>
+  )
+}
+
+/** One dialog for every action: it shows the fields the action needs and sends them. */
+function ActionDialog({ dialog, taskExecutors, onClose, onDone }: { dialog: Dialog; taskExecutors: TaskExecutor[]; onClose: () => void; onDone: (c: TaskCard) => void }) {
+  const { t } = useTranslation()
+  const [text, setText] = useState('')
+  const [dueDate, setDueDate] = useState('')
+  const [number, setNumber] = useState('')
+  const [employee, setEmployee] = useState<Employee | null>(null)
+  const [stopSeries, setStopSeries] = useState(false)
+  const [files, setFiles] = useState<FileRef[]>([])
+  const [updateSeries, setUpdateSeries] = useState(false)
+  // Closing a 1-tur task needs a second, explicit yes (MSG-09).
+  const [confirmClose, setConfirmClose] = useState<string | null>(null)
+  const has = (f: Dialog['fields'][number]) => dialog.fields.includes(f)
+
+  const run = useMutation({
+    mutationFn: (extra: { approve?: boolean; confirmClose?: boolean }) => {
+      const body = {
+        text,
+        comment: text,
+        reason: text,
+        dueDate,
+        number,
+        employeeId: employee?.id,
+        stopSeries,
+        fileIds: files.map((f) => f.id),
+        updateSeries,
+        ...extra,
+      }
+      return dialog.method === 'PATCH' ? api.patch<TaskCard>(dialog.path, body) : api.post<TaskCard>(dialog.path, body)
+    },
+    onSuccess: onDone,
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === 'MSG-09') setConfirmClose(e.message)
+    },
+  })
+
+  const textLabel = has('comment') ? t('task.field.comment') : has('reason') ? t('task.field.reason') : t('task.field.text')
+  const title = t(`task.action.${dialog.action}`) + (dialog.executor ? ` — ${dialog.executor.fullName}` : '')
+
+  if (confirmClose)
+    return (
+      <Modal
+        title={title}
+        onClose={onClose}
+        footer={
+          <>
+            <Button onClick={onClose}>{t('app.cancel')}</Button>
+            <Button variant="primary" disabled={run.isPending} onClick={() => run.mutate({ confirmClose: true })}>
+              {t('app.yes')}
+            </Button>
+          </>
+        }
+      >
+        <p>{confirmClose}</p>
+      </Modal>
+    )
+
+  return (
+    <Modal
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>{t('app.cancel')}</Button>
+          {has('approve') ? (
+            <>
+              <Button variant="danger" disabled={run.isPending} onClick={() => run.mutate({ approve: false })}>
+                {t('task.action.reject')}
+              </Button>
+              <Button variant="primary" disabled={run.isPending} onClick={() => run.mutate({ approve: true })}>
+                {t('task.action.approve')}
+              </Button>
+            </>
+          ) : (
+            <Button variant="primary" disabled={run.isPending} onClick={() => run.mutate({})}>
+              {t('app.confirm')}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {dialog.note && <p>{dialog.note}</p>}
+      {has('employee') && (
+        <Field label={t('task.field.employee')}>
+          {employee ? (
+            <div className="flex items-center justify-between rounded-control border border-line px-2 py-1">
+              <span>{employee.fullName}</span>
+              <Button variant="link" onClick={() => setEmployee(null)}>
+                {t('new.remove')}
+              </Button>
+            </div>
+          ) : (
+            <EmployeePicker onPick={setEmployee} exclude={taskExecutors.filter((x) => !x.removed).map((x) => x.employeeId)} />
+          )}
+        </Field>
+      )}
+      {has('dueDate') && (
+        <Field label={t('task.field.dueDate')}>
+          <input type="date" className={inputClass} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+        </Field>
+      )}
+      {has('number') && (
+        <Field label={t('task.field.number')}>
+          <input className={inputClass} value={number} onChange={(e) => setNumber(e.target.value)} />
+        </Field>
+      )}
+      {(has('text') || has('comment') || has('reason')) && (
+        <Field label={textLabel}>
+          <textarea className={textareaClass} value={text} onChange={(e) => setText(e.target.value)} autoFocus />
+        </Field>
+      )}
+      {has('files') && <FilePicker files={files} onChange={setFiles} />}
+      {has('stopSeries') && (
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={stopSeries} onChange={(e) => setStopSeries(e.target.checked)} />
+          {t('task.field.stopSeries')}
+        </label>
+      )}
+      {has('updateSeries') && (
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={updateSeries} onChange={(e) => setUpdateSeries(e.target.checked)} />
+          {t('task.field.updateSeries')}
+        </label>
+      )}
+      {!(run.error instanceof ApiError && run.error.code === 'MSG-09') && <ErrorNote error={run.error} />}
+    </Modal>
+  )
+}

@@ -1,0 +1,200 @@
+// Package config loads configs/application.yml, lays the profile file over it and
+// expands ${ENV_VAR:default} placeholders.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Config struct {
+	App        App        `yaml:"app"`
+	Server     Server     `yaml:"server"`
+	Log        Log        `yaml:"log"`
+	Datasource Datasource `yaml:"datasource"`
+	Migrations Migrations `yaml:"migrations"`
+	Auth       Auth       `yaml:"auth"`
+	Jobs       Jobs       `yaml:"jobs"`
+	Files      Files      `yaml:"files"`
+	Telegram   Telegram   `yaml:"telegram"`
+}
+
+// Files: where attached files are kept and how they are scanned. Size and type limits
+// are settings the administrator changes at run time, not configuration.
+type Files struct {
+	Storage string `yaml:"storage"` // filesystem (default) | s3
+	Path    string `yaml:"path"`    // filesystem: the directory
+	S3      S3     `yaml:"s3"`
+	// ClamAV: host:port of a clamd daemon; empty means files are not scanned.
+	ClamAV string `yaml:"clamav"`
+}
+
+type S3 struct {
+	Endpoint  string `yaml:"endpoint"` // empty for AWS itself
+	Region    string `yaml:"region"`
+	Bucket    string `yaml:"bucket"`
+	Prefix    string `yaml:"prefix"`
+	AccessKey string `yaml:"access-key"`
+	SecretKey string `yaml:"secret-key"`
+	PathStyle bool   `yaml:"path-style"` // most self-hosted stores need true
+}
+
+// Jobs: scheduled work (overdue marks, reminders, Telegram delivery).
+type Jobs struct {
+	Enabled bool          `yaml:"enabled"`
+	Every   time.Duration `yaml:"every"`
+}
+
+// Telegram: where the Bot API is. The token itself is a setting the administrator
+// stores through the API, not configuration.
+type Telegram struct {
+	APIURL string `yaml:"api-url"`
+}
+
+type App struct {
+	Name    string `yaml:"name"`
+	Version string `yaml:"version"`
+}
+
+type Server struct {
+	Port            int           `yaml:"port"`
+	ReadTimeout     time.Duration `yaml:"read-timeout"`
+	WriteTimeout    time.Duration `yaml:"write-timeout"`
+	ShutdownTimeout time.Duration `yaml:"shutdown-timeout"`
+}
+
+type Log struct {
+	Level  string `yaml:"level"`
+	Format string `yaml:"format"`
+}
+
+type Datasource struct {
+	Host            string `yaml:"host"`
+	Port            int    `yaml:"port"`
+	Database        string `yaml:"database"`
+	Username        string `yaml:"username"`
+	Password        string `yaml:"password"`
+	Schema          string `yaml:"schema"`
+	SSLMode         string `yaml:"ssl-mode"`
+	MaxConns        int    `yaml:"max-conns"`
+	ApplicationName string `yaml:"application-name"`
+}
+
+// URL builds the PostgreSQL connection string; search_path is set to Schema.
+func (d Datasource) URL() string {
+	u := url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(d.Username, d.Password),
+		Host:   fmt.Sprintf("%s:%d", d.Host, d.Port),
+		Path:   "/" + d.Database,
+	}
+	q := url.Values{}
+	q.Set("sslmode", d.SSLMode)
+	if d.Schema != "" {
+		q.Set("search_path", d.Schema)
+	}
+	if d.ApplicationName != "" {
+		q.Set("application_name", d.ApplicationName)
+	}
+	if d.MaxConns > 0 {
+		q.Set("pool_max_conns", fmt.Sprint(d.MaxConns))
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+type Migrations struct {
+	Auto bool `yaml:"auto"`
+}
+
+type Auth struct {
+	// PublicURL is the address users open in the browser (https://edo.example.uz).
+	// SSO callback URLs are built from it.
+	PublicURL string `yaml:"public-url"`
+	// SecretKey: 32 random bytes, base64. Encrypts SSO client secrets and provider tokens.
+	// Required only when an SSO provider is used.
+	SecretKey      string         `yaml:"secret-key"`
+	Session        Session        `yaml:"session"`
+	Local          Local          `yaml:"local"`
+	BootstrapAdmin BootstrapAdmin `yaml:"bootstrap-admin"`
+}
+
+type Session struct {
+	CookieName string        `yaml:"cookie-name"`
+	Secure     bool          `yaml:"secure"`
+	TTL        time.Duration `yaml:"ttl"`
+}
+
+type Local struct {
+	MaxFailedLogins int           `yaml:"max-failed-logins"`
+	LockDuration    time.Duration `yaml:"lock-duration"`
+}
+
+type BootstrapAdmin struct {
+	Login    string `yaml:"login"`
+	Password string `yaml:"password"`
+	FullName string `yaml:"full-name"`
+}
+
+// Load reads <dir>/application.yml and, when profile is not empty, <dir>/application-<profile>.yml over it.
+func Load(dir, profile string) (*Config, error) {
+	cfg := &Config{}
+	if err := loadFile(filepath.Join(dir, "application.yml"), cfg); err != nil {
+		return nil, err
+	}
+	if profile != "" {
+		err := loadFile(filepath.Join(dir, "application-"+profile+".yml"), cfg)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+func loadFile(path string, into *Config) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := yaml.Unmarshal([]byte(Expand(string(raw), os.LookupEnv)), into); err != nil {
+		return fmt.Errorf("config %s: %w", path, err)
+	}
+	return nil
+}
+
+var placeholder = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::([^}]*))?\}`)
+
+// Expand replaces ${NAME:default} with the value of NAME, or the default when NAME is not set.
+func Expand(s string, lookup func(string) (string, bool)) string {
+	return placeholder.ReplaceAllStringFunc(s, func(m string) string {
+		parts := placeholder.FindStringSubmatch(m)
+		if v, ok := lookup(parts[1]); ok {
+			return v
+		}
+		return parts[2]
+	})
+}
+
+func (c *Config) validate() error {
+	switch {
+	case c.Server.Port <= 0:
+		return errors.New("config: server.port is required")
+	case c.Datasource.Host == "" || c.Datasource.Database == "" || c.Datasource.Username == "":
+		return errors.New("config: datasource host, database and username are required")
+	case c.Auth.Session.CookieName == "":
+		return errors.New("config: auth.session.cookie-name is required")
+	case c.Auth.Session.TTL <= 0:
+		return errors.New("config: auth.session.ttl must be positive")
+	}
+	return nil
+}

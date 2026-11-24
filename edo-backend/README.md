@@ -1,0 +1,203 @@
+# EDO Topshiriqlar — backend
+
+Go service for the task-control module. Specification: [../docs/backend-design.md](../docs/backend-design.md).
+
+## What exists (build step 1)
+
+- Project skeleton: config, logging, router, JSON envelope, three interface languages (`uz`, `uz-Cyrl`, `ru`).
+- Full database schema as goose migrations (`internal/migrations/sql`), applied on start.
+- Sign-in with login and password, server-side sessions in an HttpOnly cookie, lockout after failed attempts, audit log.
+- Endpoints: `GET /healthz`, `GET /api/v1/auth/providers`, `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/me`.
+
+## What exists (build step 2 — SSO)
+
+- Sign-in through outside providers: OpenID Connect (Okta, Keycloak, Entra, …) and the UrbanLab SSO adapter (`urbansso`).
+- `GET /api/v1/auth/login/{provider}?returnTo=/path` sends the browser to the provider; the provider returns it to `/api/v1/auth/callback/{provider}`, which opens our session and redirects to `returnTo`, or to `/login?error=<code>` on failure.
+- The person is matched to an employee through a linked account, or on first sign-in by PINFL or verified e-mail when the provider's `auto_link` setting allows it. Nobody is created automatically.
+- Administrator API `GET|POST /api/v1/admin/auth-providers/`, `PATCH|DELETE /api/v1/admin/auth-providers/{id}`. Client secrets are stored encrypted and never returned.
+- Requires `EDO_PUBLIC_URL` (the address users open) and `EDO_SECRET_KEY` (`openssl rand -base64 32`). Without the key the service runs with local login only.
+
+### Adding the UrbanLab SSO
+
+As an administrator, `POST /api/v1/admin/auth-providers/`:
+
+```json
+{
+  "code": "urban",
+  "type": "CUSTOM",
+  "displayName": {"uz": "E-imzo orqali kirish", "ru": "Вход через E-imzo"},
+  "config": {
+    "driver": "urbansso",
+    "authorize_uri": "https://.../user-api/v1/oauth/authorize",
+    "token_uri": "https://.../user-api/v1/oauth/token",
+    "account_uri": "https://.../user-api/oauth/account",
+    "logout_uri": "https://.../user-api/logout-application",
+    "client_id": "...",
+    "client_secret": "...",
+    "auto_link": "pinfl"
+  }
+}
+```
+
+The answer contains `callbackUrl` — register it at the SSO as the redirect address for this client.
+
+### Adding another non-standard SSO
+
+Implement `provider.Provider` in `internal/auth/provider` and call `provider.Register("name", factory)` in `init` — see `urbansso.go`.
+
+## What exists (build step 3 — administration)
+
+All under `/api/v1`. Reading: as noted; changing: administrators only. Every change is written to the audit log.
+
+| Area | Endpoints | Notes |
+|---|---|---|
+| References | `GET|POST /references/{list}/`, `PATCH|DELETE /references/{list}/{id}` | Lists: `doc-types`, `task-types`, `task-forms`, `org-types`, `unit-types`. Any signed-in user reads. A used value can only be made inactive. `?all=true` (admin) includes inactive values. |
+| Settings | `GET /settings/`, `PUT /settings/{key}`, `POST /settings/number-template/preview`, `GET /public/branding` | Each key is validated; branding is public for the login page. |
+| Custom fields | `GET|POST /custom-fields/`, `PATCH|DELETE /custom-fields/{id}` | Types: TEXT, LONG_TEXT, NUMBER, DATE, BOOLEAN, SELECT, MULTI_SELECT. Code and type are fixed after creation. |
+| Task form | `GET /task-form` | Active references and custom fields in one call. |
+| Organisations | `GET|POST /organizations`, `PATCH /organizations/{id}` | One main organisation; a subordinate one needs a curator unit. |
+| Units | `GET /org-units?organizationId=`, `POST /org-units`, `PATCH /org-units/{id}`, `POST /org-units/{id}/move`, `GET /org-units/{id}/employees?recursive=true` | Flat list with `parentId` and `depth`. |
+| Positions | `GET|POST /positions`, `PATCH|DELETE /positions/{id}` | |
+| Employees | `GET /employees?q=&unitId=&status=&page=&size=`, `GET|PATCH /employees/{id}`, `POST /employees` | Task givers, heads and administrators read. |
+| Employee actions | `POST /employees/{id}/password`, `/sessions/revoke`, `/dismiss`, `/employments`, `/roles`, `/identities`; `PATCH /employments/{id}`; `DELETE /role-assignments/{id}`, `/identities/{id}` | |
+
+Task number template tokens: `{DOC}`, `{YYYY}`, `{YY}`, `{MM}` and one counter `{NNNN}` (1–9 digits). The counter restarts whenever the rest of the number changes. A document type may override the installation's template.
+
+## What exists (build step 4 — tasks: send and read)
+
+| Endpoints | Who | Notes |
+|---|---|---|
+| `POST /tasks` | task giver | Sends a task: all rules checked, number issued, executors notified, in one transaction. |
+| `GET /task-numbers/preview?docTypeId=` | task giver | The number the next task would get. |
+| `GET|POST /task-drafts`, `GET|PUT|DELETE /task-drafts/{id}`, `POST /task-drafts/{id}/send` | task giver | A draft is private to its author and is not a task. |
+| `GET /tasks` | everyone | Only tasks the reader may see. Filters: `status`, `deadlineGroup`, `docType`, `taskType`, `form`, `unitId`, `executorId`, `giverId`, `from`, `to`, `q`, `mine`, `needsReassign`, `cf.<code>`; `sort`, `page`, `size`. |
+| `GET /tasks/{id}`, `GET /tasks/{id}/history` | everyone | Outside the reader's visibility: 403 `MSG-12`, written to the audit log. |
+
+Who sees a task is decided in one place, `internal/access`: executors see their own tasks; a task giver or head without a scope sees all; a head with a scope unit sees tasks with an executor in that unit, below it, or in an organisation it curates; an administrator sees none.
+
+Until file storage exists (step 8) a task must have text; "text or file" comes with files.
+
+## What exists (build step 5 — working on a task)
+
+Every action answers with the updated task card. The card lists the actions the reader may take now (`actions`, and `actions` on each executor), so the client shows only buttons that will work.
+
+| Endpoint | Who | Body |
+|---|---|---|
+| `POST /tasks/{id}/result` | main or equal executor | `text`, `stopSeries`, `confirmClose` (main executor: first call answers 409 `MSG-09`, repeat with `confirmClose: true`) |
+| `POST /tasks/{id}/entries` | executor | `text` — a note, or a co-executor's comment |
+| `DELETE /tasks/{id}/entries/{entryId}` | co-executor | takes back own comment (marked, not deleted) |
+| `GET /tasks/{id}/entries` | anyone who sees the task | each reader gets only what they may read |
+| `POST /tasks/{id}/executors/{executorId}/release` | task giver | |
+| `POST /tasks/{id}/executors/{executorId}/return` | task giver | `comment` |
+| `POST /tasks/{id}/executors/{executorId}/replace` | task giver | `employeeId`, `reason` |
+| `POST /tasks/{id}/executors` | task giver | `employeeId`, `reason` — co-executor in 1-tur, equal executor in 2-tur |
+| `PATCH /tasks/{id}/due-date` | task giver | `dueDate`, `reason` |
+| `PATCH /tasks/{id}/number` | task giver | `number`, `reason` |
+| `POST /tasks/{id}/reopen` | task giver | `reason` |
+| `GET /notifications/?unread=true`, `GET /notifications/unread-count`, `POST /notifications/{id}/read`, `POST /notifications/read-all` | everyone | own notifications, text in the reader's language |
+
+## What exists (build step 6 — recurring tasks, reminders, Telegram)
+
+**Recurring tasks.** Releasing the last executor of an instance creates the next instance in the same transaction: one period after the previous deadline, moved forward past periods that are already gone. Executors come from the series, so a one-off replacement on one instance does not carry over unless the request says `updateSeries: true`.
+
+| Endpoint | Who | Notes |
+|---|---|---|
+| `POST /tasks/{id}/executors/{executorId}/series-decision` | task giver | `approve`, `comment` — answers an executor's "take off control for good" request; a rejection needs a comment |
+| `GET /series?status=`, `GET /series/{id}` | task giver | |
+| `PATCH /series/{id}` | task giver | `endDate` (null clears) |
+| `POST /series/{id}/stop` | task giver | `reason` |
+
+**Scheduled jobs** (`internal/job`, on by default; `JOBS_ENABLED=false` turns them off). Each is safe to run twice.
+
+| Job | When | What |
+|---|---|---|
+| Overdue | every tick | history line and NTF-10 once per missed deadline |
+| Reminders | after `reminder.time` | NTF-08 (3 days), NTF-09 (1 day), NTF-17 (deadline day), NTF-11 (overdue, every `reminder.late_interval_days`) to executors who still owe a result |
+| Giver digest | after `reminder.time` | one notice a day with the number of overdue tasks |
+| Cleanup | every tick | long-expired sessions, stale link codes |
+
+**Telegram.** The administrator stores the bot token (`PUT /settings/telegram.bot_token`, kept encrypted — needs `EDO_SECRET_KEY`) and sets `telegram.enabled`. A person links their chat with `POST /me/telegram/link` (a one-time `t.me` link), checks with `GET /me/telegram/`, unlinks with `DELETE /me/telegram/` or `/stop` in the bot. The bot uses long polling, so only outbound access to the Bot API is needed (`TELEGRAM_API_URL` to go through a proxy). `telegram.detail_level`: `MINIMAL` sends the notice and a link; `FULL` adds the task text.
+
+## What exists (build step 7 — dashboard and reports)
+
+All take the same filter as `GET /tasks` (now also `sentFrom`/`sentTo` for the period and `responsible=true` to leave co-executors out of the executor and unit filters), so a number always equals the rows of the list it opens.
+
+| Endpoint | Who | What |
+|---|---|---|
+| `GET /dashboard/summary` | everyone | total, done (with late and %), in progress, near, today, overdue — tasks counted once |
+| `GET /dashboard/overdue-by-form` | everyone | overdue tasks per form |
+| `GET /dashboard/by-executor?size=10` | everyone (own visibility) | task–executor pairs, co-executors left out |
+| `GET /dashboard/by-unit?parentId=` | everyone (own visibility) | one level of the structure, a task once per unit; a subordinate organisation sits under its curator; with `parentId`, also the people of that unit |
+| `GET /reports/tasks.xlsx` | everyone | the list as Excel, one row per executor; result comments only where the reader may read them |
+| `GET /reports/svod?groupBy=a,b`, `GET /reports/svod.xlsx` | task givers, heads | counts grouped by one or two of `executor, unit, organization, docType, taskType, form, status, month`, with subtotals and a grand total equal to the dashboard's; the file is laid out for A4 |
+
+Downloads may name their language with `?lang=` (a download carries no language header).
+
+## What exists (build step 8 — files, logo, audit log)
+
+| Endpoint | Who | What |
+|---|---|---|
+| `POST /files` (multipart, field `file`) | everyone | uploads a file not yet attached; refused with `MSG-08` for a type or size the settings don't allow, or a virus |
+| `GET /files/{id}/download` | per file | a task's file: whoever sees the task; a file on a result or comment: whoever may read that entry; a withdrawn file: its author and givers; an unattached one: its uploader. Every download and refusal is audited. |
+| `fileIds` on `POST /tasks`, drafts, `POST /tasks/{id}/result`, `POST /tasks/{id}/entries` | | attaches uploads; a task may be just a file (BR-005), a result too (BR-019) |
+| `DELETE /tasks/{id}/files/{fileId}` | co-executor | takes back a file of their own comment while the task is open |
+| `POST|DELETE /settings/branding/logo`, `GET /public/logo` | admin / public | the logo (PNG, JPG, WEBP, up to 2 MB) |
+| `GET /audit-log?action=&actorId=&from=&to=`, `GET /audit-log/actions` | admin | the audit log, newest first |
+
+Files are kept in a directory (`FILES_PATH`, default `data/files`) or any S3-compatible store (`FILES_STORAGE=s3`, `S3_*`). With `CLAMAV_ADDR=host:3310` every upload is scanned; if the scanner is down the file waits, cannot be downloaded, and is scanned again by the job runner. A recurring task's basis files go to every instance. Uploads never attached are removed after a day.
+
+Not built yet: SAML2, e-mail.
+
+## Run locally
+
+Needs Go 1.26+ and PostgreSQL 18.
+
+```
+# database "edo" owned by user "edo" must exist
+DB_PASSWORD=...  EDO_ADMIN_LOGIN=admin  EDO_ADMIN_PASSWORD=...  AUTH_COOKIE_SECURE=false  go run ./cmd/server
+```
+
+Or with Docker: copy `deploy/.env.example` to `deploy/.env`, set the passwords, then
+
+```
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env up --build
+```
+
+The first administrator is created from `EDO_ADMIN_LOGIN` / `EDO_ADMIN_PASSWORD` only while the installation has no administrator; remove the variables afterwards.
+
+## Demo data
+
+For development and demos, on an empty database:
+
+```
+DEMO_PASSWORD=...  EDO_ADMIN_LOGIN=admin  EDO_ADMIN_PASSWORD=...  go run ./cmd/devseed
+```
+
+It uses the same configuration as the server and creates the Committee's structure with two subordinate organisations, 20 people in every role (one of them dismissed), the reference lists, three custom fields, two drafts, and 33 tasks covering every state: near the deadline, due today, overdue, returned, closed by the main executor, completed on time and late, reopened, permanent, weekly with three past instances, and a series waiting for the giver's decision. Tasks go through the real services; older ones are then moved back in time as a whole. Every demo person gets `DEMO_PASSWORD`. It refuses a database that already has an organisation.
+
+## Configuration
+
+`configs/application.yml`; every `${NAME:default}` can be overridden by an environment variable.
+`APP_PROFILE=Staging` lays `configs/application-Staging.yml` over the base file. `CONFIG_DIR` changes the directory.
+
+## Migrations
+
+Plain SQL in `internal/migrations/sql/NNNNN_name.sql` with `-- +goose Up` / `-- +goose Down`, compiled into the binary.
+Never edit a released migration — add a new file.
+
+- Default: the server applies pending migrations on start.
+- By hand: set `MIGRATIONS_AUTO=false` and use `go run ./cmd/migrator up | status | down`. The server then refuses to start on a schema that is behind.
+
+## Tests
+
+```
+go test ./...
+```
+
+Database tests need a PostgreSQL 18 and are skipped without it:
+
+```
+EDO_TEST_DATABASE_URL="postgres://edo@127.0.0.1:5432/postgres?sslmode=disable" go test ./...
+```
+
+Each run creates and drops its own schema, so it is safe to point at a development database.

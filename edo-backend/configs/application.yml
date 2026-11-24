@@ -1,0 +1,75 @@
+# Base configuration. Values use ${ENV_VAR:default}; an environment variable always wins.
+# A profile file (configs/application-<APP_PROFILE>.yml) is laid over this one when APP_PROFILE is set.
+app:
+  name: EDO Topshiriqlar
+  version: 0.1.0
+
+server:
+  port: ${SERVER_PORT:8080}
+  read-timeout: 120s # long enough to upload a large file over a slow line
+  write-timeout: 50s
+  shutdown-timeout: 15s
+
+log:
+  level: ${LOG_LEVEL:info}
+  format: ${LOG_FORMAT:json} # json | text
+
+datasource:
+  host: ${DB_HOST:localhost}
+  port: ${DB_PORT:5432}
+  database: ${DB_NAME:edo}
+  username: ${DB_USER:edo}
+  password: ${DB_PASSWORD:}
+  schema: ${DB_SCHEMA:public}
+  ssl-mode: ${DB_SSL_MODE:disable}
+  max-conns: ${DB_MAX_CONNS:10}
+  application-name: edo-backend
+
+migrations:
+  # Apply pending schema migrations on start. Turn off to run them by hand with cmd/migrator.
+  auto: ${MIGRATIONS_AUTO:true}
+
+auth:
+  # Address users open in the browser, e.g. https://edo.example.uz. Needed for SSO callbacks.
+  public-url: ${EDO_PUBLIC_URL:}
+  # 32 random bytes, base64 (openssl rand -base64 32). Needed only when SSO is used.
+  # Keep it safe and unchanged: stored SSO client secrets cannot be read without it.
+  secret-key: ${EDO_SECRET_KEY:}
+  session:
+    cookie-name: edo_session
+    secure: ${AUTH_COOKIE_SECURE:true} # false only on a local http stand
+    ttl: ${AUTH_SESSION_TTL:12h}
+  local:
+    max-failed-logins: 5
+    lock-duration: 15m
+  # First administrator, created on start only while no active administrator exists.
+  # Leave empty once the installation has its administrators.
+  bootstrap-admin:
+    login: ${EDO_ADMIN_LOGIN:}
+    password: ${EDO_ADMIN_PASSWORD:}
+    full-name: ${EDO_ADMIN_NAME:Administrator}
+
+jobs:
+  # Overdue marks, deadline reminders, Telegram delivery. Turn off on an instance that
+  # must only serve requests.
+  enabled: ${JOBS_ENABLED:true}
+  every: 1m
+
+telegram:
+  # Change only when the Bot API is reached through a proxy or a local Bot API server.
+  api-url: ${TELEGRAM_API_URL:https://api.telegram.org}
+
+files:
+  # filesystem: a directory (mount a volume there); s3: any S3-compatible store.
+  storage: ${FILES_STORAGE:filesystem}
+  path: ${FILES_PATH:data/files}
+  s3:
+    endpoint: ${S3_ENDPOINT:}
+    region: ${S3_REGION:}
+    bucket: ${S3_BUCKET:}
+    prefix: ${S3_PREFIX:edo}
+    access-key: ${S3_ACCESS_KEY:}
+    secret-key: ${S3_SECRET_KEY:}
+    path-style: ${S3_PATH_STYLE:true}
+  # host:port of a clamd daemon (e.g. clamav:3310). Empty: files are not scanned.
+  clamav: ${CLAMAV_ADDR:}

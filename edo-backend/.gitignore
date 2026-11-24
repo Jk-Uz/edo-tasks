@@ -1,0 +1,5 @@
+bin/
+deploy/.env
+*.exe
+*.log
+data/

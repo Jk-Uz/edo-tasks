@@ -1,0 +1,5 @@
+# Keep Unix line endings everywhere: the code runs in Linux containers and in CI.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.xlsx binary

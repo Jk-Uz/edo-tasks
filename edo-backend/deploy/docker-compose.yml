@@ -1,0 +1,47 @@
+# Local stand:  copy .env.example to .env, set the passwords, then
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up --build
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: edo
+      POSTGRES_USER: edo
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in deploy/.env}
+    volumes:
+      - edo-pg:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edo -d edo"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PASSWORD: ${DB_PASSWORD}
+      AUTH_COOKIE_SECURE: "false" # local http only; keep true behind https
+      EDO_ADMIN_LOGIN: ${EDO_ADMIN_LOGIN:-}
+      EDO_ADMIN_PASSWORD: ${EDO_ADMIN_PASSWORD:-}
+      FILES_PATH: /app/data/files
+      # Uncomment together with the clamav service below to scan uploads for viruses.
+      # CLAMAV_ADDR: clamav:3310
+    volumes:
+      - edo-files:/app/data/files
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  # Optional virus scanning (BR-066). First start downloads signatures and takes a few minutes.
+  # clamav:
+  #   image: clamav/clamav:stable
+
+volumes:
+  edo-pg:
+  edo-files:

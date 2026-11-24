@@ -1,0 +1,64 @@
+// Package access decides who sees which tasks. Every read path — list, card, files,
+// export, dashboard, search — builds its query through this package, so the rule lives
+// in one place and is enforced by the database, not by hiding buttons (BR-060).
+package access
+
+import (
+	"fmt"
+	"strings"
+
+	"edo-backend/internal/auth"
+)
+
+// TaskCondition returns a SQL condition on the task row aliased as alias that is true for
+// the tasks p may see. Its parameters are appended to args.
+//
+//	Executor (anyone named on the task) — that task, also after being replaced (history).
+//	Task giver  — all tasks; with a scope unit: own tasks and tasks with an executor in the scope.
+//	Head        — all tasks without a scope (Rais); with a scope unit: tasks with at least one
+//	              executor in that unit, below it, or in an organisation it curates (BR-057, BR-058).
+//	Administrator — nothing through this role (BR-059).
+//
+// A closed task stays with the unit the executor had when released (BR-064).
+func TaskCondition(p *auth.Principal, alias string, args *[]any) string {
+	if p == nil {
+		return "false"
+	}
+	add := func(v any) string {
+		*args = append(*args, v)
+		return fmt.Sprintf("$%d", len(*args))
+	}
+	inScope := func(scope int64) string {
+		return fmt.Sprintf(`exists (select 1 from task_executor ax
+		         where ax.task_id = %s.id and ax.removed_at is null
+		           and edo_unit_in_scope(coalesce(ax.unit_id_at_close, edo_employee_unit(ax.employee_id)), %s))`,
+			alias, add(scope))
+	}
+
+	for _, r := range p.Roles {
+		if (r.Role == auth.RoleGiver || r.Role == auth.RoleHead) && r.ScopeUnitID == nil {
+			return "true"
+		}
+	}
+	me := add(p.EmployeeID)
+	conds := []string{fmt.Sprintf(
+		`exists (select 1 from task_executor ax where ax.task_id = %s.id and ax.employee_id = %s)`, alias, me)}
+	giverScoped := false
+	for _, r := range p.Roles {
+		switch {
+		case r.Role == auth.RoleHead && r.ScopeUnitID != nil:
+			conds = append(conds, inScope(*r.ScopeUnitID))
+		case r.Role == auth.RoleGiver && r.ScopeUnitID != nil:
+			giverScoped = true
+			conds = append(conds, inScope(*r.ScopeUnitID))
+		}
+	}
+	if giverScoped {
+		conds = append(conds, fmt.Sprintf(`%s.giver_id = %s`, alias, me))
+	}
+	return "(" + strings.Join(conds, "\n or ") + ")"
+}
+
+// CanManage reports whether p acts as a task giver. Until the rule on givers acting on
+// each other's tasks is decided, any giver who can see a task may manage it.
+func CanManage(p *auth.Principal) bool { return p.HasRole(auth.RoleGiver) }

@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EDO — Topshiriqlar (prototip)</title>
+<style>
+:root{
+  --primary:#2962ff; --primary-d:#325ecd; --accent:#2f5bff; --chip:#f6f8ff;
+  --bg:#f1f5f9; --card:#fff; --line:#e5e7eb; --grid:#b6c8ed; --text:rgba(0,0,0,.88); --ink:#12151c; --muted:#667085; --nav:#344054;
+  --th-green:#e2efda; --th-green-t:#144d2e; --th-purple:#eee5ff; --th-blue:#dbe1f1; --th-blue-t:#1a3a5c; --th-grey:#f2f2f2; --total:#fdf9eb;
+  --blue-bg:#e8eeff; --green-bg:#e2efda; --green:#144d2e; --yellow-bg:#fdf3cf; --yellow:#7a5c00;
+  --orange-bg:#fde6cf; --orange:#a85b00; --red-bg:#fde4e4; --red:#b42318; --grey-bg:#f2f2f2;
+}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:var(--text);background:var(--bg)}
+header{background:#fff;display:flex;align-items:center;gap:16px;padding:0 max(20px,calc((100vw - 1500px)/2 + 20px));height:64px;border-bottom:1px solid var(--line)}
+header .logo{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#2962ff,#19b6a6);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px;flex:none}
+header .brand b{display:block;font-size:15px;color:var(--ink);line-height:1.2}
+header .brand small{color:var(--muted);font-size:12px}
+header .sp{flex:1}
+header #who{font-weight:600;color:var(--ink)}
+header select{border-radius:8px;height:32px;padding:0 8px}
+header a{color:var(--nav);text-decoration:none}
+.proto{background:var(--yellow-bg);color:var(--yellow);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600}
+.badge{background:#e5484d;color:#fff;border-radius:10px;padding:0 6px;font-size:12px;margin-left:4px}
+.layout{display:block}
+nav{background:#fff;display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:8px max(20px,calc((100vw - 1500px)/2 + 20px));box-shadow:0 2px 6px rgba(16,24,40,.06);position:sticky;top:0;z-index:5}
+nav a{padding:5px 14px;border-radius:999px;color:var(--nav);text-decoration:none;text-transform:uppercase;font-size:13px;letter-spacing:.01em;white-space:nowrap}
+nav a:hover{background:var(--chip);color:var(--accent)}
+nav a.on{background:var(--primary);color:#fff}
+main{padding:24px 20px;max-width:1500px;margin:0 auto}
+h1{font-size:18px;font-weight:700;margin:0 0 14px;color:var(--ink)}
+h2{font-size:15px;font-weight:700;margin:0 0 10px;color:var(--ink)}
+a{color:var(--accent)}
+.card{background:var(--card);border-radius:10px;padding:16px;margin-bottom:16px;overflow-x:auto;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+.row{display:flex;gap:16px;flex-wrap:wrap}
+.row>.card{flex:1;min-width:300px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px}
+.kpi{border-radius:10px;padding:12px 14px;cursor:pointer;background:#fff;border-top:4px solid var(--accent);box-shadow:0 1px 2px rgba(16,24,40,.04);text-align:center}
+.kpi:hover{box-shadow:0 4px 12px rgba(41,98,255,.15)}
+.kpi small{display:block;color:var(--ink);font-weight:600;min-height:34px}
+.kpi b{font-size:28px;font-weight:800;color:var(--accent)}
+.kpi.green{border-color:#6aa84f}.kpi.green b{color:var(--green)}
+.kpi.yellow{border-color:#e0b100}.kpi.yellow b{color:var(--yellow)}
+.kpi.orange{border-color:#f08c2e}.kpi.orange b{color:var(--orange)}
+.kpi.red{border-color:#e5484d}.kpi.red b{color:var(--red)}
+table{width:100%;border-collapse:collapse}
+th{background:var(--th-grey);color:var(--ink);font-weight:600;font-size:13px;padding:8px;border:1px solid var(--grid);text-align:center;line-height:1.2}
+th:first-child{background:var(--th-green);color:var(--th-green-t)}
+th:nth-child(2){background:var(--th-blue);color:var(--th-blue-t)}
+th:last-child:not(:first-child){background:var(--th-purple);color:var(--th-blue-t)}
+td{padding:7px 8px;border:1px solid var(--grid);vertical-align:middle;background:#fff}
+tr.z td{background:#fafafa}
+table.num td{text-align:center}table.num td:first-child{text-align:left}
+tr.total td{background:var(--total);font-weight:700}
+table.plain td{border-width:0 0 1px;border-color:var(--line)}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--chip)}
+.lnk{color:var(--primary-d);text-decoration:underline;font-weight:600;white-space:nowrap}
+.pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--grey-bg);color:var(--ink)}
+.pill.blue{background:var(--blue-bg);color:var(--accent)}.pill.green{background:var(--green-bg);color:var(--green)}
+.pill.yellow{background:var(--yellow-bg);color:var(--yellow)}.pill.orange{background:var(--orange-bg);color:var(--orange)}
+.pill.red{background:var(--red-bg);color:var(--red)}
+.muted{color:var(--muted)}.red-t{color:var(--red)}.yellow-t{color:var(--yellow)}.orange-t{color:var(--orange)}
+button,.btn{font:inherit;border:1px solid #d9d9d9;background:#fff;border-radius:8px;padding:0 14px;min-height:32px;cursor:pointer;color:var(--text)}
+button:hover{border-color:var(--primary);color:var(--primary)}
+button.primary{background:var(--primary-d);border-color:var(--primary-d);color:#fff}
+button.primary:hover{background:var(--primary);border-color:var(--primary);color:#fff}
+button.danger{border-color:var(--red);color:var(--red)}
+button.sm{padding:0 9px;min-height:24px;font-size:12px;border-radius:6px}
+input,select,textarea{font:inherit;border:1px solid #d9d9d9;border-radius:8px;padding:5px 10px;background:#fff;color:var(--text);min-height:32px}
+input:focus,select:focus,textarea:focus{outline:2px solid rgba(41,98,255,.25);border-color:var(--primary)}
+input[type=checkbox],input[type=radio]{min-height:0;accent-color:var(--primary)}
+textarea{width:100%;min-height:80px;resize:vertical}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:12px}
+.filters label{margin-top:0}
+.bar{display:flex;align-items:center;gap:8px;margin:7px 0}
+.bar span:first-child{width:150px;flex:none}
+.bar i{display:block;height:18px;border-radius:4px;background:var(--accent);min-width:2px}
+.bar i.r{background:#e5787c}
+.prog{height:8px;border-radius:4px;background:#e6e9ef;min-width:90px}
+.prog i{display:block;height:8px;border-radius:4px;background:var(--accent)}
+.tabs{display:flex;gap:0;margin-bottom:12px;border-bottom:2px solid var(--primary)}
+.tabs button{border:0;border-radius:8px 8px 0 0;font-weight:700;min-height:36px}
+.tabs button.on{background:var(--primary);color:#fff}
+.steps{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
+.steps span{padding:5px 14px;border-radius:999px;background:var(--th-grey);color:var(--muted);font-size:13px}
+.steps span.on{background:var(--primary);color:#fff}.steps span.done{background:var(--green-bg);color:var(--green)}
+.err{color:var(--red);font-size:13px;margin-top:8px}
+.entry{border-left:3px solid var(--grid);padding:4px 0 4px 10px;margin:8px 0}
+.entry.ret{border-color:#e5787c}.entry.rm{opacity:.55;text-decoration:line-through}
+.note{background:var(--total);border:1px solid #ecd98a;border-radius:8px;padding:8px 12px;margin-bottom:14px;font-size:13px}
+.tree,.tree ul{list-style:none;margin:0;padding-left:18px}.tree{padding-left:0}
+.tree li{padding:3px 0}.tree li.ext{color:var(--muted);font-style:italic}
+#modal{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;align-items:center;justify-content:center;z-index:20}
+#modal .box{background:#fff;border-radius:10px;padding:20px;width:min(460px,92vw)}
+#modal .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+#toast{position:fixed;right:20px;bottom:20px;background:#12151c;color:#fff;padding:10px 16px;border-radius:8px;display:none;z-index:30;max-width:360px}
+.right{text-align:right}.gap{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+@media(max-width:800px){header{height:auto;flex-wrap:wrap;padding:8px 12px;gap:8px}nav{padding:8px 12px}main{padding:12px}.row>.card{min-width:0;flex-basis:100%}}
+@media print{header,nav,.noprint,#toast{display:none!important}main{padding:0}.card{box-shadow:none;padding:0}body{background:#fff}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">EDO</div><div class="brand"><b>EDO — Topshiriqlar</b><small>Topshiriqlar ijrosi nazorati</small></div><span class="proto">prototip</span>
+  <span class="sp"></span>
+  <span id="who"></span>
+  <select id="role" title="Rolni almashtirish" onchange="setRole(this.value)">
+    <option value="giver">Topshiriq beruvchi</option>
+    <option value="exec">Ijrochi</option>
+    <option value="head">Rahbar (Rais o'rinbosari)</option>
+    <option value="admin">Administrator</option>
+  </select>
+  <a href="#/notif" onclick="go('notif');return false">Bildirishnomalar<span class="badge" id="nb"></span></a>
+</header>
+<div class="layout"><nav id="nav"></nav><main id="main"></main></div>
+<div id="modal"></div><div id="toast"></div>
+
+<script>
+/* ===== Namunaviy ma'lumotlar (backend yo'q — hammasi brauzer xotirasida) ===== */
+const TODAY = new Date(); TODAY.setHours(0,0,0,0);
+const iso = n => { const x = new Date(TODAY); x.setDate(x.getDate()+n); return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0'); };
+const fmt = s => s ? s.slice(8,10)+'.'+s.slice(5,7)+'.'+s.slice(0,4) : '—';
+const now = () => { const x = new Date(); return fmt(iso(0))+' '+String(x.getHours()).padStart(2,'0')+':'+String(x.getMinutes()).padStart(2,'0'); };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const REFS = {
+  doc:  [{c:'RT',n:"Rais topshirig'i"},{c:'IF',n:'Ichki faoliyat'}],
+  type: ['IT','Umumiy','Master-reja'],
+  form: ['Axborot','Taqdimot','Hisobot','Amaliy chora-tadbir'],
+  period: ['Bir martalik','Kunlik','Har N kunlik','Haftalik','Oylik','Doimiy']
+};
+const UNITS = ["Yig'ma axborot-tahlil boshqarmasi","Uy-joy bozori boshqarmasi","Metodologiya boshqarmasi","Infratuzilma boshqarmasi","Raqamli texnologiyalar bo'limi","Yuridik bo'lim"];
+const STAFF = [
+  {n:'Karimov A.',u:UNITS[0],p:"Boshqarma boshlig'i",r:'Ijrochi'},
+  {n:'Aliyeva N.',u:UNITS[1],p:'Bosh mutaxassis',r:'Ijrochi'},
+  {n:'Nazarov J.',u:UNITS[2],p:'Yetakchi mutaxassis',r:'Ijrochi'},
+  {n:'Ergashev M.',u:UNITS[3],p:"Bo'lim boshlig'i",r:'Ijrochi'},
+  {n:'Qodirova Z.',u:UNITS[5],p:'Mutaxassis',r:'Ijrochi'},
+  {n:'Yusupova D.',u:'Tashkiliy ishlar, ijro intizomi va murojaatlar boshqarmasi',p:'Bosh mutaxassis',r:'Topshiriq beruvchi'},
+  {n:'Saidov O.',u:"Raisning birinchi o'rinbosari",p:"Raisning birinchi o'rinbosari",r:'Rahbar'},
+  {n:'Tursunov S.',u:UNITS[4],p:"Bo'lim boshlig'i",r:'Administrator'}
+];
+const unitOf = n => (STAFF.find(s => s.n === n) || {}).u || '';
+const USERS = { giver:'Yusupova D.', exec:'Karimov A.', head:'Saidov O.', admin:'Tursunov S.' };
+const HEAD_UNITS = [UNITS[0], UNITS[1]];           // Rais o'rinbosarining vertikali
+const E = (n, role, st) => ({n, u:unitOf(n), role, st: role === 'ham' ? null : st});
+
+let TASKS = [
+  {id:'RT-2026-0142',doc:'RT',type:'Master-reja',form:'Hisobot',text:"2026-yil yanvar–oktabr oylari bo'yicha master-reja ijrosi to'g'risida hisobot tayyorlansin.",file:'RT_0142_tasdiqlangan.pdf',dist:1,period:'Bir martalik',due:iso(2),
+   ex:[E('Karimov A.','asosiy','Bajarilmoqda'),E('Aliyeva N.','ham'),E('Nazarov J.','ham')],
+   res:[{a:'Aliyeva N.',t:fmt(iso(-1))+' 11:05',x:"Uy-joy bozori bo'yicha ma'lumotlar taqdim etildi.",f:'malumot.docx'}]},
+  {id:'RT-2026-0150',doc:'RT',type:'Umumiy',form:'Axborot',text:"Hududlarda ulushli qurilish obyektlari holati bo'yicha axborot kiritilsin.",dist:2,period:'Bir martalik',due:iso(0),
+   ex:[E('Karimov A.','teng','Natija kiritilgan'),E('Ergashev M.','teng','Bajarilmoqda')],
+   res:[{a:'Karimov A.',t:fmt(iso(-1))+' 16:40',x:"Axborot tayyorlandi, ilova qilindi.",f:'axborot_ulushli.xlsx'}]},
+  {id:'IF-2026-0087',doc:'IF',type:'Umumiy',form:'Taqdimot',text:"Hay'at yig'ilishi uchun taqdimot tayyorlansin.",dist:2,period:'Bir martalik',due:iso(3),
+   ex:[E('Aliyeva N.','teng','Bajarilmoqda')],res:[]},
+  {id:'RT-2026-0101',doc:'RT',type:'Master-reja',form:'Hisobot',text:"Shaharsozlik hujjatlarini ishlab chiqish jadvali ijrosi bo'yicha hisobot.",dist:2,period:'Bir martalik',due:iso(-9),
+   ex:[E('Nazarov J.','teng','Bajarilmoqda'),E('Karimov A.','teng','Yechilgan')],
+   res:[{a:'Karimov A.',t:fmt(iso(-11))+' 10:12',x:'Hisobot kiritildi.',f:'hisobot.pdf'}]},
+  {id:'IF-2026-0044',doc:'IF',type:'IT',form:'Axborot',text:"Axborot tizimlari integratsiyasi holati bo'yicha axborot.",dist:1,period:'Bir martalik',due:iso(-4),
+   ex:[E('Ergashev M.','asosiy','Qaytarilgan'),E('Qodirova Z.','ham')],
+   res:[{a:'Ergashev M.',t:fmt(iso(-5))+' 15:00',x:'Axborot yuborildi.'},{a:'Yusupova D.',t:fmt(iso(-4))+' 09:30',x:"Qaytarildi: integratsiya muddatlari ko'rsatilmagan.",ret:1}]},
+  {id:'RT-2026-0120',doc:'RT',type:'Umumiy',form:'Amaliy chora-tadbir',text:"Noqonuniy qurilishlar bo'yicha joylarda o'rganish o'tkazilsin.",dist:2,period:'Bir martalik',due:iso(-2),
+   ex:[E('Aliyeva N.','teng','Natija kiritilgan')],res:[{a:'Aliyeva N.',t:fmt(iso(-1))+' 18:20',x:"O'rganish yakunlandi, dalolatnoma ilova qilindi.",f:'dalolatnoma.pdf'}]},
+  {id:'IF-2026-0090',doc:'IF',type:'Umumiy',form:'Hisobot',text:"Haftalik ijro intizomi hisoboti.",dist:2,period:'Haftalik',due:iso(5),
+   ex:[E('Karimov A.','teng','Bajarilmoqda')],res:[]},
+  {id:'IF-2026-0012',doc:'IF',type:'Umumiy',form:'Axborot',text:"Murojaatlar bilan ishlash holati doimiy nazoratga olinsin.",dist:2,period:'Doimiy',due:null,
+   ex:[E('Qodirova Z.','teng','Bajarilmoqda')],res:[]},
+  {id:'RT-2026-0098',doc:'RT',type:'Master-reja',form:'Taqdimot',text:"Yangi O'zbekiston massivlari bo'yicha taqdimot.",dist:2,period:'Bir martalik',due:iso(-15),
+   ex:[E('Karimov A.','teng','Yechilgan'),E('Aliyeva N.','teng','Yechilgan')],res:[{a:'Karimov A.',t:fmt(iso(-17))+' 12:00',x:'Taqdimot tayyor.',f:'taqdimot.pptx'}]},
+  {id:'IF-2026-0071',doc:'IF',type:'IT',form:'Hisobot',text:"Raqamli xizmatlar ko'rsatkichlari bo'yicha hisobot.",dist:2,period:'Oylik',due:iso(-20),late:true,
+   ex:[E('Ergashev M.','teng','Yechilgan')],res:[{a:'Ergashev M.',t:fmt(iso(-18))+' 09:00',x:'Hisobot kiritildi.'}]}
+];
+TASKS.forEach(t => { t.hist = t.hist || [{t:fmt(iso(-21))+' 09:00',x:"Topshiriq beruvchi topshiriqni ijrochilarga yubordi"}]; });
+
+/* ===== Holat hisoblash (BR-031…BR-033, BR-069…BR-071) ===== */
+const left = t => t.due ? Math.round((new Date(t.due+'T00:00:00') - TODAY) / 864e5) : null;
+const releasable = t => t.ex.filter(e => e.role !== 'ham' && e.st !== 'Chiqarilgan');
+function status(t){
+  if (releasable(t).every(e => e.st === 'Yechilgan')) return 'Bajarilgan';
+  return (t.due && left(t) < 0) ? 'Bajarilmagan' : 'Bajarilmoqda';
+}
+function group(t){                               // muddat guruhi
+  const s = status(t), l = left(t);
+  if (s === 'Bajarilmagan') return 'otgan';
+  if (s === 'Bajarilmoqda' && l !== null) { if (l === 0) return 'bugun'; if (l >= 1 && l <= 3) return 'yaqin'; }
+  return '';
+}
+const ST_CLS = {Bajarilgan:'green',Bajarilmoqda:'blue',Bajarilmagan:'red','Natija kiritilgan':'yellow',Qaytarilgan:'orange',Yechilgan:'green',Chiqarilgan:''};
+const pill = s => s ? `<span class="pill ${ST_CLS[s]||''}">${esc(s)}</span>` : '<span class="muted">holatsiz</span>';
+const ROLE_N = {asosiy:'Asosiy ijrochi',ham:'Hamijrochi',teng:'Teng kuchli ijrochi'};
+function dueCell(t){
+  if (!t.due) return '<span class="muted">muddatsiz</span>';
+  const l = left(t), s = status(t);
+  if (s === 'Bajarilgan') return fmt(t.due) + (t.late ? ' <span class="pill orange">kechikib</span>' : '');
+  if (l < 0)  return `<span class="red-t">${fmt(t.due)} · ${-l} kun kechikdi</span>`;
+  if (l === 0) return `<span class="orange-t">${fmt(t.due)} · bugun</span>`;
+  if (l <= 3) return `<span class="yellow-t">${fmt(t.due)} · ${l} kun qoldi</span>`;
+  return `${fmt(t.due)} · ${l} kun qoldi`;
+}
+
+/* ===== Rol va ko'rinish huquqlari (BR-055…BR-059) ===== */
+let role = 'giver';
+const me = () => USERS[role];
+function visible(t){
+  if (role === 'giver') return true;
+  if (role === 'exec')  return t.ex.some(e => e.n === me() && e.st !== 'Chiqarilgan');
+  if (role === 'head')  return t.ex.some(e => HEAD_UNITS.includes(e.u));
+  return false;                                  // administrator topshiriq mazmunini ko'rmaydi
+}
+const scope = () => TASKS.filter(visible);
+const MENU = {
+  giver:[['dashboard','Asosiy oyna'],['tasks','Topshiriqlar'],['new','Yangi topshiriq'],['svod','Excel (eksport / svod)'],['refs',"Ma'lumotnomalar"],['org','Tashkilotlar va tuzilma']],
+  exec: [['dashboard','Asosiy oyna'],['tasks','Mening topshiriqlarim']],
+  head: [['dashboard','Asosiy oyna'],['tasks','Topshiriqlar'],['svod','Excel (eksport / svod)'],['org','Tashkilotlar va tuzilma']],
+  admin:[['refs',"Ma'lumotnomalar"],['org','Tashkilotlar va tuzilma'],['staff','Xodimlar va rollar'],['settings','Sozlamalar va audit']]
+};
+function setRole(r){ role = r; go(MENU[r][0][0]); }
+
+/* ===== Yordamchi UI ===== */
+const $ = id => document.getElementById(id);
+function toast(m){ const t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 2800); }
+function ask({title, text, comment, date, ok}){
+  $('modal').innerHTML = `<div class="box"><h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}
+    ${date ? `<label>Yangi muddat</label><input type="date" id="m-date" min="${iso(0)}">` : ''}
+    ${comment ? `<label>Izoh (sabab) — majburiy</label><textarea id="m-c"></textarea>` : ''}
+    <div class="err" id="m-e"></div>
+    <div class="acts"><button onclick="closeModal()">Bekor qilish</button><button class="primary" id="m-ok">Tasdiqlash</button></div></div>`;
+  $('modal').style.display = 'flex';
+  $('m-ok').onclick = () => {
+    const c = comment ? $('m-c').value.trim() : '', d = date ? $('m-date').value : '';
+    if (comment && !c) { $('m-e').textContent = 'Izoh (sabab) kiritish shart'; return; }      // MSG-10
+    if (date && !d)    { $('m-e').textContent = 'Yangi muddatni tanlang'; return; }
+    if (date && d < iso(0)) { $('m-e').textContent = "Muddat bugungi sanadan oldin bo'lishi mumkin emas"; return; } // MSG-03
+    closeModal(); ok(c, d);
+  };
+}
+function closeModal(){ $('modal').style.display = 'none'; }
+const find = id => TASKS.find(t => t.id === id);
+const log = (t, x) => t.hist.unshift({t: now(), x});
+
+/* ===== Sahifalar ===== */
+let listFilter = {q:'', st:'', doc:'', form:'', grp:''};
+
+function pgDashboard(){
+  const T = scope(), n = f => T.filter(f).length;
+  const tot = T.length, done = n(t => status(t) === 'Bajarilgan'), late = n(t => t.late);
+  const k = (cls, title, val, f) => `<div class="kpi ${cls}" onclick="goList(${esc(JSON.stringify(f))})"><small>${title}</small><b>${val}</b></div>`;
+  const overdue = T.filter(t => group(t) === 'otgan');
+  const byForm = REFS.form.map(f => [f, overdue.filter(t => t.form === f).length]);
+  const maxF = Math.max(1, ...byForm.map(x => x[1]));
+  // ijrochilar va bo'limlar kesimi — topshiriq–ijrochi juftliklari bo'yicha (hamijrochi kirmaydi)
+  const pairs = T.flatMap(t => releasable(t).map(e => ({t, e})));
+  const cnt = key => { const m = {}; pairs.forEach(p => { const kk = key(p); (m[kk] = m[kk] || []).push(p); }); return m; };
+  const byEx = Object.entries(cnt(p => p.e.n)).sort((a,b) => b[1].length - a[1].length);
+  const maxE = Math.max(1, ...byEx.map(x => x[1].length));
+  const unitRows = Object.entries(cnt(p => p.e.u)).map(([u, ps]) => {
+    const d = ps.filter(p => p.e.st === 'Yechilgan').length;
+    const o = ps.filter(p => p.e.st !== 'Yechilgan' && status(p.t) === 'Bajarilmagan').length;
+    const pc = Math.round(d / ps.length * 100);
+    return `<tr><td>${esc(u)}</td><td>${ps.length}</td><td>${d}</td><td>${ps.length - d - o}</td><td>${o}</td><td>${pc}%</td><td><div class="prog"><i style="width:${pc}%"></i></div></td></tr>`;
+  }).join('');
+  const lst = (g, empty) => { const a = T.filter(t => group(t) === g).sort((x,y) => x.due.localeCompare(y.due));
+    return a.length ? a.map(t => `<tr class="click" onclick="go('task/${t.id}')"><td><span class="lnk">${t.id}</span> ${esc(t.form)}</td><td class="right">${dueCell(t)}</td></tr>`).join('') : `<tr><td class="muted">${empty}</td></tr>`; };
+  return `<h1>Asosiy oyna</h1>
+  <div class="kpis">
+    ${k('blue','Jami topshiriqlar',tot,{})}
+    ${k('green','Bajarilgan',`${done} <span style="font-size:15px">(${tot ? Math.round(done/tot*100) : 0}%)</span>`,{st:'Bajarilgan'})}
+    ${k('blue','Bajarilmoqda',n(t => status(t) === 'Bajarilmoqda'),{st:'Bajarilmoqda'})}
+    ${k('yellow','Muddati yaqin (1–3 kun)',n(t => group(t) === 'yaqin'),{grp:'yaqin'})}
+    ${k('orange','Muddati bugun',n(t => group(t) === 'bugun'),{grp:'bugun'})}
+    ${k('red',"Muddati o'tgan (Bajarilmagan)",overdue.length,{grp:'otgan'})}
+  </div>
+  <p class="muted" style="margin-top:-6px">Kechikib bajarilgan: ${late}. Ko'rsatkichlar foydalanuvchining ko'rinish doirasi bilan cheklangan.</p>
+  <div class="row">
+    <div class="card"><h2>Muddati o'tgan topshiriqlar — topshiriq shakli bo'yicha</h2>
+      ${byForm.map(([f,c]) => `<div class="bar"><span>${esc(f)}</span><i class="r" style="width:${c/maxF*55}%"></i>${c}</div>`).join('')}</div>
+    ${role !== 'exec' ? `<div class="card"><h2>Ijrochilar kesimida topshiriqlar soni</h2>
+      ${byEx.map(([e,ps]) => `<div class="bar"><span>${esc(e)}</span><i style="width:${ps.length/maxE*55}%"></i>${ps.length}</div>`).join('')}</div>` : ''}
+  </div>
+  ${role !== 'exec' ? `<div class="card"><h2>Bo'limlar kesimida ijro holati</h2>
+    <table class="num"><tr><th>Bo'lim</th><th>Jami</th><th>Bajarilgan</th><th>Bajarilmoqda</th><th>Bajarilmagan</th><th>Ijro %</th><th></th></tr>${unitRows}</table></div>` : ''}
+  <div class="row">
+    <div class="card" style="border-top:4px solid #e0b100"><h2>Muddati yaqin (1–3 kun)</h2><table class="plain">${lst('yaqin',"Yo'q")}</table></div>
+    <div class="card" style="border-top:4px solid #f08c2e"><h2>Muddati bugun</h2><table class="plain">${lst('bugun',"Yo'q")}</table></div>
+    <div class="card" style="border-top:4px solid #e5484d"><h2>Kechiktirilgan</h2><table class="plain">${lst('otgan',"Yo'q")}</table></div>
+  </div>`;
+}
+function goList(f){ listFilter = Object.assign({q:'',st:'',doc:'',form:'',grp:''}, f); go('tasks'); }
+
+function pgTasks(){
+  const f = listFilter, q = f.q.toLowerCase();
+  const rows = scope().filter(t => (!f.st || status(t) === f.st) && (!f.doc || t.doc === f.doc) && (!f.form || t.form === f.form) && (!f.grp || group(t) === f.grp)
+      && (!q || (t.id + ' ' + t.text + ' ' + t.ex.map(e => e.n).join(' ')).toLowerCase().includes(q)))
+    .sort((a,b) => (group(b) === 'otgan') - (group(a) === 'otgan') || (a.due || '9').localeCompare(b.due || '9'));
+  const opt = (arr, v) => arr.map(x => `<option ${x === v ? 'selected' : ''}>${x}</option>`).join('');
+  const GR = {yaqin:'Muddati yaqin (1–3 kun)',bugun:'Muddati bugun',otgan:"Muddati o'tgan"};
+  return `<div class="gap" style="justify-content:space-between"><h1>${role === 'exec' ? 'Mening topshiriqlarim' : 'Topshiriqlar'}</h1>
+    <div class="gap">${role === 'giver' ? `<button class="primary" onclick="go('new')">+ Yangi topshiriq</button>` : ''}
+    <button onclick="toast('Excel fayl shakllantirildi (prototipda fayl yaratilmaydi)')">Excelga eksport</button></div></div>
+  <div class="card"><div class="filters">
+    <div><label>Qidiruv</label><input id="f-q" value="${esc(f.q)}" placeholder="raqam, matn, ijrochi" oninput="listFilter.q=this.value;refreshRows()"></div>
+    <div><label>Holat</label><select onchange="listFilter.st=this.value;render()"><option value="">Barchasi</option>${opt(['Bajarilmoqda','Bajarilmagan','Bajarilgan'], f.st)}</select></div>
+    <div><label>Hujjat turi</label><select onchange="listFilter.doc=this.value;render()"><option value="">Barchasi</option>${opt(REFS.doc.map(d => d.c), f.doc)}</select></div>
+    <div><label>Shakl</label><select onchange="listFilter.form=this.value;render()"><option value="">Barchasi</option>${opt(REFS.form, f.form)}</select></div>
+    <div><label>Muddat guruhi</label><select onchange="listFilter.grp=this.value;render()"><option value="">Barchasi</option>${Object.entries(GR).map(([k,v]) => `<option value="${k}" ${k === f.grp ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+    <button onclick="goList({})">Tozalash</button></div>
+  <table><thead><tr><th>Raqam</th><th>Tasnif</th><th>Mazmuni</th><th>Ijrochilar</th><th>Muddat</th><th>Holat</th></tr></thead><tbody id="rows">
+  ${rows.map((t, ri) => { const m = t.ex.find(e => e.n === me());
+    return `<tr class="click ${ri % 2 ? 'z' : ''}" onclick="go('task/${t.id}')"><td><span class="lnk">${t.id}</span></td><td>${esc(t.type)} · ${esc(t.form)}<br><span class="muted">${esc(t.period)}</span></td>
+    <td>${esc(t.text.length > 70 ? t.text.slice(0,70) + '…' : t.text)}</td>
+    <td>${role === 'exec' && m ? `<span class="muted">${ROLE_N[m.role]}</span>` : t.ex.filter(e => e.st !== 'Chiqarilgan').map(e => esc(e.n)).join(', ')}</td>
+    <td>${dueCell(t)}</td><td>${pill(status(t))}</td></tr>`; }).join('') || `<tr><td colspan="6" class="muted">Topshiriqlar topilmadi</td></tr>`}
+  </tbody></table></div>`;
+}
+function refreshRows(){ const tmp = document.createElement('div'); tmp.innerHTML = pgTasks(); $('rows').innerHTML = tmp.querySelector('#rows').innerHTML; }
+
+let tab = 'res';
+function pgTask(id){
+  const t = find(id);
+  if (!t || !visible(t)) return `<div class="card"><h2>Sizda bu topshiriqni ko'rish huquqi yo'q</h2><p class="muted">MSG-12 · urinish audit jurnaliga yoziladi.</p></div>`;
+  const s = status(t), mine = t.ex.find(e => e.n === me() && e.st !== 'Chiqarilgan'), docN = REFS.doc.find(d => d.c === t.doc).n;
+  const acts = (e, i) => role !== 'giver' || e.role === 'ham' ? '' :
+    (e.st === 'Natija kiritilgan' ? `<button class="sm primary" onclick="release('${id}',${i})">Yechish</button> <button class="sm danger" onclick="giveBack('${id}',${i})">Qaytarish</button>` : '') +
+    (e.st !== 'Yechilgan' && e.st !== 'Chiqarilgan' ? ` <button class="sm" onclick="replaceEx('${id}',${i})">Almashtirish</button>` : '');
+  // BR-055: 2-turda ijrochilar bir-birining natijasini ko'rmaydi; hamijrochi faqat o'z yozuvlarini ko'radi
+  const canSee = r => role !== 'exec' || r.a === me() || r.ret || (t.dist === 1 && mine && mine.role === 'asosiy');
+  const res = t.res.filter(canSee);
+  const canWrite = role === 'exec' && mine && (mine.role === 'ham' ? !t.locked : ['Bajarilmoqda','Qaytarilgan'].includes(mine.st));
+  const body = tab === 'res' ? (res.map(r => `<div class="entry ${r.ret ? 'ret' : ''}"><b>${esc(r.a)}</b> <span class="muted">${r.t}</span><br>${esc(r.x)} ${r.f ? `<span class="pill">${esc(r.f)}</span>` : ''}</div>`).join('') || '<p class="muted">Hozircha yozuvlar yo\'q</p>')
+      + (canWrite ? `<label>${mine.role === 'ham' ? 'Izoh (hamijrochi natija yubormaydi)' : 'Natija matni (komment)'}</label><textarea id="r-x"></textarea>
+        <div class="gap" style="margin-top:8px"><input id="r-f" placeholder="fayl nomi (namuna)"><span class="sp" style="flex:1"></span>
+        <button class="primary" onclick="sendResult('${id}')">${mine.role === 'ham' ? "Izoh qo'shish" : mine.role === 'asosiy' ? 'Natijani yuborish va topshiriqni yopish' : 'Natijani yuborish'}</button></div><div class="err" id="r-e"></div>` : '')
+      + (role === 'exec' && mine && mine.role === 'ham' && t.locked ? '<p class="muted">Asosiy ijrochi topshiriqni yopgan — yozuvlar faqat o\'qish uchun.</p>' : '')
+    : tab === 'files' ? ([t.file ? `<div class="entry">Asos: <span class="pill">${esc(t.file)}</span></div>` : ''].concat(res.filter(r => r.f).map(r => `<div class="entry">${esc(r.a)}: <span class="pill">${esc(r.f)}</span></div>`)).join('') || '<p class="muted">Fayllar yo\'q</p>')
+    : t.hist.map(h => `<div class="entry"><span class="muted">${h.t}</span> — ${esc(h.x)}</div>`).join('');
+  return `<p><a href="#/tasks" onclick="go('tasks');return false">← Ro'yxatga qaytish</a></p>
+  <div class="card"><div class="gap"><h1 style="margin:0">${t.id}</h1>
+    <span class="pill blue">${esc(docN)}</span><span class="pill blue">${esc(t.type)}</span><span class="pill blue">${esc(t.form)}</span>
+    <span style="flex:1"></span>${pill(s)}${t.late ? '<span class="pill orange">Kechikib bajarilgan</span>' : ''}<span>${dueCell(t)}</span></div>
+    <p class="muted" style="margin:8px 0 0">Topshiriq beruvchi: ${USERS.giver} · Taqsimlash turi: ${t.dist === 1 ? '1 — asosiy ijrochi + hamijrochilar' : '2 — teng kuchli ijrochilar'} · Davriylik: ${esc(t.period)}</p></div>
+  <div class="row">
+    <div class="card"><h2>Topshiriq mazmuni</h2><p>${esc(t.text)}</p>${t.file ? `<p>Asos fayli: <span class="pill">${esc(t.file)}</span></p>` : ''}
+      ${role === 'giver' ? `<div class="gap">${s !== 'Bajarilgan' && t.due ? `<button onclick="changeDue('${id}')">Muddatni o'zgartirish</button>` : ''}
+        ${s === 'Bajarilgan' ? `<button onclick="reopen('${id}')">Qayta ochish</button>` : ''}</div>` : ''}</div>
+    <div class="card"><h2>Ijrochilar</h2><table><tr><th>Ijrochi</th><th>Rol</th><th>Holati</th><th></th></tr>
+      ${t.ex.map((e,i) => `<tr><td>${esc(e.n)}<br><span class="muted">${esc(e.u)}</span></td><td>${ROLE_N[e.role]}</td><td>${pill(e.st)}</td><td>${acts(e,i)}</td></tr>`).join('')}</table></div>
+  </div>
+  <div class="card"><div class="tabs">${[['res','Natijalar'],['files','Fayllar'],['hist','Tarix']].map(([k,n]) => `<button class="${tab === k ? 'on' : ''}" onclick="tab='${k}';render()">${n}</button>`).join('')}</div>${body}</div>`;
+}
+
+/* ----- Topshiriq ustidagi amallar ----- */
+function release(id, i){ const t = find(id), e = t.ex[i];
+  ask({title:'Nazoratdan yechish', text:`${e.n} nazoratdan yechiladi. Davom etasizmi?`, ok(){      // MSG-11
+    e.st = 'Yechilgan'; log(t, `${e.n} nazoratdan yechildi`);
+    if (status(t) === 'Bajarilgan') { if (t.due && left(t) < 0) t.late = true; log(t, 'Topshiriq holati: Bajarilgan' + (t.late ? ' (kechikib)' : ''));
+      if (!['Bir martalik','Doimiy'].includes(t.period)) toast('Davriy topshiriq: keyingi nusxa yaratildi (prototipda ko\'rsatilmaydi)'); }
+    render(); }});
+}
+function giveBack(id, i){ const t = find(id), e = t.ex[i];
+  ask({title:'Natijani qaytarish', text:`${e.n} natijasi qabul qilinmaydi.`, comment:true, ok(c){
+    e.st = 'Qaytarilgan'; t.locked = false; t.res.push({a:me(), t:now(), x:'Qaytarildi: ' + c, ret:1}); log(t, `${e.n} natijasi izoh bilan qaytarildi`); render(); }});
+}
+function replaceEx(id, i){ const t = find(id), e = t.ex[i], free = STAFF.filter(s => s.r === 'Ijrochi' && !t.ex.some(x => x.n === s.n && x.st !== 'Chiqarilgan'));
+  if (!free.length) return toast("Bo'sh ijrochi yo'q");
+  ask({title:'Ijrochini almashtirish', text:`${e.n} o'rniga ${free[0].n} tayinlanadi.`, comment:true, ok(c){
+    t.ex.splice(i, 1, Object.assign({}, e, {st:'Chiqarilgan'}), E(free[0].n, e.role, 'Bajarilmoqda'));
+    log(t, `${e.n} → ${free[0].n} (sabab: ${c})`); render(); }});
+}
+function changeDue(id){ const t = find(id);
+  ask({title:"Muddatni o'zgartirish", date:true, comment:true, ok(c, d){ log(t, `Muddat: ${fmt(t.due)} → ${fmt(d)} (sabab: ${c})`); t.due = d; render(); }});
+}
+function reopen(id){ const t = find(id);
+  ask({title:'Topshiriqni qayta ochish', comment:true, ok(c){ releasable(t).forEach(e => e.st = 'Natija kiritilgan'); t.late = false; log(t, 'Qayta ochildi (sabab: ' + c + ')'); render(); }});
+}
+function sendResult(id){ const t = find(id), m = t.ex.find(e => e.n === me() && e.st !== 'Chiqarilgan'), x = $('r-x').value.trim(), f = $('r-f').value.trim();
+  if (!x && !f) { $('r-e').textContent = 'Natija matnini kiriting yoki fayl biriktiring'; return; }   // MSG-07
+  const go = () => { t.res.push({a:me(), t:now(), x, f});
+    if (m.role === 'ham') log(t, `${me()} izoh qo'shdi`);
+    else { m.st = 'Natija kiritilgan'; if (m.role === 'asosiy') t.locked = true; log(t, `${me()} natija kiritdi`); }
+    render(); toast(m.role === 'ham' ? "Izoh qo'shildi" : 'Natija topshiriq beruvchiga yuborildi'); };
+  if (m.role === 'asosiy') ask({title:'Topshiriqni yopish', text:"Topshiriq yopilgach hamijrochilar izoh va fayllari faqat o'qish uchun bo'ladi. Davom etasizmi?", ok:go}); // MSG-09
+  else go();
+}
+
+/* ----- Yangi topshiriq: 4 qadam ----- */
+let draft = null, step = 1;
+const newDraft = () => ({text:'', file:'', doc:'RT', type:REFS.type[0], form:REFS.form[0], dist:2, ex:[], main:'', due:'', period:'Bir martalik', n:3});
+function pgNew(){
+  if (role !== 'giver') return '<div class="card">Topshiriqni faqat topshiriq beruvchi kiritadi.</div>';
+  draft = draft || newDraft(); const d = draft;
+  const S = ['Mazmun va fayl','Tasnif','Ijrochilar va rollar','Muddat va davriylik'];
+  const sel = (k, arr) => `<select onchange="draft.${k}=this.value;render()">${arr.map(x => { const v = x.c || x, n = x.n ? x.c + ' — ' + x.n : x; return `<option value="${v}" ${v === d[k] ? 'selected' : ''}>${n}</option>`; }).join('')}</select>`;
+  const body = step === 1 ? `<label>Topshiriq matni</label><textarea oninput="draft.text=this.value">${esc(d.text)}</textarea>
+      <label>Tasdiqlangan fayl (asos) — namuna uchun fayl nomi</label><input style="width:100%" value="${esc(d.file)}" oninput="draft.file=this.value" placeholder="masalan, RT_0155_tasdiqlangan.pdf">`
+    : step === 2 ? `<div class="row"><div><label>Hujjat turi</label>${sel('doc', REFS.doc)}</div><div><label>Topshiriq turi</label>${sel('type', REFS.type)}</div><div><label>Topshiriq shakli</label>${sel('form', REFS.form)}</div></div>
+      <p class="muted">Raqam topshiriq tasdiqlanganda beriladi: ${nextId(d.doc)}</p>`
+    : step === 3 ? `<label>Taqsimlash turi</label><select onchange="draft.dist=+this.value;render()"><option value="2" ${d.dist === 2 ? 'selected' : ''}>2 — teng kuchli ijrochilar</option><option value="1" ${d.dist === 1 ? 'selected' : ''}>1 — asosiy ijrochi + hamijrochilar</option></select>
+      <label>Ijrochilar</label><table><tr><th></th><th>Xodim</th><th>Birlik</th>${d.dist === 1 ? '<th>Asosiy ijrochi</th>' : ''}</tr>
+      ${STAFF.filter(s => s.r === 'Ijrochi').map(s => `<tr><td><input type="checkbox" ${d.ex.includes(s.n) ? 'checked' : ''} onchange="toggleEx('${s.n}')"></td><td>${s.n}<br><span class="muted">${esc(s.p)}</span></td><td>${esc(s.u)}</td>
+        ${d.dist === 1 ? `<td><input type="radio" name="main" ${d.main === s.n ? 'checked' : ''} ${d.ex.includes(s.n) ? '' : 'disabled'} onchange="draft.main='${s.n}'"></td>` : ''}</tr>`).join('')}</table>`
+    : `<div class="row"><div><label>Davriylik</label>${sel('period', REFS.period)}</div>
+      ${d.period === 'Har N kunlik' ? `<div><label>N (kun)</label><input type="number" min="1" value="${d.n}" oninput="draft.n=+this.value" style="width:90px"></div>` : ''}
+      ${d.period !== 'Doimiy' ? `<div><label>Bajarish muddati</label><input type="date" value="${d.due}" min="${iso(0)}" onchange="draft.due=this.value"></div>` : '<div><label>Muddat</label><span class="muted">doimiy topshiriq — muddatsiz</span></div>'}</div>
+      <p class="muted">Muddat barcha ijrochilar uchun bir xil.</p>`;
+  return `<h1>Yangi topshiriq</h1><div class="card">
+    <div class="steps">${S.map((n,i) => `<span class="${i + 1 === step ? 'on' : i + 1 < step ? 'done' : ''}">${i + 1}. ${n}</span>`).join('')}</div>
+    ${body}<div class="err" id="n-e"></div>
+    <div class="gap" style="margin-top:16px">${step > 1 ? `<button onclick="step--;render()">← Orqaga</button>` : ''}
+      <button onclick="toast('Qoralama saqlandi (hali topshiriq emas)')">Qoralamani saqlash</button><span style="flex:1"></span>
+      ${step < 4 ? `<button class="primary" onclick="nextStep()">Davom etish →</button>` : `<button class="primary" onclick="submitTask()">Tasdiqlash va yuborish</button>`}</div></div>`;
+}
+function nextId(doc){ const y = TODAY.getFullYear(), mx = Math.max(0, ...TASKS.filter(t => t.id.startsWith(doc + '-' + y)).map(t => +t.id.slice(-4))); return `${doc}-${y}-${String(mx + 1).padStart(4,'0')}`; }
+function toggleEx(n){ const d = draft, i = d.ex.indexOf(n); i < 0 ? d.ex.push(n) : d.ex.splice(i, 1); if (!d.ex.includes(d.main)) d.main = ''; render(); }
+function check(s){ const d = draft;
+  if (s === 1 && !d.text.trim() && !d.file.trim()) return 'Topshiriq matnini kiriting yoki tasdiqlangan faylni yuklang';        // MSG-04
+  if (s === 3 && !d.ex.length) return 'Kamida bitta ijrochini tanlang';                                                        // MSG-01
+  if (s === 3 && d.dist === 1 && (!d.main || d.ex.length < 2)) return "1-turda 1 ta asosiy ijrochi va kamida 1 ta hamijrochi bo'lishi shart"; // MSG-02
+  if (s === 4 && d.period !== 'Doimiy' && !d.due) return 'Bajarish muddatini kiriting';
+  if (s === 4 && d.period !== 'Doimiy' && d.due < iso(0)) return "Muddat bugungi sanadan oldin bo'lishi mumkin emas";          // MSG-03
+  return '';
+}
+function nextStep(){ const e = check(step); if (e) { $('n-e').textContent = e; return; } step++; render(); }
+function submitTask(){ const e = check(4); if (e) { $('n-e').textContent = e; return; }
+  const d = draft, id = nextId(d.doc);
+  TASKS.unshift({id, doc:d.doc, type:d.type, form:d.form, text:d.text.trim() || '(matn asos faylida)', file:d.file.trim(), dist:d.dist,
+    period:d.period === 'Har N kunlik' ? `Har ${d.n} kunlik` : d.period, due:d.period === 'Doimiy' ? null : d.due,
+    ex:d.ex.map(n => E(n, d.dist === 2 ? 'teng' : n === d.main ? 'asosiy' : 'ham', 'Bajarilmoqda')), res:[],
+    hist:[{t:now(), x:'Topshiriq beruvchi topshiriqni tasdiqladi va ijrochilarga yubordi'}]});
+  draft = null; step = 1; toast(`${id} ijrochilarga yuborildi`); go('task/' + id);
+}
+
+/* ----- Excel svod hisobot ----- */
+let svodBy = 'unit';
+function pgSvod(){
+  const T = scope(), BY = {unit:"Bo'lim (tuzilma birligi)", ex:'Ijrochi', form:'Topshiriq shakli', type:'Topshiriq turi', doc:'Hujjat turi'};
+  const pairMode = svodBy === 'unit' || svodBy === 'ex', m = {};
+  const add = (k, s) => { m[k] = m[k] || {Bajarilgan:0, Bajarilmoqda:0, Bajarilmagan:0}; m[k][s]++; };
+  if (pairMode) T.forEach(t => releasable(t).forEach(e => add(svodBy === 'unit' ? e.u : e.n, e.st === 'Yechilgan' ? 'Bajarilgan' : status(t) === 'Bajarilmagan' ? 'Bajarilmagan' : 'Bajarilmoqda')));
+  else T.forEach(t => add(t[svodBy], status(t)));
+  const sum = {Bajarilgan:0, Bajarilmoqda:0, Bajarilmagan:0};
+  const rows = Object.entries(m).sort().map(([k,v]) => { const tot = v.Bajarilgan + v.Bajarilmoqda + v.Bajarilmagan; for (const s in sum) sum[s] += v[s];
+    return `<tr><td>${esc(k)}</td><td>${tot}</td><td>${v.Bajarilgan}</td><td>${v.Bajarilmoqda}</td><td>${v.Bajarilmagan}</td><td>${Math.round(v.Bajarilgan / tot * 100)}%</td></tr>`; }).join('');
+  const all = sum.Bajarilgan + sum.Bajarilmoqda + sum.Bajarilmagan;
+  return `<h1>Excel svod hisobot</h1><div class="card">
+    <div class="filters noprint"><div><label>Guruhlash</label><select onchange="svodBy=this.value;render()">${Object.entries(BY).map(([k,v]) => `<option value="${k}" ${k === svodBy ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <button class="primary" onclick="toast('Svod Excel fayl shakllantirildi (prototipda fayl yaratilmaydi)')">Excelga yuklash</button><button onclick="window.print()">Chop etish</button></div>
+    <h2 style="text-align:center">Topshiriqlar ijrosi holati — ${BY[svodBy]} bo'yicha · ${fmt(iso(0))}</h2>
+    <table class="num"><tr><th>${BY[svodBy]}</th><th>Jami</th><th>Bajarilgan</th><th>Bajarilmoqda</th><th>Bajarilmagan</th><th>Ijro %</th></tr>${rows}
+      <tr class="total"><td>JAMI</td><td>${all}</td><td>${sum.Bajarilgan}</td><td>${sum.Bajarilmoqda}</td><td>${sum.Bajarilmagan}</td><td>${all ? Math.round(sum.Bajarilgan / all * 100) : 0}%</td></tr></table>
+    <p class="muted">${pairMode ? "Hisob topshiriq–ijrochi juftliklari bo'yicha (bir topshiriq har bir ijrochida alohida sanaladi; hamijrochilar kirmaydi)." : "Hisob topshiriqlar soni bo'yicha (bir topshiriq — bir marta)."}</p></div>`;
+}
+
+/* ----- Administrator sahifalari ----- */
+function pgRefs(){
+  const can = role === 'admin';
+  const box = (k, title, arr) => `<div class="card"><h2>${title}</h2><table>${arr.map(x => `<tr><td>${esc(x.c ? x.c + ' — ' + x.n : x)}</td><td class="right"><span class="pill green">faol</span></td></tr>`).join('')}</table>
+    ${can && k !== 'doc' ? `<div class="gap" style="margin-top:10px"><input id="ref-${k}" placeholder="Yangi qiymat"><button onclick="addRef('${k}')">Qo'shish</button></div>` : ''}</div>`;
+  return `<h1>Ma'lumotnomalar</h1>${can ? '' : '<div class="note">Faqat ko\'rish. Qiymatlarni administrator boshqaradi.</div>'}
+    <div class="row">${box('doc','Hujjat turi',REFS.doc)}${box('type','Topshiriq turi',REFS.type)}${box('form','Topshiriq shakli',REFS.form)}</div>`;
+}
+function addRef(k){ const v = $('ref-' + k).value.trim(); if (!v) return; if (REFS[k].includes(v)) return toast('Bunday qiymat mavjud'); REFS[k].push(v); toast("Qiymat qo'shildi — yangi topshiriqlarda darhol ko'rinadi"); render(); }
+function pgOrg(){
+  const li = (n, kids, cls) => `<li class="${cls || ''}">${esc(n)}${kids ? `<ul>${kids}</ul>` : ''}</li>`;
+  return `<h1>Tashkilotlar va tuzilma</h1><div class="row">
+  <div class="card"><h2>Qo'mita tuzilmasi</h2><ul class="tree">${li('Rais',
+    li("Raisning birinchi o'rinbosari", li("Hududlarda kompleks qurilish departamenti (12)") + li("Uy-joy bozori boshqarmasi (4)") + li("Ulushli qurilish boshqarmasi (4)") + li("Yig'ma axborot-tahlil boshqarmasi (10)") + li('Kadastr agentligi *', '', 'ext') + li('«Urban Lab» MChJ *', '', 'ext')) +
+    li("Rais o'rinbosari", li("Urbanizatsiya departamenti (12)") + li("Metodologiya boshqarmasi (4)") + li("Noqonuniy qurilishlar monitoringi boshqarmasi (4)")) +
+    li("Rais o'rinbosari", li("Arxitektura-shaharsozlik kengashlari boshqarmasi (5)") + li("Infratuzilma boshqarmasi (9)")) +
+    li("Rais apparati", li("Raqamli texnologiyalar bo'limi (2)") + li("Yuridik bo'lim (2)") + li("Tashkiliy ishlar, ijro intizomi va murojaatlar boshqarmasi (5)")))}</ul>
+    <p class="muted">Qavs ichida — shtat birligi; * — shtatga kirmaydigan bo'ysunuvchi tashkilot.</p>
+    ${role === 'admin' ? `<button onclick="toast('Birlik qo\\'shish formasi (prototipda yo\\'q)')">+ Birlik qo'shish</button>` : ''}</div>
+  <div class="card"><h2>Tashkilotlar</h2><table><tr><th>Kod</th><th>Nomi</th><th>Kurator birlik</th></tr>
+    <tr><td>QOMITA</td><td>Milliy qo'mita</td><td>—</td></tr><tr><td>KADASTR</td><td>Kadastr agentligi</td><td>Raisning birinchi o'rinbosari</td></tr>
+    <tr><td>URBANLAB</td><td>«Urban Lab» MChJ</td><td>Raisning birinchi o'rinbosari</td></tr></table></div></div>`;
+}
+function pgStaff(){
+  return `<h1>Xodimlar va rollar</h1><div class="card"><table><tr><th>F.I.O.</th><th>Tuzilma birligi</th><th>Lavozim</th><th>Rol</th><th>Holat</th></tr>
+    ${STAFF.map(s => `<tr><td>${s.n}</td><td>${esc(s.u)}</td><td>${esc(s.p)}</td><td><span class="pill blue">${s.r}</span></td><td><span class="pill green">faol</span></td></tr>`).join('')}</table></div>`;
+}
+function pgSettings(){
+  return `<h1>Sozlamalar va audit</h1><div class="row">
+    <div class="card"><h2>Eslatmalar</h2><label>Eslatma vaqti</label><input type="time" value="09:00"><label>Kechikish eslatmalari intervali</label><select><option>Har kuni</option><option>Har 2 kunda</option></select>
+      <label>Fayl hajmi chegarasi (MB)</label><input type="number" value="20" style="width:90px"><div style="margin-top:12px"><button class="primary" onclick="toast('Sozlamalar saqlandi va auditga yozildi')">Saqlash</button></div></div>
+    <div class="card"><h2>Audit jurnali</h2><table><tr><th>Vaqt</th><th>Foydalanuvchi</th><th>Hodisa</th></tr>
+      <tr><td>${now()}</td><td>Tursunov S.</td><td>Tizimga kirdi</td></tr><tr><td>${fmt(iso(-1))} 17:02</td><td>Tursunov S.</td><td>«Topshiriq shakli»ga qiymat qo'shildi</td></tr>
+      <tr><td>${fmt(iso(-1))} 10:15</td><td>Qodirova Z.</td><td>Ko'rish huquqi bo'lmagan topshiriqqa urinish (MSG-12)</td></tr></table></div></div>`;
+}
+function notifs(){
+  if (role === 'admin') return [];
+  const T = scope(), out = [];
+  T.forEach(t => { const g = group(t), m = t.ex.find(e => e.n === me());
+    if (role === 'exec' && m && m.st === 'Qaytarilgan') out.push([t, 'Natija izoh bilan qaytarildi — qayta bajaring']);
+    if (role === 'giver' && t.ex.some(e => e.st === 'Natija kiritilgan')) out.push([t, "Ijrochi natija kiritdi — ko'rib chiqing"]);
+    if (g === 'otgan') out.push([t, "Topshiriq muddati o'tdi — holat «Bajarilmagan»"]);
+    else if (g === 'bugun' && role !== 'head') out.push([t, 'Topshiriq muddati bugun tugaydi']);
+    else if (g === 'yaqin' && role === 'exec') out.push([t, `Topshiriq muddatiga ${left(t)} kun qoldi`]); });
+  return out;
+}
+function pgNotif(){ const n = notifs();
+  return `<h1>Bildirishnomalar</h1><div class="card"><table class="plain">${n.map(([t,x]) => `<tr class="click" onclick="go('task/${t.id}')"><td><b>${t.id}</b></td><td>${x}</td></tr>`).join('') || '<tr><td class="muted">Bildirishnomalar yo\'q</td></tr>'}</table></div>`;
+}
+
+/* ===== Marshrutlash (holat JS ichida; hash faqat qulaylik uchun) ===== */
+let route = (location.hash || '').replace(/^#\//, '');
+function go(p){ if (p.split('/')[0] !== route.split('/')[0]) tab = 'res'; route = p; try { history.replaceState(null, '', '#/' + p); } catch (e) {} window.scrollTo(0, 0); render(); }
+function render(){
+  const [pg, arg] = (route || MENU[role][0][0]).split('/');
+  const allowed = MENU[role].map(m => m[0]).concat(['task','notif']);
+  const page = allowed.includes(pg) ? pg : MENU[role][0][0];
+  $('who').textContent = me(); $('role').value = role;
+  const nb = notifs().length; $('nb').textContent = nb || ''; $('nb').style.display = nb ? '' : 'none';
+  $('nav').innerHTML = MENU[role].map(([k,n]) => `<a href="#/${k}" onclick="go('${k}');return false" class="${k === page || (k === 'tasks' && page === 'task') ? 'on' : ''}">${n}</a>`).join('');
+  const P = {dashboard:pgDashboard, tasks:pgTasks, task:() => pgTask(arg), new:pgNew, svod:pgSvod, refs:pgRefs, org:pgOrg, staff:pgStaff, settings:pgSettings, notif:pgNotif};
+  $('main').innerHTML = P[page]();
+}
+render();
+</script>
+</body>
+</html>

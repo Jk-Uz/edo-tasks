@@ -1,0 +1,86 @@
+@import 'tailwindcss';
+
+/* Colours and shapes follow uy-joy.urban.uz, the look chosen for the prototype. */
+@theme {
+  --font-sans: 'Inter', 'Segoe UI', system-ui, sans-serif;
+
+  --color-page: #f1f5f9;
+  --color-ink: #12151c;
+  --color-muted: #667085;
+  --color-nav: #344054;
+  --color-line: #d9d9d9;
+
+  --color-primary: #2962ff;
+  --color-primary-dark: #325ecd;
+  --color-accent: #2f5bff;
+  --color-chip: #f6f8ff;
+
+  --color-grid: #b6c8ed;
+  --color-th-green: #e2efda;
+  --color-th-green-ink: #144d2e;
+  --color-th-blue: #dbe1f1;
+  --color-th-blue-ink: #1a3a5c;
+  --color-th-grey: #f2f2f2;
+  --color-th-lilac: #eee5ff;
+  --color-total: #fdf9eb;
+
+  --color-ok: #1a7f4b;
+  --color-ok-bg: #e2efda;
+  --color-warn: #a15c00;
+  --color-warn-bg: #fdf3d7;
+  --color-bad: #b42318;
+  --color-bad-bg: #fde4e1;
+
+  --radius-card: 10px;
+  --radius-control: 8px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+
+/* The data table of the reference site: full grid, tinted header cells. */
+.grid-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+}
+.grid-table th,
+.grid-table td {
+  border: 1px solid var(--color-grid);
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.grid-table th {
+  background: var(--color-th-grey);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.grid-table th:first-child {
+  background: var(--color-th-green);
+  color: var(--color-th-green-ink);
+}
+.grid-table th:nth-child(2) {
+  background: var(--color-th-blue);
+  color: var(--color-th-blue-ink);
+}
+.grid-table th:last-child {
+  background: var(--color-th-lilac);
+}
+.grid-table tbody tr:nth-child(even) td {
+  background: #fafbff;
+}
+.grid-table tbody tr.clickable:hover td {
+  background: var(--color-chip);
+  cursor: pointer;
+}
