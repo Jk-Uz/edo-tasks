@@ -11,7 +11,10 @@ React 19 + Vite + TypeScript + TanStack Query + Tailwind 4 + i18next — the sam
 | Sign-in | `/login` | Login and password, plus a button per outside provider (SSO). Sign-in errors from SSO arrive as `?error=<code>`. |
 | Task list | `/tasks` | Search, status, deadline group, "only mine", "needs reassignment"; filters live in the address, including ones the dashboard adds. Excel export of what is shown. |
 | Task card | `/tasks/:id` | Content, executors, results and comments, history. Buttons come from the backend's `actions`, so a button is shown only when the action is open to this person. |
-| New task | `/new` | Task givers only. The backend checks every rule and its message is shown as is. |
+| New task | `/new` | Task givers only. The backend checks every rule and its message is shown as is. "Save draft" keeps an unfinished form; `/new?draft=ID` reopens it, and sending it turns it into a task. |
+| Drafts | `/drafts` | A giver's own drafts (only they see them): open, delete. |
+| Recurring series | `/series` | Givers: active and stopped series, the rule in words, the latest instance; set or clear an end date, stop a series with a reason. |
+| Profile | `/profile` | Name, roles, interface language, Telegram linking (a one-time bot link; the page notices when Start is pressed) and unlinking. Shows "not configured" when the installation has no bot. |
 | Notifications | `/notifications` | Unread filter, mark all read; the header shows the unread count. |
 | Administration | `/admin/...` | Administrators only: references, custom fields, structure (units, organisations, positions), employees (card with workplaces, roles, linked accounts, password, dismissal), settings, sign-in providers. |
 
@@ -21,7 +24,7 @@ Custom fields defined by the administrator appear in the new-task form and on th
 
 Files: the new-task form, "send result" and "add comment" upload files as they are chosen (the backend's type, size and virus checks answer at once); the card lists basis files and each entry's files as downloads; a co-executor can take back a file of their own. Administration also has the logo (shown in the header and on the login page) and the audit log.
 
-Not built yet: drafts, recurring-series screens, Telegram linking in the profile.
+Not built yet: SAML2 sign-in, e-mail notifications, splitting the bundle per route.
 
 ## Run
 

@@ -1,24 +1,49 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { api, query } from '@/api/client'
 import type { Employee, ExecutorRole, FileRef, TaskCard, TaskForm } from '@/api/types'
 import { FilePicker } from '@/components/files'
-import { Button, Card, ErrorNote, Field, QueryState, inputClass, textareaClass } from '@/components/ui'
+import { Button, Card, ErrorNote, Field, Pill, QueryState, inputClass, textareaClass } from '@/components/ui'
 
 import { type CustomFieldDef, CustomFieldInputs } from './custom-fields'
 import { EmployeePicker } from './employee-picker'
 
 type Chosen = Employee & { role: ExecutorRole }
 
-/** The form a task giver fills in to send a task. The backend checks every rule and answers
- *  with the message to show, so the form does not repeat those checks. */
+/** What a draft keeps: the task as it would be sent, plus what the form needs to show it
+ *  again (names of executors and files). The backend ignores the underscored extras. */
+export type DraftPayload = {
+  docTypeId?: number
+  taskTypeId?: number
+  formId?: number
+  text?: string
+  basisDocNo?: string
+  basisDocDate?: string | null
+  custom?: Record<string, unknown>
+  fileIds?: number[]
+  distribution?: 'EQUAL' | 'MAIN_WITH_CO'
+  executors?: { employeeId: number; role: ExecutorRole }[]
+  recurrence?: string
+  dueDate?: string | null
+  intervalDays?: number
+  endDate?: string
+  _executors?: Chosen[]
+  _files?: FileRef[]
+}
+
+export type Draft = { id: number; payload: DraftPayload; createdAt: string; updatedAt: string }
+
+/** The form a task giver fills in to send a task — or keeps as a draft to finish later.
+ *  The backend checks every rule and answers with the message to show. */
 export function NewTaskPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const qc = useQueryClient()
+  const [params, setParams] = useSearchParams()
+  const draftId = Number(params.get('draft')) || null
 
   const [docTypeId, setDocTypeId] = useState('')
   const [taskTypeId, setTaskTypeId] = useState('')
@@ -34,6 +59,8 @@ export function NewTaskPage() {
   const [endDate, setEndDate] = useState('')
   const [custom, setCustom] = useState<Record<string, unknown>>({})
   const [files, setFiles] = useState<FileRef[]>([])
+  const [loadedDraft, setLoadedDraft] = useState<number | null>(null)
+  const [savedAt, setSavedAt] = useState<string | null>(null)
 
   const form = useQuery({ queryKey: ['task-form', i18n.language], queryFn: () => api.get<TaskForm & { customFields: CustomFieldDef[] }>('/task-form') })
   const preview = useQuery({
@@ -41,6 +68,30 @@ export function NewTaskPage() {
     queryFn: () => api.get<{ number: string }>('/task-numbers/preview' + query({ docTypeId })),
     enabled: !!docTypeId,
   })
+  const drafts = useQuery({ queryKey: ['drafts'], queryFn: () => api.get<Draft[]>('/task-drafts') })
+  const draft = useQuery({ queryKey: ['drafts', draftId], queryFn: () => api.get<Draft>(`/task-drafts/${draftId}`), enabled: !!draftId })
+
+  // Opening a draft fills the form once; later edits are the person's own.
+  useEffect(() => {
+    const d = draft.data
+    if (!d || loadedDraft === d.id) return
+    const p = d.payload
+    setDocTypeId(p.docTypeId ? String(p.docTypeId) : '')
+    setTaskTypeId(p.taskTypeId ? String(p.taskTypeId) : '')
+    setFormId(p.formId ? String(p.formId) : '')
+    setText(p.text ?? '')
+    setBasisDocNo(p.basisDocNo ?? '')
+    setBasisDocDate(p.basisDocDate ?? '')
+    setDistribution(p.distribution ?? 'EQUAL')
+    setExecutors(p._executors ?? [])
+    setRecurrence(p.recurrence ?? 'ONCE')
+    setDueDate(p.dueDate ?? '')
+    setIntervalDays(String(p.intervalDays ?? 1))
+    setEndDate(p.endDate ?? '')
+    setCustom(p.custom ?? {})
+    setFiles(p._files ?? [])
+    setLoadedDraft(d.id)
+  }, [draft.data, loadedDraft])
 
   // 1-tur: the first person is the main executor, the rest help; 2-tur: all are equal.
   const withRoles = (list: Chosen[], dist: string): Chosen[] =>
@@ -53,31 +104,60 @@ export function NewTaskPage() {
     setExecutors((list) => withRoles([...list.filter((e) => e.id === id), ...list.filter((e) => e.id !== id)], distribution))
 
   const periodic = recurrence === 'EVERY_N_DAYS' || recurrence === 'WEEKLY' || recurrence === 'MONTHLY'
-  const send = useMutation({
+  const payload = (): DraftPayload => ({
+    docTypeId: Number(docTypeId) || undefined,
+    taskTypeId: Number(taskTypeId) || undefined,
+    formId: Number(formId) || undefined,
+    text,
+    basisDocNo,
+    basisDocDate: basisDocDate || null,
+    custom,
+    fileIds: files.map((f) => f.id),
+    distribution,
+    executors: executors.map((e) => ({ employeeId: e.id, role: e.role })),
+    recurrence,
+    dueDate: recurrence === 'PERMANENT' ? null : dueDate || null,
+    intervalDays: recurrence === 'EVERY_N_DAYS' ? Number(intervalDays) : undefined,
+    endDate: periodic && endDate ? endDate : undefined,
+    _executors: executors,
+    _files: files,
+  })
+
+  const saveDraft = useMutation({
     mutationFn: () =>
-      api.post<TaskCard>('/tasks', {
-        docTypeId: Number(docTypeId),
-        taskTypeId: Number(taskTypeId),
-        formId: Number(formId),
-        text,
-        basisDocNo,
-        basisDocDate: basisDocDate || null,
-        custom,
-        fileIds: files.map((f) => f.id),
-        distribution,
-        executors: executors.map((e) => ({ employeeId: e.id, role: e.role })),
-        recurrence,
-        dueDate: recurrence === 'PERMANENT' ? null : dueDate || null,
-        intervalDays: recurrence === 'EVERY_N_DAYS' ? Number(intervalDays) : undefined,
-        endDate: periodic && endDate ? endDate : undefined,
-      }),
+      draftId ? api.put<Draft>(`/task-drafts/${draftId}`, { payload: payload() }) : api.post<Draft>('/task-drafts', { payload: payload() }),
+    onSuccess: (d) => {
+      setSavedAt(d.updatedAt)
+      void qc.invalidateQueries({ queryKey: ['drafts'] })
+      if (!draftId) {
+        setLoadedDraft(d.id) // the form already holds it; do not reload over the person's edits
+        setParams({ draft: String(d.id) }, { replace: true })
+      }
+    },
+  })
+  const removeDraft = useMutation({
+    mutationFn: () => api.del(`/task-drafts/${draftId}`),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['drafts'] })
+      void navigate('/drafts')
+    },
+  })
+  const send = useMutation({
+    // A draft is sent as itself, so the backend removes it in the same step as creating the task.
+    mutationFn: async () => {
+      if (!draftId) return api.post<TaskCard>('/tasks', payload())
+      await api.put(`/task-drafts/${draftId}`, { payload: payload() })
+      return api.post<TaskCard>(`/task-drafts/${draftId}/send`)
+    },
     onSuccess: (card) => {
       void qc.invalidateQueries({ queryKey: ['tasks'] })
+      void qc.invalidateQueries({ queryKey: ['drafts'] })
       void navigate(`/tasks/${card.id}`)
     },
   })
 
-  if (!form.data) return <QueryState loading={form.isLoading} error={form.error} onRetry={() => void form.refetch()} />
+  if (!form.data || (draftId && !draft.data))
+    return <QueryState loading={form.isLoading || draft.isLoading} error={form.error ?? draft.error} onRetry={() => void form.refetch()} />
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -96,7 +176,25 @@ export function NewTaskPage() {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <Card title={t('new.title')} actions={preview.data && <span className="text-muted">{t('new.numberPreview', { number: preview.data.number })}</span>}>
+      <Card
+        title={
+          <span className="flex flex-wrap items-center gap-2">
+            {t('new.title')}
+            {draftId && <Pill tone="warn">{t('drafts.editing')}</Pill>}
+          </span>
+        }
+        actions={
+          <>
+            {preview.data && <span className="text-muted">{t('new.numberPreview', { number: preview.data.number })}</span>}
+            {!!drafts.data?.length && (
+              <Link to="/drafts" className="text-sm text-accent hover:underline">
+                {t('drafts.mine', { count: drafts.data.length })}
+              </Link>
+            )}
+          </>
+        }
+      >
+        {draftId && <p className="mb-3 rounded-control bg-chip px-3 py-2 text-sm text-nav">{t('drafts.notTask')}</p>}
         <div className="grid gap-3 md:grid-cols-3">
           <Field label={t('task.docType')}>{select(docTypeId, setDocTypeId, form.data.docTypes)}</Field>
           <Field label={t('task.taskType')}>{select(taskTypeId, setTaskTypeId, form.data.taskTypes)}</Field>
@@ -200,9 +298,19 @@ export function NewTaskPage() {
         </div>
       </Card>
 
-      <ErrorNote error={send.error} />
-      <div className="flex justify-end gap-2">
-        <Button onClick={() => void navigate('/tasks')}>{t('app.cancel')}</Button>
+      <ErrorNote error={send.error ?? saveDraft.error ?? removeDraft.error} />
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {savedAt && !saveDraft.isPending && <Pill tone="ok">{t('drafts.saved')}</Pill>}
+        {draftId && (
+          <Button variant="danger" className="mr-auto" disabled={removeDraft.isPending} onClick={() => window.confirm(t('drafts.confirmDelete')) && removeDraft.mutate()}>
+            {t('drafts.delete')}
+          </Button>
+        )}
+        <Button onClick={() => void navigate(draftId ? '/drafts' : '/tasks')}>{t('app.cancel')}</Button>
+        {/* Saving a draft needs nothing filled in: a draft may be incomplete. */}
+        <Button disabled={saveDraft.isPending} onClick={() => saveDraft.mutate()}>
+          {t('drafts.save')}
+        </Button>
         <Button type="submit" variant="primary" disabled={send.isPending}>
           {t('new.send')}
         </Button>

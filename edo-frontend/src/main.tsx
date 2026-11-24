@@ -17,10 +17,13 @@ import { ReferencesPage } from '@/features/admin/references'
 import { SettingsPage } from '@/features/admin/settings'
 import { StructurePage } from '@/features/admin/structure'
 import { LoginPage } from '@/features/auth/auth'
+import { ProfilePage } from '@/features/auth/profile'
 import { DashboardPage } from '@/features/dashboard/dashboard'
 import { SvodPage } from '@/features/dashboard/svod'
 import { NotificationsPage } from '@/features/notifications/notifications'
+import { DraftsPage } from '@/features/tasks/drafts'
 import { NewTaskPage } from '@/features/tasks/new-task'
+import { SeriesPage } from '@/features/tasks/series'
 import { TaskCardPage } from '@/features/tasks/task-card'
 import { TaskListPage } from '@/features/tasks/task-list'
 
@@ -53,6 +56,9 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/tasks" element={<TaskListPage />} />
             <Route path="/tasks/:id" element={<TaskCardPage />} />
             <Route path="/new" element={<NewTaskPage />} />
+            <Route path="/drafts" element={<DraftsPage />} />
+            <Route path="/series" element={<SeriesPage />} />
+            <Route path="/profile" element={<ProfilePage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/admin" element={<AdminLayout />}>
               <Route index element={<Navigate to="/admin/references" replace />} />

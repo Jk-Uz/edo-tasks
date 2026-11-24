@@ -59,6 +59,11 @@ export function AppLayout() {
               {t('nav.newTask')}
             </NavLink>
           )}
+          {hasRole(me.data, 'GIVER') && (
+            <NavLink to="/series" className={link}>
+              {t('nav.series')}
+            </NavLink>
+          )}
           {hasRole(me.data, 'GIVER', 'HEAD') && (
             <NavLink to="/svod" className={link}>
               {t('nav.svod')}
@@ -75,10 +80,11 @@ export function AppLayout() {
           </NavLink>
         </nav>
         <div className="ml-auto flex flex-wrap items-center gap-3">
-          <div className="text-right leading-tight">
+          {/* The name opens the person's own profile (language, Telegram). */}
+          <NavLink to="/profile" className="rounded-control px-2 py-1 text-right leading-tight hover:bg-chip" title={t('nav.profile')}>
             <p className="font-medium">{me.data.fullName}</p>
             <p className="text-xs text-muted">{roles.map((r) => t(`role.${r}`)).join(', ')}</p>
-          </div>
+          </NavLink>
           <LanguageSwitcher />
           <Button onClick={() => signOut.mutate()} disabled={signOut.isPending}>
             {t('nav.logout')}

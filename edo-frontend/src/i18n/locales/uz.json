@@ -23,7 +23,9 @@
     "notifications": "Bildirishnomalar",
     "logout": "Chiqish",
     "dashboard": "Asosiy oyna",
-    "svod": "Svod hisobot"
+    "svod": "Svod hisobot",
+    "series": "Davriy topshiriqlar",
+    "profile": "Profil"
   },
   "role": {
     "GIVER": "Topshiriq beruvchi",
@@ -428,5 +430,72 @@
     "basis": "Asos fayllari",
     "withdrawn": "olib tashlangan",
     "confirmRemove": "Fayl olib tashlansinmi? U tarixda saqlanadi."
+  },
+  "drafts": {
+    "title": "Qoralamalar",
+    "mine": "Qoralamalarim ({{count}})",
+    "save": "Qoralama sifatida saqlash",
+    "saved": "Qoralama saqlandi",
+    "editing": "Qoralama",
+    "notTask": "Qoralama topshiriq emas: uni faqat siz ko'rasiz, u raqam olmaydi va hisobga kirmaydi.",
+    "open": "Ochish",
+    "delete": "Qoralamani o'chirish",
+    "confirmDelete": "Qoralama o'chirilsinmi? Buni qaytarib bo'lmaydi.",
+    "updated": "O'zgartirilgan",
+    "untitled": "(matnsiz)",
+    "empty": "Qoralamalar yo'q",
+    "files": "{{count}} ta fayl"
+  },
+  "series": {
+    "title": "Davriy topshiriqlar",
+    "rule": "Qoida",
+    "summary": "Mazmuni",
+    "executors": "Ijrochilar",
+    "instances": "Nusxalar",
+    "last": "Oxirgi nusxa",
+    "end": "Tugash sanasi",
+    "noEnd": "cheksiz",
+    "stoppedAt": "to'xtatilgan: {{date}}",
+    "status": {
+      "ACTIVE": "Faol",
+      "STOPPED": "To'xtatilgan"
+    },
+    "all": "Barchasi",
+    "setEnd": "Tugash sanasi",
+    "clearEnd": "Cheksiz qilish",
+    "stop": "To'xtatish",
+    "stopNote": "Joriy nusxa o'z holicha qoladi, keyingi nusxa yaratilmaydi.",
+    "endNote": "Shu sanadan keyin yangi nusxa yaratilmaydi. Allaqachon yaratilgan nusxalar o'zgarmaydi.",
+    "everyN": "har {{count}} kunda",
+    "weekly": "har hafta, {{day}}",
+    "monthly": "har oy, {{day}}-kuni",
+    "wd": {
+      "1": "dushanba",
+      "2": "seshanba",
+      "3": "chorshanba",
+      "4": "payshanba",
+      "5": "juma",
+      "6": "shanba",
+      "7": "yakshanba"
+    },
+    "empty": "Davriy topshiriqlar yo'q"
+  },
+  "profile": {
+    "title": "Profil",
+    "language": "Interfeys tili",
+    "languageNote": "Telegram xabarlari ham shu tilda keladi.",
+    "roles": "Rollar",
+    "tg": {
+      "title": "Telegram bildirishnomalari",
+      "notAvailable": "Bu o'rnatmada Telegram bildirishnomalari sozlanmagan.",
+      "linked": "Telegram ulangan: bildirishnomalar u yerga ham keladi.",
+      "notLinked": "Telegram ulanmagan.",
+      "link": "Telegramni ulash",
+      "open": "Telegramda ochish",
+      "hint": "Havolani oching va botda «Start» tugmasini bosing. Havola 15 daqiqa amal qiladi.",
+      "waiting": "Ulanishni kutyapmiz…",
+      "unlink": "Uzish",
+      "confirmUnlink": "Telegram uzilsinmi? Bildirishnomalar faqat tizimda qoladi."
+    }
   }
 }
