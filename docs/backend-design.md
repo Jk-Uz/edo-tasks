@@ -213,6 +213,7 @@ CRUD by the admin: create, edit, reorder, deactivate. **Delete is allowed only w
 | `task.max_executors` | 50 |
 | `reminder.time` | 09:00 |
 | `reminder.late_interval_days` | 1 |
+| `reminder.late_recipients` | `["EXECUTORS", "GIVER"]`; `HEADS` adds a daily digest per vertical (FR-033) |
 | `file.max_size_mb`, `file.allowed_types` | 50; pdf, doc(x), xls(x), ppt(x), jpg, png |
 | `branding.system_name` *(i18n)*, `branding.logo_file_id` | |
 | `telegram.bot_token` (encrypted), `telegram.enabled`, `telegram.detail_level` | off |
@@ -392,7 +393,7 @@ Entry-level (BR-055, BR-057): a co-executor sees only own entries; equal executo
 | NTF-09 | 1 day before due | unreleased executors |
 | **NTF-17 (new)** | **on the due day** | unreleased executors |
 | NTF-10 | first 00:00 after due | unreleased executors + giver |
-| NTF-11 | daily while overdue | executor; daily digest to giver |
+| NTF-11 | daily while overdue | as `reminder.late_recipients`: executor; daily digest to giver; daily digest to heads of the vertical |
 
 Users cannot switch reminders off (BR-044); linking Telegram is optional per user.
 

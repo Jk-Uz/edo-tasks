@@ -114,8 +114,8 @@ Every action answers with the updated task card. The card lists the actions the 
 | Job | When | What |
 |---|---|---|
 | Overdue | every tick | history line and NTF-10 once per missed deadline |
-| Reminders | after `reminder.time` | NTF-08 (3 days), NTF-09 (1 day), NTF-17 (deadline day), NTF-11 (overdue, every `reminder.late_interval_days`) to executors who still owe a result |
-| Giver digest | after `reminder.time` | one notice a day with the number of overdue tasks |
+| Reminders | after `reminder.time` | NTF-08 (3 days), NTF-09 (1 day), NTF-17 (deadline day), NTF-11 (overdue, every `reminder.late_interval_days`, if `reminder.late_recipients` has `EXECUTORS`) to executors who still owe a result; the ones before the deadline cannot be switched off (BR-044) |
+| Late digest | after `reminder.time` | one notice a day with the number of overdue tasks: to each giver (`GIVER`) and, with `HEADS`, to each head for their vertical (all tasks for a head without a scope); one digest per person, each task counted once. Recipients: setting `reminder.late_recipients` (FR-033), default `["EXECUTORS", "GIVER"]` |
 | Cleanup | every tick | long-expired sessions, stale link codes |
 
 **Telegram.** The administrator stores the bot token (`PUT /settings/telegram.bot_token`, kept encrypted — needs `EDO_SECRET_KEY`) and sets `telegram.enabled`. A person links their chat with `POST /me/telegram/link` (a one-time `t.me` link), checks with `GET /me/telegram/`, unlinks with `DELETE /me/telegram/` or `/stop` in the bot. The bot uses long polling, so only outbound access to the Bot API is needed (`TELEGRAM_API_URL` to go through a proxy). `telegram.detail_level`: `MINIMAL` sends the notice and a link; `FULL` adds the task text.

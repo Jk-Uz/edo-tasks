@@ -10,6 +10,8 @@ import { LogoCard } from './logo'
 
 type Values = Record<string, unknown>
 
+const LATE_RECIPIENTS = ['EXECUTORS', 'GIVER', 'HEADS'] as const
+
 /** The label of a setting. Setting keys contain dots, so they are looked up as plain keys. */
 function useSettingLabel() {
   const { t } = useTranslation()
@@ -109,6 +111,21 @@ export function SettingsPage() {
       {text('app.timezone')}
       {text('reminder.time', 'time')}
       {number('reminder.late_interval_days')}
+      <Row name="reminder.late_recipients" value={v['reminder.late_recipients'] ?? ['EXECUTORS', 'GIVER']}>
+        {(value: string[], set) => (
+          // Who is told while a task is overdue (FR-033); at least one, the backend checks.
+          <div className="flex flex-wrap gap-x-5 gap-y-1">
+            {LATE_RECIPIENTS.map((r) => (
+              <Check
+                key={r}
+                label={t(`admin.lateTo.${r}`)}
+                checked={value.includes(r)}
+                onChange={(on) => set(on ? LATE_RECIPIENTS.filter((x) => x === r || value.includes(x)) : value.filter((x) => x !== r))}
+              />
+            ))}
+          </div>
+        )}
+      </Row>
       {number('file.max_size_mb')}
       <Row
         name="file.allowed_types"

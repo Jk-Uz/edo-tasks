@@ -33,6 +33,10 @@ const (
 	KeyMaxExecutors   = "task.max_executors"
 	KeyReminderTime   = "reminder.time"
 	KeyLateInterval   = "reminder.late_interval_days"
+	// KeyLateRecipients: who gets late reminders (FR-033): EXECUTORS (each executor still
+	// owing a result, daily), GIVER (a daily digest of their overdue tasks), HEADS (a daily
+	// digest of the overdue tasks in their vertical). At least one.
+	KeyLateRecipients = "reminder.late_recipients"
 	KeyFileMaxSizeMB  = "file.max_size_mb"
 	KeyFileTypes      = "file.allowed_types"
 	KeySystemName     = "branding.system_name"
@@ -89,7 +93,24 @@ var validators = map[string]func(json.RawMessage) error{
 		}
 		return nil
 	}),
-	KeyLateInterval:  intBetween(1, 30),
+	KeyLateInterval: intBetween(1, 30),
+	KeyLateRecipients: func(raw json.RawMessage) error {
+		var list []string
+		if json.Unmarshal(raw, &list) != nil || len(list) == 0 {
+			return fmt.Errorf("must be a list with at least one of EXECUTORS, GIVER, HEADS")
+		}
+		seen := map[string]bool{}
+		for _, r := range list {
+			if r != "EXECUTORS" && r != "GIVER" && r != "HEADS" {
+				return fmt.Errorf("%q: recipients are EXECUTORS, GIVER and HEADS", r)
+			}
+			if seen[r] {
+				return fmt.Errorf("%q is listed twice", r)
+			}
+			seen[r] = true
+		}
+		return nil
+	},
 	KeyFileMaxSizeMB: intBetween(1, 1024),
 	KeyFileTypes: func(raw json.RawMessage) error {
 		var list []string

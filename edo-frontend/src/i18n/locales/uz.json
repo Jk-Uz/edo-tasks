@@ -376,7 +376,8 @@
       "telegram.bot_token": "Telegram bot tokeni",
       "minimal": "Faqat xabar va havola",
       "full": "Topshiriq matni bilan",
-      "preview": "Namuna: {{examples}}"
+      "preview": "Namuna: {{examples}}",
+      "reminder.late_recipients": "Kechikish eslatmalarini oluvchilar"
     },
     "prov": {
       "type": "Turi",
@@ -428,6 +429,11 @@
         "types": "Yangi turlar: {{count}} (bori: {{existing}})",
         "positions": "Yangi lavozimlar: {{count}} (bori: {{existing}})"
       }
+    },
+    "lateTo": {
+      "EXECUTORS": "Ijrochilar (natijani hali yubormaganlar, har kuni)",
+      "GIVER": "Topshiriq beruvchi (kunlik jamlama)",
+      "HEADS": "Rahbarlar — o'z vertikali bo'yicha (kunlik jamlama)"
     }
   },
   "dash": {

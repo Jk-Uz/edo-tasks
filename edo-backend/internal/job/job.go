@@ -127,8 +127,10 @@ func (r *Runner) Overdue(ctx context.Context) (int64, error) {
 //	NTF-08  3 days before the deadline      once per deadline
 //	NTF-09  1 day before                    once per deadline
 //	NTF-17  on the deadline day             once per deadline
-//	NTF-11  while overdue                   once a day, every reminder.late_interval_days
+//	NTF-11  while overdue                   once a day, every reminder.late_interval_days,
+//	                                        if reminder.late_recipients has EXECUTORS
 //
+// The reminders before the deadline cannot be switched off (BR-044).
 // Days are calendar days (BR-043).
 func (r *Runner) Reminders(ctx context.Context) (int64, error) {
 	return r.locked(ctx, "reminders", func(tx pgx.Tx) (int64, error) {
@@ -136,7 +138,8 @@ func (r *Runner) Reminders(ctx context.Context) (int64, error) {
 		err := tx.QueryRow(ctx, `
 			with cfg as (
 			    select greatest(coalesce((select (value #>> '{}')::int from system_setting
-			                               where key = 'reminder.late_interval_days'), 1), 1) as late_every
+			                               where key = 'reminder.late_interval_days'), 1), 1) as late_every,
+			           `+lateTo("EXECUTORS")+` as late_to_executors
 			), due as (
 			    select t.id, t.number, x.id as executor_id, x.employee_id,
 			           case when t.due_date - edo_today() = 3 then 'NTF-08'
@@ -150,7 +153,8 @@ func (r *Runner) Reminders(ctx context.Context) (int64, error) {
 			     where t.completed_at is null
 			       and x.removed_at is null and x.status in ('IN_PROGRESS', 'RETURNED')
 			       and (t.due_date - edo_today() in (0, 1, 3)
-			            or (t.due_date < edo_today() and (edo_today() - t.due_date) % cfg.late_every = 0))
+			            or (t.due_date < edo_today() and cfg.late_to_executors
+			                and (edo_today() - t.due_date) % cfg.late_every = 0))
 			), logged as (
 			    insert into reminder_log (task_id, executor_id, type, on_date)
 			    select id, executor_id, type, on_date from due
@@ -166,18 +170,44 @@ func (r *Runner) Reminders(ctx context.Context) (int64, error) {
 	})
 }
 
-// GiverDigest tells each task giver once a day how many of their tasks are overdue,
-// until they are released (BR-042).
+// lateTo is a SQL condition: does reminder.late_recipients name who? Without the setting,
+// executors and the giver are told, as BR-042 describes.
+func lateTo(who string) string {
+	return `coalesce((select value ? '` + who + `' from system_setting where key = 'reminder.late_recipients'),
+	                 '` + who + `' in ('EXECUTORS', 'GIVER'))`
+}
+
+// GiverDigest tells, once a day, how many overdue tasks are still open (BR-042): each task
+// giver about the tasks they gave, and — when reminder.late_recipients has HEADS — each
+// head about the overdue tasks in their vertical, a chairman without a scope about all of
+// them (FR-033). Someone who is both gets one digest counting each task once.
 func (r *Runner) GiverDigest(ctx context.Context) (int64, error) {
 	return r.locked(ctx, "giver-digest", func(tx pgx.Tx) (int64, error) {
 		tag, err := tx.Exec(ctx, `
+			with late as (
+			    select t.id, t.giver_id from task t
+			     where t.completed_at is null and t.due_date < edo_today()
+			), told as (
+			    select l.giver_id as recipient_id, l.id from late l where `+lateTo("GIVER")+`
+			    union
+			    select ra.employee_id, l.id
+			      from late l
+			      join role_assignment ra on ra.role = 'HEAD'
+			                             and (ra.valid_from is null or ra.valid_from <= edo_today())
+			                             and (ra.valid_to is null or ra.valid_to >= edo_today())
+			      join employee e on e.id = ra.employee_id and e.status = 'ACTIVE'
+			     where `+lateTo("HEADS")+`
+			       and (ra.scope_unit_id is null
+			            or exists (select 1 from task_executor x
+			                        where x.task_id = l.id and x.removed_at is null and x.role <> 'CO' and x.status <> 'RELEASED'
+			                          and edo_unit_in_scope(coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id)), ra.scope_unit_id)))
+			)
 			insert into notification (recipient_id, type, payload)
-			select t.giver_id, 'NTF-11-DIGEST', jsonb_build_object('count', count(*), 'date', edo_today()::text)
-			  from task t
-			 where t.completed_at is null and t.due_date < edo_today()
-			 group by t.giver_id
+			select d.recipient_id, 'NTF-11-DIGEST', jsonb_build_object('count', count(distinct d.id), 'date', edo_today()::text)
+			  from told d
+			 group by d.recipient_id
 			having not exists (select 1 from notification n
-			                    where n.recipient_id = t.giver_id and n.type = 'NTF-11-DIGEST'
+			                    where n.recipient_id = d.recipient_id and n.type = 'NTF-11-DIGEST'
 			                      and n.payload ->> 'date' = edo_today()::text)`)
 		return tag.RowsAffected(), err
 	})
