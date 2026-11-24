@@ -201,3 +201,11 @@ EDO_TEST_DATABASE_URL="postgres://edo@127.0.0.1:5432/postgres?sslmode=disable" g
 ```
 
 Each run creates and drops its own schema, so it is safe to point at a development database.
+
+Load check (FR-054: search and filters on 10 000 tasks under 3 seconds). It seeds 10 000 tasks, times the list, dashboard, svod and export as a giver, the chairman, a scoped head and an executor, and fails if any call takes 3 seconds or more:
+
+```
+EDO_PERF=1 EDO_TEST_DATABASE_URL=... go test ./internal/server -run TestListPerformance -v
+```
+
+On a developer laptop the slowest call is about 1.1 s (a scoped head filtering by unit); most take 10–550 ms.

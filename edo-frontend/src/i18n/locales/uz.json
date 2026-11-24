@@ -100,7 +100,23 @@
       "due": "Muddat",
       "status": "Holat"
     },
-    "searchHint": "Raqam yoki matn bo'yicha"
+    "searchHint": "Raqam yoki matn bo'yicha",
+    "f": {
+      "more": "Qo'shimcha filtrlar",
+      "less": "Filtrlarni yashirish",
+      "sort": "Saralash",
+      "executor": "Ijrochi",
+      "remove": "Olib tashlash",
+      "org": "Tashkilot",
+      "unit": "Bo'linma",
+      "sorts": {
+        "dueDate": "muddat: yaqinidan",
+        "-dueDate": "muddat: uzog'idan",
+        "-sentAt": "yuborilgan: yangilari",
+        "sentAt": "yuborilgan: eskilari",
+        "number": "raqam bo'yicha"
+      }
+    }
   },
   "task": {
     "content": "Topshiriq mazmuni",
