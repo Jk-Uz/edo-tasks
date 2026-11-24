@@ -5,8 +5,10 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { api, query } from '@/api/client'
 import type { Employee, ExecutorRole, FileRef, TaskCard, TaskForm } from '@/api/types'
-import { FilePicker } from '@/components/files'
-import { Button, Card, ErrorNote, Field, Pill, QueryState, formatDate, inputClass, textareaClass } from '@/components/ui'
+import { FilePicker, useUploads } from '@/components/files'
+import { TextWithImages, imagesIn } from '@/components/text-with-images'
+import { Button, Card, ErrorNote, Field, Pill, QueryState, formatDate, inputClass } from '@/components/ui'
+import { DateInput } from '@/components/date-input'
 
 import { type CustomFieldDef, CustomFieldInputs } from './custom-fields'
 import { EmployeePicker } from './employee-picker'
@@ -100,6 +102,7 @@ export function NewTaskPage() {
   const [endDate, setEndDate] = useState('')
   const [custom, setCustom] = useState<Record<string, unknown>>({})
   const [files, setFiles] = useState<FileRef[]>([])
+  const uploads = useUploads(files, setFiles)
   const [loadedDraft, setLoadedDraft] = useState<number | null>(null)
   const [savedAt, setSavedAt] = useState<string | null>(null)
 
@@ -252,17 +255,32 @@ export function NewTaskPage() {
           <Field label={t('task.taskType')}>{select(taskTypeId, setTaskTypeId, form.data.taskTypes)}</Field>
           <Field label={t('task.form')}>{select(formId, setFormId, form.data.taskForms)}</Field>
           <Field label={t('task.content')} className="md:col-span-3">
-            <textarea className={textareaClass} value={text} onChange={(e) => setText(e.target.value)} />
+            {/* A pasted image (a screenshot, a scanned page) stays where it is pasted; it is
+                stored as one of the task's files. The editor is filled once per draft. */}
+            <TextWithImages
+              key={loadedDraft ?? 'new'}
+              initial={text}
+              files={files}
+              upload={uploads.add}
+              label={t('task.content')}
+              onChange={(next) => {
+                // An image deleted from the text is no longer one of the task's files.
+                const gone = imagesIn(text).filter((id) => !imagesIn(next).includes(id))
+                if (gone.length) setFiles((list) => list.filter((f) => !gone.includes(f.id)))
+                setText(next)
+              }}
+            />
+            <span className="text-xs text-muted">{t('files.pasteHint')}</span>
           </Field>
           {/* The approved document: with it, the text may stay empty (BR-005). */}
           <div className="md:col-span-3">
-            <FilePicker files={files} onChange={setFiles} />
+            <FilePicker files={files} onChange={setFiles} uploads={uploads} hidden={imagesIn(text)} />
           </div>
-          <Field label={t('task.basis')}>
+          <Field label={t('new.basisNo')}>
             <input className={inputClass} value={basisDocNo} onChange={(e) => setBasisDocNo(e.target.value)} />
           </Field>
-          <Field label=" ">
-            <input type="date" className={inputClass} value={basisDocDate} onChange={(e) => setBasisDocDate(e.target.value)} />
+          <Field label={t('new.basisDate')}>
+            <DateInput value={basisDocDate} onChange={(value) => setBasisDocDate(value)} />
           </Field>
         </div>
         {form.data.customFields.length > 0 && (
@@ -337,7 +355,7 @@ export function NewTaskPage() {
         )}
       </Card>
 
-      <Card title={t('task.due')}>
+      <Card title={t('new.dueSection')}>
         <div className="grid gap-3 md:grid-cols-4">
           <Field label={t('task.recurrence')}>
             <select className={inputClass} value={recurrence} onChange={(e) => setRecurrence(e.target.value)}>
@@ -350,12 +368,12 @@ export function NewTaskPage() {
           </Field>
           {recurrence === 'ONCE' && (
             <Field label={t('task.due')}>
-              <input type="date" className={inputClass} value={dueDate} onChange={(e) => setDueDate(e.target.value)} required />
+              <DateInput value={dueDate} onChange={(value) => setDueDate(value)} required />
             </Field>
           )}
           {periodic && (
             <Field label={t('new.startDate')}>
-              <input type="date" className={inputClass} value={startDate} min={isoDate(new Date())} onChange={(e) => setStartDate(e.target.value)} />
+              <DateInput value={startDate} min={isoDate(new Date())} onChange={(value) => setStartDate(value)} />
             </Field>
           )}
           {recurrence === 'EVERY_N_DAYS' && (
@@ -382,7 +400,7 @@ export function NewTaskPage() {
           )}
           {periodic && (
             <Field label={t('new.endDate')}>
-              <input type="date" className={inputClass} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+              <DateInput value={endDate} onChange={(value) => setEndDate(value)} />
             </Field>
           )}
         </div>

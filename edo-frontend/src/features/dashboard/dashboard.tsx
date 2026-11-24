@@ -6,7 +6,8 @@ import { Link, useSearchParams } from 'react-router'
 
 import { api } from '@/api/client'
 import type { TaskForm, TaskItem } from '@/api/types'
-import { Button, Card, QueryState, inputClass } from '@/components/ui'
+import { Button, Card, FilterSelect, QueryState } from '@/components/ui'
+import { DateInput } from '@/components/date-input'
 import { hasRole, useMe } from '@/features/auth/auth'
 import { DueCell } from '@/features/tasks/shared'
 import { StructureFilter } from '@/features/tasks/structure-filter'
@@ -53,23 +54,17 @@ export function SharedFilterBar({ extra }: { extra?: ReactNode }) {
   const me = useMe()
   const form = useQuery({ queryKey: ['task-form', i18n.language], queryFn: () => api.get<TaskForm>('/task-form') })
   const select = (key: string, label: string, items?: { id: number; label: string }[]) => (
-    <select className={inputClass + ' max-w-52'} aria-label={label} value={params.get(key) ?? ''} onChange={(e) => set(key, e.target.value)}>
-      <option value="">
-        {label}: {t('app.all')}
-      </option>
-      {items?.map((i) => (
-        <option key={i.id} value={i.id}>
-          {i.label}
-        </option>
-      ))}
-    </select>
+    <FilterSelect label={label} value={params.get(key) ?? ''} onChange={(v) => set(key, v)} options={items?.map((i) => ({ value: i.id, label: i.label }))} />
   )
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-card bg-white p-3">
-      <span className="text-muted">{t('dash.period')}</span>
-      <input type="date" className={inputClass + ' max-w-40'} aria-label={`${t('dash.period')} ${t('dash.from')}`} value={params.get('sentFrom') ?? ''} onChange={(e) => set('sentFrom', e.target.value)} />
-      <span className="text-muted">—</span>
-      <input type="date" className={inputClass + ' max-w-40'} aria-label={`${t('dash.period')} ${t('dash.to')}`} value={params.get('sentTo') ?? ''} onChange={(e) => set('sentTo', e.target.value)} />
+      {/* The period stays on one line, also on a narrow screen. */}
+      <span className="flex items-center gap-1.5 text-sm">
+        <span className="whitespace-nowrap text-muted">{t('dash.period')}</span>
+        <DateInput className="w-40" aria-label={`${t('dash.period')} ${t('dash.from')}`} value={params.get('sentFrom') ?? ''} onChange={(value) => set('sentFrom', value)} />
+        <span className="whitespace-nowrap text-muted">—</span>
+        <DateInput className="w-40" aria-label={`${t('dash.period')} ${t('dash.to')}`} value={params.get('sentTo') ?? ''} onChange={(value) => set('sentTo', value)} />
+      </span>
       {select('docType', t('task.docType'), form.data?.docTypes)}
       {select('taskType', t('task.taskType'), form.data?.taskTypes)}
       {select('form', t('task.form'), form.data?.taskForms)}

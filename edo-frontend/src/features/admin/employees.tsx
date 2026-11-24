@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { api, query } from '@/api/client'
-import { Button, Card, ErrorNote, Field, Modal, Pager, Pill, QueryState, formatDate, inputClass } from '@/components/ui'
+import { Button, Card, ErrorNote, Field, FilterSelect, Modal, Pager, Pill, QueryState, formatDate, inputClass } from '@/components/ui'
+import { DateInput } from '@/components/date-input'
 import { LANGUAGES } from '@/i18n'
 
 import { indent, useOrgData, useUnits } from './structure'
@@ -62,19 +63,15 @@ export function EmployeesPage() {
             setPage(0)
           }}
         />
-        <select
-          className={inputClass + ' max-w-44'}
-          aria-label={t('admin.state')}
+        <FilterSelect
+          label={t('admin.state')}
           value={status}
-          onChange={(e) => {
-            setStatus(e.target.value)
+          onChange={(v) => {
+            setStatus(v)
             setPage(0)
           }}
-        >
-          <option value="">{t('app.all')}</option>
-          <option value="ACTIVE">{t('admin.emp.status.ACTIVE')}</option>
-          <option value="LEFT">{t('admin.emp.status.LEFT')}</option>
-        </select>
+          options={(['ACTIVE', 'LEFT'] as const).map((s) => ({ value: s, label: t(`admin.emp.status.${s}`) }))}
+        />
       </div>
       <QueryState loading={list.isLoading} error={list.error} empty={list.data?.items.length === 0} onRetry={() => void list.refetch()} />
       {!!list.data?.items.length && (
@@ -444,7 +441,7 @@ export function EmployeeDetailPage() {
               </select>
             </Field>
             <Field label={t('admin.emp.start')}>
-              <input type="date" className={inputClass} value={wp.startDate} onChange={(ev) => setWp({ ...wp, startDate: ev.target.value })} />
+              <DateInput value={wp.startDate} onChange={(value) => setWp({ ...wp, startDate: value })} />
             </Field>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={wp.isPrimary} onChange={(ev) => setWp({ ...wp, isPrimary: ev.target.checked })} />
@@ -482,10 +479,10 @@ export function EmployeeDetailPage() {
             )}
             <div className="grid gap-2 md:grid-cols-2">
               <Field label={t('admin.emp.validFrom')}>
-                <input type="date" className={inputClass} value={role.validFrom} onChange={(ev) => setRole({ ...role, validFrom: ev.target.value })} />
+                <DateInput value={role.validFrom} onChange={(value) => setRole({ ...role, validFrom: value })} />
               </Field>
               <Field label={t('admin.emp.validTo')}>
-                <input type="date" className={inputClass} value={role.validTo} onChange={(ev) => setRole({ ...role, validTo: ev.target.value })} />
+                <DateInput value={role.validTo} onChange={(value) => setRole({ ...role, validTo: value })} />
               </Field>
             </div>
           </>,

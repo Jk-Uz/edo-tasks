@@ -178,8 +178,13 @@ func (s *Service) Send(ctx context.Context, p *auth.Principal, in Input, draftID
 			return err
 		}
 		if seriesID != nil {
-			// Every later instance gets the same basis files.
-			if err := copyFiles(ctx, tx, "task_id", taskID, "series_id", *seriesID); err != nil {
+			// Every later instance gets the same basis files, and the template's text points
+			// at the template's copies of the pasted images.
+			moved, err := copyFiles(ctx, tx, "task_id", taskID, "series_id", *seriesID)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `update task_series set text = $2 where id = $1`, *seriesID, remapImages(c.Text, moved)); err != nil {
 				return err
 			}
 		}

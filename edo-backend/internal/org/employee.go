@@ -97,7 +97,8 @@ const employeeSelect = `
 select p.id, p.full_name, p.login, p.email, p.phone, p.pinfl, p.locale, p.status, p.password_hash is not null,
        w.unit_id, coalesce(nullif(u.name ->> $1, ''), u.name ->> 'uz'),
        w.position_id, coalesce(nullif(j.name ->> $1, ''), j.name ->> 'uz'),
-       (select coalesce(nullif(o.name ->> $1, ''), o.name ->> 'uz') from organization o where o.id = u.organization_id)
+       (select coalesce(nullif(o.short_name ->> $1, ''), nullif(o.short_name ->> 'uz', ''), nullif(o.name ->> $1, ''), o.name ->> 'uz')
+          from organization o where o.id = u.organization_id)
   from employee p
   left join employment w on w.employee_id = p.id and w.is_primary and w.start_date <= edo_today() and (w.end_date is null or w.end_date >= edo_today())
   left join org_unit u on u.id = w.unit_id

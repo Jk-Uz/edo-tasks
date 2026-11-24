@@ -16,7 +16,9 @@
     "prev": "Oldingi",
     "next": "Keyingi",
     "page": "{{page}} / {{pages}}",
-    "no": "Yo'q"
+    "no": "Yo'q",
+    "datePlaceholder": "kk.oo.yyyy",
+    "pickDate": "Kalendardan tanlash"
   },
   "nav": {
     "tasks": "Topshiriqlar",
@@ -116,7 +118,8 @@
         "-sentAt": "yuborilgan: yangilari",
         "sentAt": "yuborilgan: eskilari",
         "number": "raqam bo'yicha"
-      }
+      },
+      "executorHint": "F.I.O. yoki bo'lim"
     },
     "awaitingReview": "Ko'rib chiqishni kutayotganlar",
     "toReview": "ko'rib chiqish: {{count}}",
@@ -233,7 +236,10 @@
     "monthDay": "Oy kuni (1–31)",
     "firstDue": "Birinchi muddat: {{date}}.",
     "firstDueUnknown": "Birinchi muddat davriylik parametrlari to'ldirilgach ko'rinadi.",
-    "monthEndNote": "Bunday kun bo'lmagan oyda muddat oyning oxirgi kuniga tushadi."
+    "monthEndNote": "Bunday kun bo'lmagan oyda muddat oyning oxirgi kuniga tushadi.",
+    "basisNo": "Asos hujjat raqami",
+    "basisDate": "Asos hujjat sanasi",
+    "dueSection": "Muddat va davriylik"
   },
   "ntf": {
     "title": "Bildirishnomalar",
@@ -403,7 +409,40 @@
       "details": "Tafsilotlar",
       "ip": "IP",
       "allActions": "Barcha amallar",
-      "system": "Tizim"
+      "system": "Tizim",
+      "actions": {
+        "LOGIN": "Tizimga kirish",
+        "LOGIN_FAILED": "Kirish muvaffaqiyatsiz",
+        "LOGOUT": "Tizimdan chiqish",
+        "ACCOUNT_LOCKED": "Hisob bloklandi",
+        "ADMIN_BOOTSTRAP": "Birinchi administrator yaratildi",
+        "LOGIN_REFUSED": "Kirish rad etildi",
+        "IDENTITY_LINKED": "Tashqi hisob bog'landi",
+        "AUTH_PROVIDER_SAVED": "Kirish usuli saqlandi",
+        "AUTH_PROVIDER_DELETED": "Kirish usuli o'chirildi",
+        "REFERENCE_CHANGED": "Ma'lumotnoma o'zgartirildi",
+        "SETTING_CHANGED": "Sozlama o'zgartirildi",
+        "CUSTOM_FIELD_CHANGED": "Qo'shimcha maydon o'zgartirildi",
+        "ORG_CHANGED": "Tuzilma yoki xodim o'zgartirildi",
+        "ACCESS_DENIED": "Ruxsatsiz urinish",
+        "FILE_DOWNLOADED": "Fayl ochildi",
+        "FILE_REJECTED": "Fayl rad etildi (virus)"
+      },
+      "objects": {
+        "organization": "Tashkilot",
+        "org_unit": "Birlik",
+        "job_position": "Lavozim",
+        "employee": "Xodim",
+        "employment": "Ish joyi",
+        "role_assignment": "Rol",
+        "reference_item": "Ma'lumotnoma",
+        "custom_field": "Qo'shimcha maydon",
+        "system_setting": "Sozlama",
+        "auth_provider": "Kirish usuli",
+        "file": "Fayl",
+        "task": "Topshiriq",
+        "structure": "Tuzilma"
+      }
     },
     "imp": {
       "title": "Boshlang'ich tuzilmani Excel'dan yuklash",
@@ -503,7 +542,11 @@
     "pending": "virus tekshiruvida",
     "basis": "Asos fayllari",
     "withdrawn": "olib tashlangan",
-    "confirmRemove": "Fayl olib tashlansinmi? U tarixda saqlanadi."
+    "confirmRemove": "Fayl olib tashlansinmi? U tarixda saqlanadi.",
+    "pasteHint": "Rasmni (skrinshot, skanerlangan sahifa) Ctrl+V bilan matnning kerakli joyiga qo'yish mumkin.",
+    "pasted": "Rasm",
+    "images": "Rasmlar",
+    "download": "Yuklab olish"
   },
   "drafts": {
     "title": "Qoralamalar",

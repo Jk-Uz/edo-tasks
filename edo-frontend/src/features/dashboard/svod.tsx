@@ -3,7 +3,7 @@ import clsx from 'clsx'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api/client'
-import { Card, Field, QueryState, inputClass } from '@/components/ui'
+import { Card, Field, FilterSelect, QueryState, inputClass } from '@/components/ui'
 
 import { SharedFilterBar, qs, useSharedFilters } from './dashboard'
 
@@ -43,16 +43,12 @@ export function SvodPage() {
     <div className="flex flex-col gap-4">
       <SharedFilterBar
         extra={
-          <select className={inputClass + ' max-w-52'} aria-label={t('tasks.col.status')} value={status} onChange={(e) => set('status', e.target.value)}>
-            <option value="">
-              {t('tasks.col.status')}: {t('app.all')}
-            </option>
-            {(['IN_PROGRESS', 'OVERDUE', 'DONE'] as const).map((s) => (
-              <option key={s} value={s}>
-                {t(`status.${s}`)}
-              </option>
-            ))}
-          </select>
+          <FilterSelect
+            label={t('tasks.col.status')}
+            value={status}
+            onChange={(v) => set('status', v)}
+            options={(['IN_PROGRESS', 'OVERDUE', 'DONE'] as const).map((s) => ({ value: s, label: t(`status.${s}`) }))}
+          />
         }
       />
       <Card

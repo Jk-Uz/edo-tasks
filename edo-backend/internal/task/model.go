@@ -198,6 +198,16 @@ func check(in Input) (*checked, error) {
 	if utf8.RuneCountInString(c.Text) > maxText {
 		return nil, httpx.Invalid("text is longer than %d characters", maxText)
 	}
+	// An image in the text must be one of the files sent with it.
+	attached := map[int64]bool{}
+	for _, id := range in.FileIDs {
+		attached[id] = true
+	}
+	for _, id := range InlineImages(c.Text) {
+		if !attached[id] {
+			return nil, httpx.Invalid("text shows image %d, which is not among fileIds", id)
+		}
+	}
 	if len(in.BasisDocNo) > 100 {
 		return nil, httpx.Invalid("basisDocNo is too long")
 	}

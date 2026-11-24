@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api, query } from '@/api/client'
-import { Card, Pager, QueryState, formatDateTime, inputClass } from '@/components/ui'
+import { Card, Pager, QueryState, formatDateTime, FilterSelect } from '@/components/ui'
+import { DateInput } from '@/components/date-input'
 
 type Line = {
   id: number
@@ -37,20 +38,18 @@ export function AuditPage() {
     setPage(0)
   }
 
+  const actionName = (code: string) => t(`admin.audit.actions.${code}`, code)
+
   return (
     <Card title={t('admin.section.audit')}>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <select className={inputClass + ' max-w-64'} aria-label={t('admin.audit.action')} value={action} onChange={(e) => reset(setAction)(e.target.value)}>
-          <option value="">{t('admin.audit.allActions')}</option>
-          {actions.data?.map((a) => (
-            <option key={a} value={a}>
-              {a}
-            </option>
-          ))}
-        </select>
-        <input type="date" className={inputClass + ' max-w-40'} aria-label={t('dash.from')} value={from} onChange={(e) => reset(setFrom)(e.target.value)} />
-        <span className="text-muted">—</span>
-        <input type="date" className={inputClass + ' max-w-40'} aria-label={t('dash.to')} value={to} onChange={(e) => reset(setTo)(e.target.value)} />
+        <FilterSelect label={t('admin.audit.action')} value={action} onChange={(v) => reset(setAction)(v)} options={actions.data?.map((a) => ({ value: a, label: actionName(a) }))} />
+        <span className="flex items-center gap-1.5 text-sm">
+          <span className="whitespace-nowrap text-muted">{t('admin.audit.at')}</span>
+          <DateInput className="w-40" aria-label={t('dash.from')} value={from} onChange={(value) => reset(setFrom)(value)} />
+          <span className="text-muted">—</span>
+          <DateInput className="w-40" aria-label={t('dash.to')} value={to} onChange={(value) => reset(setTo)(value)} />
+        </span>
       </div>
       <QueryState loading={list.isLoading} error={list.error} empty={list.data?.items.length === 0} onRetry={() => void list.refetch()} />
       {!!list.data?.items.length && (
@@ -72,8 +71,10 @@ export function AuditPage() {
                   <tr key={l.id}>
                     <td className="whitespace-nowrap">{formatDateTime(l.at)}</td>
                     <td>{l.actor ?? <span className="text-muted">{t('admin.audit.system')}</span>}</td>
-                    <td className="font-medium whitespace-nowrap">{l.action}</td>
-                    <td className="text-muted">{[l.objectType, l.objectId].filter(Boolean).join(' #')}</td>
+                    <td className="font-medium whitespace-nowrap" title={l.action}>
+                      {actionName(l.action)}
+                    </td>
+                    <td className="text-muted">{[l.objectType && t(`admin.audit.objects.${l.objectType}`, l.objectType), l.objectId].filter(Boolean).join(' #')}</td>
                     <td className="text-muted">{l.ip}</td>
                     <td className="max-w-md font-mono text-xs break-all text-muted">{Object.keys(l.details ?? {}).length ? JSON.stringify(l.details) : ''}</td>
                   </tr>

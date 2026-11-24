@@ -251,7 +251,7 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f Filter, lang st
 	me := add(p.EmployeeID)
 	manages := map[bool]string{true: "true", false: "false"}[access.CanManage(p)]
 	rows, err := s.pool.Query(ctx, `
-		select t.id, t.number, `+lbl("d")+`, `+lbl("y")+`, `+lbl("f")+`, left(coalesce(t.text, ''), 200), g.full_name,
+		select t.id, t.number, `+lbl("d")+`, `+lbl("y")+`, `+lbl("f")+`, left(`+plainSQL("coalesce(t.text, '')")+`, 200), g.full_name,
 		       coalesce((select string_agg(e.full_name, ', ' order by case x.role when 'MAIN' then 0 when 'EQUAL' then 1 else 2 end, x.id)
 		                   from task_executor x join employee e on e.id = x.employee_id
 		                  where x.task_id = t.id and x.removed_at is null), ''),

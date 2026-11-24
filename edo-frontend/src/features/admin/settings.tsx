@@ -20,7 +20,9 @@ function useSettingLabel() {
 }
 
 /** One setting: its own field and its own Save, because each key is validated separately. */
-function Row({ name, value, children, toSend }: { name: string; value: unknown; children: (v: never, set: (v: unknown) => void) => ReactNode; toSend?: (v: unknown) => unknown }) {
+// One input is tied to its caption as a label; several (names per language, checkboxes)
+// form a group named by the caption.
+function Row({ name, value, children, toSend, group }: { name: string; value: unknown; children: (v: never, set: (v: unknown) => void) => ReactNode; toSend?: (v: unknown) => unknown; group?: boolean }) {
   const { t } = useTranslation()
   const label = useSettingLabel()
   const qc = useQueryClient()
@@ -42,10 +44,19 @@ function Row({ name, value, children, toSend }: { name: string; value: unknown; 
   return (
     <div className="border-b border-line py-3 last:border-0">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-64 flex-1">
-          <p className="mb-1 text-muted">{label(name)}</p>
-          {children(draft as never, setDraft)}
-        </div>
+        {group ? (
+          <div className="min-w-64 flex-1" role="group" aria-labelledby={`setting-${name}`}>
+            <p id={`setting-${name}`} className="mb-1 text-muted">
+              {label(name)}
+            </p>
+            {children(draft as never, setDraft)}
+          </div>
+        ) : (
+          <label className="block min-w-64 flex-1">
+            <span className="mb-1 block text-muted">{label(name)}</span>
+            {children(draft as never, setDraft)}
+          </label>
+        )}
         <Button variant="primary" disabled={!changed || save.isPending} onClick={() => save.mutate()}>
           {t('app.save')}
         </Button>
@@ -87,7 +98,7 @@ export function SettingsPage() {
     <div className="flex flex-col gap-4">
       <LogoCard />
     <Card title={t('admin.section.settings')}>
-      <Row name="branding.system_name" value={v['branding.system_name'] ?? {}} toSend={(n) => cleanNames(n as Names)}>
+      <Row name="branding.system_name" group value={v['branding.system_name'] ?? {}} toSend={(n) => cleanNames(n as Names)}>
         {(d: Names, set) => <NameFields label={t('admin.name')} value={d} onChange={set} />}
       </Row>
       <Row name="task.number_template" value={v['task.number_template'] ?? ''}>
@@ -111,7 +122,7 @@ export function SettingsPage() {
       {text('app.timezone')}
       {text('reminder.time', 'time')}
       {number('reminder.late_interval_days')}
-      <Row name="reminder.late_recipients" value={v['reminder.late_recipients'] ?? ['EXECUTORS', 'GIVER']}>
+      <Row name="reminder.late_recipients" group value={v['reminder.late_recipients'] ?? ['EXECUTORS', 'GIVER']}>
         {(value: string[], set) => (
           // Who is told while a task is overdue (FR-033); at least one, the backend checks.
           <div className="flex flex-wrap gap-x-5 gap-y-1">
@@ -142,7 +153,7 @@ export function SettingsPage() {
       <Row name="telegram.bot_token" value={v['telegram.bot_token'] ?? ''}>
         {(d: string, set) => <input className={inputClass + ' max-w-md'} value={d} autoComplete="off" onChange={(e) => set(e.target.value)} />}
       </Row>
-      <Row name="telegram.enabled" value={v['telegram.enabled'] ?? false}>
+      <Row name="telegram.enabled" group value={v['telegram.enabled'] ?? false}>
         {(d: boolean, set) => <Check label={label('telegram.enabled')} checked={d} onChange={set} />}
       </Row>
       <Row name="telegram.detail_level" value={v['telegram.detail_level'] ?? 'MINIMAL'}>

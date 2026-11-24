@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
 import { api, query } from '@/api/client'
-import { Button, Card, ErrorNote, Field, Modal, Pill, QueryState, formatDate, inputClass, textareaClass } from '@/components/ui'
+import { Button, Card, ErrorNote, Field, Modal, Pill, QueryState, formatDate, textareaClass } from '@/components/ui'
+import { DateInput } from '@/components/date-input'
 
 type Series = {
   id: number
@@ -186,7 +187,7 @@ export function SeriesPage() {
             <>
               <p className="text-sm text-muted">{t('series.endNote')}</p>
               <Field label={t('series.end')}>
-                <input type="date" className={inputClass} value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+                <DateInput value={endDate} onChange={(value) => setEndDate(value)} />
               </Field>
             </>
           ) : (

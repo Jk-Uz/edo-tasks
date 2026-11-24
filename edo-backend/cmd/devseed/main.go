@@ -2,7 +2,8 @@
 // the Committee's structure with two subordinate organisations, about twenty people in
 // every role, the reference lists, custom fields, and some thirty tasks in every state a
 // task can be in — on time, near the deadline, due today, overdue, returned, completed on
-// time and late, reopened, recurring with past instances, waiting for a decision.
+// time and late, reopened, recurring with past instances, waiting for a decision — with
+// real files attached, and the deadline jobs run once so notifications are there to read.
 //
 //	DEMO_PASSWORD=... EDO_ADMIN_LOGIN=admin EDO_ADMIN_PASSWORD=... go run ./cmd/devseed
 //
@@ -17,22 +18,27 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/xuri/excelize/v2"
 
 	"edo-backend/internal/auth"
 	"edo-backend/internal/config"
 	"edo-backend/internal/customfield"
 	"edo-backend/internal/db"
+	"edo-backend/internal/file"
 	"edo-backend/internal/history"
 	"edo-backend/internal/i18n"
+	"edo-backend/internal/job"
 	"edo-backend/internal/migrations"
 	"edo-backend/internal/org"
 	"edo-backend/internal/reference"
@@ -83,6 +89,7 @@ type seeder struct {
 	fields *customfield.Service
 	orgs   *org.Service
 	tasks  *task.Service
+	files  *file.Service
 	people map[string]*person
 }
 
@@ -146,8 +153,19 @@ func run() (err error) {
 	s.fields = customfield.NewService(pool, audit)
 	s.orgs = org.NewService(pool, audit, auth.HashPassword)
 	s.tasks = task.NewService(pool, audit, s.fields)
+	store, err := file.NewStorage(ctx, cfg.Files)
+	if err != nil {
+		return err
+	}
+	s.files = file.NewService(pool, store, nil, audit)
 
 	s.seed()
+	// The morning jobs once, as the server would run them: overdue notices, reminders and
+	// the givers' digests, so the notification centre has something to show.
+	jobs := job.NewRunner(pool)
+	must(jobs.Overdue(ctx))
+	must(jobs.Reminders(ctx))
+	must(jobs.GiverDigest(ctx))
 	s.report()
 	return nil
 }
@@ -226,6 +244,68 @@ func basis(no, date string) opt {
 	return func(in *task.Input) { in.BasisDocNo, in.BasisDocDate = no, &date }
 }
 
+// monthly is a monthly series on the given day; its first deadline follows from today (FR-007).
+func monthly(day int) opt {
+	return func(in *task.Input) {
+		in.Recurrence, in.MonthDay, in.DueDate = task.RecMonthly, &day, nil
+	}
+}
+
+// withFiles attaches basis files uploaded beforehand by the giver.
+func withFiles(ids ...int64) opt {
+	return func(in *task.Input) { in.FileIDs = ids }
+}
+
+// upload stores a file as the person would upload it, not yet attached to anything.
+func (s *seeder) upload(login, name string, content []byte) int64 {
+	return must(s.files.Upload(s.ctx, s.who(login).p, name, bytes.NewReader(content))).ID
+}
+
+// pdfDoc is a one-page PDF with a few lines of text, enough to open in any viewer.
+func pdfDoc(lines ...string) []byte {
+	var content strings.Builder
+	content.WriteString("BT /F1 12 Tf 60 780 Td 16 TL\n")
+	for _, l := range lines {
+		l = strings.NewReplacer(`\`, `\\`, "(", `\(`, ")", `\)`).Replace(l)
+		content.WriteString("(" + l + ") Tj T*\n")
+	}
+	content.WriteString("ET")
+	objects := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", content.Len(), content.String()),
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+	}
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.4\n")
+	offsets := make([]int, len(objects))
+	for i, o := range objects {
+		offsets[i] = b.Len()
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	xref := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(objects)+1)
+	for _, off := range offsets {
+		fmt.Fprintf(&b, "%010d 00000 n \n", off)
+	}
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objects)+1, xref)
+	return b.Bytes()
+}
+
+// sheetDoc is an Excel workbook with one table.
+func sheetDoc(rows [][]any) []byte {
+	x := excelize.NewFile()
+	defer x.Close()
+	for i, r := range rows {
+		cell, _ := excelize.CoordinatesToCellName(1, i+1)
+		must0(x.SetSheetRow("Sheet1", cell, &r))
+	}
+	var b bytes.Buffer
+	must0(x.Write(&b))
+	return b.Bytes()
+}
+
 // send creates a task as the giver would, with its deadline `due` days from today.
 func (s *seeder) send(by string, k kind, text string, due int, ex []task.ExecutorInput, opts ...opt) int64 {
 	in := task.Input{DocTypeID: k.doc, TaskTypeID: k.typ, FormID: k.form, Text: text,
@@ -251,8 +331,12 @@ func (s *seeder) result(login string, taskID int64, text string) {
 	must0(s.tasks.SubmitResult(s.ctx, s.who(login).p, taskID, task.ResultInput{Text: text, ConfirmClose: true}))
 }
 
-func (s *seeder) note(login string, taskID int64, text string) {
-	must0(s.tasks.AddEntry(s.ctx, s.who(login).p, taskID, text, nil))
+func (s *seeder) note(login string, taskID int64, text string, fileIDs ...int64) {
+	must0(s.tasks.AddEntry(s.ctx, s.who(login).p, taskID, text, fileIDs))
+}
+
+func (s *seeder) resultWith(login string, taskID int64, text string, fileIDs ...int64) {
+	must0(s.tasks.SubmitResult(s.ctx, s.who(login).p, taskID, task.ResultInput{Text: text, ConfirmClose: true, FileIDs: fileIDs}))
 }
 
 func (s *seeder) release(by string, taskID int64, login string) {
@@ -366,8 +450,6 @@ func (s *seeder) seed() {
 	}
 	must(s.fields.Create(ctx, admin, customfield.Input{Code: ptr("region"), Label: names("Hudud", "Ҳудуд", "Регион"),
 		Type: ptr(customfield.TypeSelect), Filterable: ptr(true), SortOrder: ptr(2), Options: &regions}))
-	must(s.fields.Create(ctx, admin, customfield.Input{Code: ptr("budget"), Label: names("Moliyalashtirish hajmi (so'm)", "Молиялаштириш ҳажми (сўм)", "Объём финансирования (сум)"),
-		Type: ptr(customfield.TypeNumber), SortOrder: ptr(3)}))
 
 	// Positions (section 2.6).
 	pos := func(code string, n i18n.Text, cat string, rank int, role string) int64 {
@@ -460,6 +542,8 @@ func (s *seeder) seed() {
 	s.hire("jurayev", "Jo'rayev Akmal", bKadr, pMutaxassis, "2025-02-10", exec)
 	s.hire("sobirov", "Sobirov Farrux", kRey, pBosh, "2024-04-01", exec)
 	s.hire("mirzayeva", "Mirzayeva Gulnoza", uLab, pYetakchi, "2024-09-16", exec)
+	// A task giver limited to the third vertical: sees and manages only what reaches it.
+	s.hire("rasulova", "Rasulova Madina", bHuq, pYetakchi, "2024-11-04", org.RoleInput{Role: auth.RoleGiver, ScopeUnitID: &depC})
 
 	// ---------- tasks ----------
 	rtUmHs, rtUmAx, rtMrHs, rtMrAx := kind{rt, um, hs}, kind{rt, um, ax}, kind{rt, mr, hs}, kind{rt, mr, ax}
@@ -469,13 +553,20 @@ func (s *seeder) seed() {
 	// In progress, deadline in two days; one executor has sent the result, the other works.
 	t := s.send("yusupova", rtUmHs, "2026-yil IV chorak yakunlari bo'yicha uy-joy bozori tahlili tayyorlansin va Rais apparatiga kiritilsin.",
 		10, s.eq("karimov", "rahimova"), custom("priority", "yuqori", "region", "toshkent_sh"))
-	s.result("karimov", t, "Tahlil tayyorlandi, jadvallar ilova qilindi.")
+	s.resultWith("karimov", t, "Tahlil tayyorlandi, jadvallar ilova qilindi.",
+		s.upload("karimov", "Uy-joy bozori IV chorak.xlsx", sheetDoc([][]any{
+			{"Hudud", "Sotilgan uylar", "O'rtacha narx (mln so'm)"},
+			{"Toshkent shahri", 4120, 812}, {"Samarqand viloyati", 1530, 455}, {"Farg'ona viloyati", 1214, 390},
+		})))
 	s.age(t, 8)
 
 	// 1-tur in progress: co-executors are adding material for the main executor.
 	t = s.send("yusupova", rtUmHs, "Urbanizatsiya darajasi ko'rsatkichlarini hisoblash metodikasi loyihasi ishlab chiqilsin.",
 		14, s.mc("nazarova", "aliyev", "umarov"), custom("priority", "orta"))
-	s.note("aliyev", t, "Hududlar kesimidagi aholi soni bo'yicha ma'lumotlar ilova qilindi.")
+	s.note("aliyev", t, "Hududlar kesimidagi aholi soni bo'yicha ma'lumotlar ilova qilindi.",
+		s.upload("aliyev", "Aholi soni hududlar kesimida.xlsx", sheetDoc([][]any{
+			{"Hudud", "Aholi (ming)", "Shahar aholisi (%)"}, {"Toshkent shahri", 3040, 100}, {"Andijon viloyati", 3320, 52},
+		})))
 	s.note("umarov", t, "Statistika agentligining so'nggi ma'lumotlari yuborildi.")
 	s.note("nazarova", t, "Loyihaning birinchi tahriri tayyor, hamijrochilar izohlari kiritilmoqda.")
 	s.age(t, 5)
@@ -507,7 +598,7 @@ func (s *seeder) seed() {
 
 	// Completed late: released a week after the deadline.
 	t = s.send("yusupova", rtMrHs, "Davlat dasturi doirasida qurilgan uylarning foydalanishga topshirilishi holati o'rganilsin.",
-		3, s.eq("karimov"), custom("priority", "yuqori", "budget", 1250000000.0))
+		3, s.eq("karimov"), custom("priority", "yuqori"))
 	s.age(t, 10)
 	s.finish("yusupova", t, "karimov")
 
@@ -552,7 +643,7 @@ func (s *seeder) seed() {
 	s.finish("yusupova", first, "umarov")
 	second := s.next(first)
 	must0(s.tasks.SubmitResult(ctx, s.who("umarov").p, second, task.ResultInput{
-		Text: "Monitoring yakunlandi: narxlar endi avtomatik ravishda yangilanadi.", StopSeries: true}))
+		Text: "Monitoring yakunlandi: narxlar endi avtomatik ravishda yangilanadi.", StopSeries: true, ConfirmStop: true}))
 	s.age(first, 3)
 	s.age(second, 3)
 
@@ -608,7 +699,12 @@ func (s *seeder) seed() {
 
 	// Based on a meeting protocol.
 	t = s.send("yusupova", rtUmHs, "Rais yig'ilishi bayonnomasining 3-bandi ijrosi ta'minlansin: hududiy boshqarmalar faoliyati samaradorligi baholansin.",
-		12, s.eq("umarov", "qodirova"), basis("12-B", s.day(-3)))
+		12, s.eq("umarov", "qodirova"), basis("12-B", s.day(-3)),
+		withFiles(s.upload("yusupova", "Rais yig'ilishi bayonnomasi 12-B.pdf", pdfDoc(
+			"Rais yig'ilishi bayonnomasi No 12-B",
+			"3. Hududiy boshqarmalar faoliyati samaradorligi baholansin.",
+			"Ijrochilar: Monitoring va tahlil boshqarmasi, Huquqiy ta'minot boshqarmasi.",
+			"Muddat: 12 kun."))))
 	s.age(t, 2)
 
 	// Due today, in Urban Lab.
@@ -617,6 +713,28 @@ func (s *seeder) seed() {
 
 	// A department director who is also an executor.
 	t = s.send("yusupova", rtUmAx, "Uy-joy bozori departamentining 2027-yilgi ish rejasi loyihasi taqdim etilsin.", 9, s.eq("abdullayev"))
+	s.age(t, 2)
+
+	// The giver limited to the third vertical: her own tasks, to people in that vertical.
+	t = s.send("rasulova", rtUmAx, "Xalqaro shartnomalar loyihalarining huquqiy ekspertizasi o'tkazilsin.", 6, s.eq("qodirova", "ergashev"))
+	s.result("ergashev", t, "Ikki shartnoma loyihasi bo'yicha xulosa tayyorlandi.")
+	s.age(t, 2)
+
+	// Daily: yesterday's instance done, today's in progress.
+	first = s.send("xolmatova", ifItAx, "Axborot tizimlari ishlashi bo'yicha kunlik holat ma'lumoti yuborilsin.", 0,
+		s.eq("tursunov"), recurring(task.RecDaily, 0))
+	s.finish("xolmatova", first, "tursunov")
+	s.age(first, 1)
+	s.age(s.next(first), 1)
+
+	// Monthly on the 31st: in a 30-day month the deadline is the month's last day (BR-047).
+	s.send("xolmatova", rtUmHs, "Ijro intizomi bo'yicha oylik hisobot har oyning oxirgi kunida taqdim etilsin.", 0,
+		s.eq("rahimova"), monthly(31))
+
+	// 1-tur whose main executor is about to leave: the giver will have to name a new one.
+	t = s.send("yusupova", rtUmAx, "Xodimlarning attestatsiyadan o'tishi jadvali tayyorlansin.", 9, s.mc("toshmatov", "jurayev"))
+	s.note("jurayev", t, "Kadrlar bo'limidagi ro'yxat ilova qilindi.",
+		s.upload("jurayev", "Attestatsiya ro'yxati.pdf", pdfDoc("Attestatsiya ro'yxati", "1. Xodimlar ro'yxati kadrlar bo'limida.")))
 	s.age(t, 2)
 
 	// The dismissal comes last, so the flag and the notice land on an open task.
@@ -641,7 +759,7 @@ func (s *seeder) report() {
 	fmt.Printf("Demo data created: %d tasks — %d in progress, %d overdue, %d done (%d late).\n", total, inProgress, overdue, done, late)
 	fmt.Println("People (all with DEMO_PASSWORD; the administrator keeps EDO_ADMIN_PASSWORD):")
 	for _, login := range []string{"yusupova", "xolmatova", "rais", "saidov", "hasanov", "ismoilov", "abdullayev", "holiqov",
-		"karimov", "rahimova", "nazarova", "aliyev", "tursunov", "umarov", "qodirova", "ergashev", "jurayev", "sobirov", "mirzayeva", "toshmatov"} {
+		"karimov", "rahimova", "nazarova", "aliyev", "tursunov", "umarov", "qodirova", "ergashev", "jurayev", "sobirov", "mirzayeva", "toshmatov", "rasulova"} {
 		p := s.who(login)
 		roles := ""
 		for i, r := range p.p.Roles {
@@ -649,6 +767,9 @@ func (s *seeder) report() {
 				roles += ", "
 			}
 			roles += r.Role
+			if r.ScopeUnitID != nil {
+				roles += " (scope)"
+			}
 		}
 		if login == "toshmatov" {
 			roles += " (dismissed)"

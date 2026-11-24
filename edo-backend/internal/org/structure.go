@@ -89,6 +89,7 @@ type Organization struct {
 	Name          i18n.Text `json:"name"`
 	ShortName     i18n.Text `json:"shortName,omitempty"`
 	Label         string    `json:"label"`
+	ShortLabel    string    `json:"shortLabel"` // the short name in the reader's language; "" when there is none
 	TypeID        int64     `json:"typeId"`
 	ParentID      *int64    `json:"parentId"`
 	CuratorUnitID *int64    `json:"curatorUnitId"`
@@ -118,6 +119,7 @@ func scanOrg(row pgx.Row, lang string) (*Organization, error) {
 	json.Unmarshal(name, &o.Name)
 	json.Unmarshal(short, &o.ShortName)
 	o.Label = o.Name.In(lang)
+	o.ShortLabel = o.ShortName.In(lang)
 	return o, nil
 }
 

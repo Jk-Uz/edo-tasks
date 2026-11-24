@@ -372,7 +372,7 @@ func (s *Service) Deliver(ctx context.Context) error {
 	}
 	rows, err := s.pool.Query(ctx, `
 		select d.id, d.attempts, n.type, n.payload, n.task_id, e.locale, c.address, c.enabled,
-		       coalesce(left(t.text, 300), '')
+		       coalesce(left(regexp_replace(t.text, '\[\[img:[0-9]+\]\]', '🖼', 'g'), 300), '')
 		  from notification_delivery d
 		  join notification n on n.id = d.notification_id
 		  join employee e on e.id = n.recipient_id

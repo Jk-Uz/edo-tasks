@@ -8,7 +8,7 @@ import { inputClass } from '@/components/ui'
 
 /** Finds an active employee by name, position, unit or organisation — every word must match
  *  (FR-004). `exclude` hides people already chosen. */
-export function EmployeePicker({ onPick, exclude = [] }: { onPick: (e: Employee) => void; exclude?: number[] }) {
+export function EmployeePicker({ onPick, exclude = [], placeholder }: { onPick: (e: Employee) => void; exclude?: number[]; placeholder?: string }) {
   const { t, i18n } = useTranslation()
   const [text, setText] = useState('')
   const found = useQuery({
@@ -19,7 +19,7 @@ export function EmployeePicker({ onPick, exclude = [] }: { onPick: (e: Employee)
   const options = (found.data?.items ?? []).filter((e) => !exclude.includes(e.id))
   return (
     <div className="relative">
-      <input className={inputClass} placeholder={t('new.findEmployee')} aria-label={t('new.findEmployee')} value={text} onChange={(e) => setText(e.target.value)} />
+      <input className={inputClass} placeholder={placeholder ?? t('new.findEmployee')} aria-label={t('new.findEmployee')} value={text} onChange={(e) => setText(e.target.value)} />
       {text.trim().length >= 2 && (
         <ul className="absolute z-10 mt-1 max-h-60 w-full overflow-y-auto rounded-control border border-line bg-white shadow-lg">
           {found.isLoading && <li className="px-3 py-2 text-muted">{t('app.loading')}</li>}

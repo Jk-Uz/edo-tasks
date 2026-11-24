@@ -175,7 +175,19 @@ For development and demos, on an empty database:
 DEMO_PASSWORD=...  EDO_ADMIN_LOGIN=admin  EDO_ADMIN_PASSWORD=...  go run ./cmd/devseed
 ```
 
-It uses the same configuration as the server and creates the Committee's structure with two subordinate organisations, 20 people in every role (one of them dismissed), the reference lists, three custom fields, two drafts, and 33 tasks covering every state: near the deadline, due today, overdue, returned, closed by the main executor, completed on time and late, reopened, permanent, weekly with three past instances, and a series waiting for the giver's decision. Tasks go through the real services; older ones are then moved back in time as a whole. Every demo person gets `DEMO_PASSWORD`. It refuses a database that already has an organisation.
+It uses the same configuration as the server and creates the Committee's structure with two subordinate organisations, 21 people in every role, the reference lists, two custom fields (importance, region), two drafts, and 38 tasks covering every state: near the deadline, due today, overdue, returned, closed by the main executor, completed on time and late, reopened, permanent, daily, weekly with three past instances, monthly on the 31st, and a series waiting for the giver's decision. Some carry real files (a protocol PDF as a basis document, Excel tables with a result and a comment). Tasks go through the real services; older ones are then moved back in time as a whole, and the deadline jobs run once at the end so notifications are there. Every demo person gets `DEMO_PASSWORD`. It refuses a database that already has an organisation.
+
+| Login | Role | What they show |
+|---|---|---|
+| `admin` | administrator (`EDO_ADMIN_PASSWORD`) | administration; sees no tasks (BR-059) |
+| `yusupova`, `xolmatova` | task givers | everything; drafts, series, svod |
+| `rasulova` | task giver limited to the third vertical | only tasks that reach that vertical |
+| `rais` | chairman (head without a scope) | everything, read-only |
+| `saidov`, `hasanov`, `ismoilov` | deputies (heads of a vertical) | their vertical only |
+| `abdullayev`, `holiqov` | department heads who are also executors | their department, and their own tasks |
+| `karimov`, `nazarova`, `umarov`, … | executors | their own tasks |
+| `sobirov`, `mirzayeva` | executors in subordinate organisations | their own tasks |
+| `toshmatov` | dismissed | cannot sign in; his 1-tur task needs a new main executor |
 
 ## Configuration
 

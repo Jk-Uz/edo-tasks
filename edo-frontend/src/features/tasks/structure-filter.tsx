@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api/client'
 import type { Employee } from '@/api/types'
-import { inputClass } from '@/components/ui'
+import { FilterSelect, inputClass } from '@/components/ui'
 import { type Org, type Unit, asTree, indent } from '@/features/admin/structure'
 
 import { EmployeePicker } from './employee-picker'
@@ -33,41 +33,37 @@ export function StructureFilter({ params, set }: { params: URLSearchParams; set:
           </button>
         </span>
       ) : (
-        <div className="w-64">
-          <EmployeePicker onPick={(e) => set({ executorId: String(e.id) })} />
-        </div>
+        <span className="flex items-center gap-1.5 text-sm">
+          <span className="whitespace-nowrap text-muted">{t('tasks.f.executor')}</span>
+          <span className="w-56">
+            <EmployeePicker placeholder={t('tasks.f.executorHint')} onPick={(e) => set({ executorId: String(e.id) })} />
+          </span>
+        </span>
       )}
-      <select
-        className={inputClass + ' max-w-64'}
-        aria-label={t('tasks.f.org')}
+      <FilterSelect
+        label={t('tasks.f.org')}
         value={orgId}
-        onChange={async (e) => {
-          const id = e.target.value
+        onChange={async (id) => {
           if (!id) return set({ org: '', unitId: '' })
           const roots = (await qc.fetchQuery(unitsOf(id))).filter((u) => u.depth === 0)
           set({ org: id, unitId: roots.length === 1 ? String(roots[0]!.id) : '' })
         }}
-      >
-        <option value="">
-          {t('tasks.f.org')}: {t('app.all')}
-        </option>
-        {orgs.data?.map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+        options={orgs.data?.map((o) => ({ value: o.id, label: o.shortLabel || o.label }))}
+      />
       {orgId && units.data && (
         // The organisation's top unit stands for the whole organisation, so there is no "all" choice.
-        <select className={inputClass + ' max-w-80'} aria-label={t('tasks.f.unit')} value={params.get('unitId') ?? ''} onChange={(e) => set({ unitId: e.target.value })}>
-          {!params.get('unitId') && <option value="">{t('new.choose')}</option>}
-          {units.data.map((u) => (
-            <option key={u.id} value={u.id}>
-              {indent(u.depth)}
-              {u.label}
-            </option>
-          ))}
-        </select>
+        <label className="flex items-center gap-1.5 text-sm">
+          <span className="whitespace-nowrap text-muted">{t('tasks.f.unit')}</span>
+          <select className={inputClass + ' w-auto max-w-80'} value={params.get('unitId') ?? ''} onChange={(e) => set({ unitId: e.target.value })}>
+            {!params.get('unitId') && <option value="">{t('new.choose')}</option>}
+            {units.data.map((u) => (
+              <option key={u.id} value={u.id}>
+                {indent(u.depth)}
+                {u.label}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
     </div>
   )

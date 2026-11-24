@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 
+import { DateInput } from '@/components/date-input'
 import { Field, formatDate, inputClass, textareaClass } from '@/components/ui'
 
 export type CustomFieldDef = {
@@ -68,11 +69,17 @@ export function CustomFieldInputs({ defs, value, onChange }: { defs: CustomField
               </Field>
             )
           }
+          case 'DATE':
+            return (
+              <Field key={f.code} label={label}>
+                <DateInput value={(v as string | undefined) ?? ''} onChange={(d) => set(f.code, d)} required={f.required} />
+              </Field>
+            )
           default:
             return (
               <Field key={f.code} label={label}>
                 <input
-                  type={f.type === 'NUMBER' ? 'number' : f.type === 'DATE' ? 'date' : 'text'}
+                  type={f.type === 'NUMBER' ? 'number' : 'text'}
                   step="any"
                   className={inputClass}
                   required={f.required}

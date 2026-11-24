@@ -170,7 +170,7 @@ func (s *Service) ExportTasks(ctx context.Context, p *auth.Principal, f task.Fil
 				lateText = tr(lang, "YES")
 			}
 		}
-		row := []any{number, doc, typ, form, text, giver, executor, tr(lang, "ROLE-"+role), deref(unit),
+		row := []any{number, doc, typ, form, task.PlainText(text), giver, executor, tr(lang, "ROLE-"+role), deref(unit),
 			dateCell(due), tr(lang, "ST-"+status), statusText(lang, exStatus), deref(comment), dateCell(doneDate), lateText}
 		values := map[string]any{}
 		json.Unmarshal(custom, &values)

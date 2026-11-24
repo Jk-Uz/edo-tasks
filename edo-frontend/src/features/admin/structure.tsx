@@ -9,7 +9,7 @@ import { ActivePill, Check, NameFields, type Names, Tabs, cleanNames } from './c
 import { StructureImportCard } from './structure-import'
 
 type RefItem = { id: number; label: string }
-export type Org = { id: number; code: string; name: Names; label: string; typeId: number; parentId: number | null; curatorUnitId: number | null; inStaff: boolean; active: boolean }
+export type Org = { id: number; code: string; name: Names; label: string; shortLabel?: string; typeId: number; parentId: number | null; curatorUnitId: number | null; inStaff: boolean; active: boolean }
 export type Unit = {
   id: number
   organizationId: number

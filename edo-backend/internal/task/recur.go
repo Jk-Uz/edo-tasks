@@ -117,8 +117,14 @@ func createNext(ctx context.Context, tx pgx.Tx, t *state) error {
 		number, docType, taskType, form, text, custom, giverID, distribution, recurrence, due, *t.seriesID, lastSeq+1).Scan(&id); err != nil {
 		return err
 	}
-	if err := copyFiles(ctx, tx, "series_id", *t.seriesID, "task_id", id); err != nil {
+	moved, err := copyFiles(ctx, tx, "series_id", *t.seriesID, "task_id", id)
+	if err != nil {
 		return err
+	}
+	if text != nil {
+		if _, err := tx.Exec(ctx, `update task set text = $2 where id = $1`, id, remapImages(*text, moved)); err != nil {
+			return err
+		}
 	}
 	// Executors come from the series, not from the finished instance: a one-off replacement
 	// on one instance does not change who gets the next (BR-054).
@@ -241,9 +247,9 @@ type Series struct {
 	StoppedAt    *time.Time `json:"stoppedAt"`
 }
 
-const seriesSelect = `
+var seriesSelect = `
 select s.id, s.status, s.recurrence, s.interval_days, s.weekday, s.month_day, to_char(s.end_date, 'YYYY-MM-DD'),
-       left(coalesce(s.text, ''), 200), g.full_name,
+       left(` + plainSQL("coalesce(s.text, '')") + `, 200), g.full_name,
        coalesce((select string_agg(e.full_name, ', ' order by case x.role when 'MAIN' then 0 when 'EQUAL' then 1 else 2 end, e.full_name)
                    from task_series_executor x join employee e on e.id = x.employee_id where x.series_id = s.id), ''),
        (select count(*) from task t where t.series_id = s.id),

@@ -5,7 +5,8 @@ import { useNavigate, useSearchParams } from 'react-router'
 
 import { api } from '@/api/client'
 import type { TaskForm, TaskItem } from '@/api/types'
-import { Button, Card, Pager, Pill, QueryState, inputClass } from '@/components/ui'
+import { Button, Card, FilterSelect, Pager, Pill, QueryState, inputClass } from '@/components/ui'
+import { DateInput } from '@/components/date-input'
 import { hasRole, useMe } from '@/features/auth/auth'
 
 import { type CustomFieldDef, customValueText, pick } from './custom-fields'
@@ -103,22 +104,18 @@ export function TaskListPage() {
           onKeyDown={(e) => e.key === 'Enter' && set({ q: e.currentTarget.value })}
           onBlur={(e) => e.target.value !== filters.q && set({ q: e.target.value })}
         />
-        <select className={inputClass + ' max-w-44'} aria-label={t('tasks.col.status')} value={filters.status} onChange={(e) => set({ status: e.target.value })}>
-          <option value="">{t('tasks.col.status')}: {t('app.all')}</option>
-          {(['IN_PROGRESS', 'OVERDUE', 'DONE'] as const).map((s) => (
-            <option key={s} value={s}>
-              {t(`status.${s}`)}
-            </option>
-          ))}
-        </select>
-        <select className={inputClass + ' max-w-56'} aria-label={t('tasks.col.due')} value={filters.deadlineGroup} onChange={(e) => set({ deadlineGroup: e.target.value })}>
-          <option value="">{t('tasks.col.due')}: {t('app.all')}</option>
-          {(['NEAR', 'TODAY', 'OVERDUE'] as const).map((g) => (
-            <option key={g} value={g}>
-              {t(`deadline.${g}`)}
-            </option>
-          ))}
-        </select>
+        <FilterSelect
+          label={t('tasks.col.status')}
+          value={filters.status}
+          onChange={(v) => set({ status: v })}
+          options={(['IN_PROGRESS', 'OVERDUE', 'DONE'] as const).map((s) => ({ value: s, label: t(`status.${s}`) }))}
+        />
+        <FilterSelect
+          label={t('tasks.col.due')}
+          value={filters.deadlineGroup}
+          onChange={(v) => set({ deadlineGroup: v })}
+          options={(['NEAR', 'TODAY', 'OVERDUE'] as const).map((g) => ({ value: g, label: t(`deadline.${g}`) }))}
+        />
         <label className="flex items-center gap-1.5">
           <input type="checkbox" checked={filters.mine} onChange={(e) => set({ mine: e.target.checked })} />
           {t('tasks.mine')}
@@ -221,18 +218,7 @@ function MoreFilters({ params, set, seesStructure }: { params: URLSearchParams; 
   const form = useQuery({ queryKey: ['task-form', lang], queryFn: () => api.get<TaskForm>('/task-form') })
 
   const select = (key: string, label: string, items: { value: string | number; label: string }[] | undefined, all = true) => (
-    <select className={inputClass + ' max-w-56'} aria-label={label} value={params.get(key) ?? ''} onChange={(e) => set({ [key]: e.target.value })}>
-      {all && (
-        <option value="">
-          {label}: {t('app.all')}
-        </option>
-      )}
-      {items?.map((i) => (
-        <option key={i.value} value={i.value}>
-          {i.label}
-        </option>
-      ))}
-    </select>
+    <FilterSelect label={label} value={params.get(key) ?? ''} onChange={(v) => set({ [key]: v })} options={items} all={all} />
   )
   const ref = (items?: { id: number; label: string }[]) => items?.map((i) => ({ value: i.id, label: i.label }))
 
@@ -244,14 +230,11 @@ function MoreFilters({ params, set, seesStructure }: { params: URLSearchParams; 
         {select('form', t('task.form'), ref(form.data?.taskForms))}
         <span className="flex items-center gap-2">
           <span className="text-sm text-muted">{t('tasks.col.due')}</span>
-          <input type="date" className={inputClass + ' w-36'} aria-label={`${t('tasks.col.due')} ${t('dash.from')}`} value={params.get('from') ?? ''} onChange={(e) => set({ from: e.target.value })} />
+          <DateInput className="w-36" aria-label={`${t('tasks.col.due')} ${t('dash.from')}`} value={params.get('from') ?? ''} onChange={(value) => set({ from: value })} />
           <span className="text-muted">—</span>
-          <input type="date" className={inputClass + ' w-36'} aria-label={`${t('tasks.col.due')} ${t('dash.to')}`} value={params.get('to') ?? ''} onChange={(e) => set({ to: e.target.value })} />
+          <DateInput className="w-36" aria-label={`${t('tasks.col.due')} ${t('dash.to')}`} value={params.get('to') ?? ''} onChange={(value) => set({ to: value })} />
         </span>
-        <span className="flex items-center gap-2">
-          <span className="text-sm text-muted">{t('tasks.f.sort')}</span>
-          {select('sort', t('tasks.f.sort'), SORTS.map((s) => ({ value: s === 'dueDate' ? '' : s, label: t(`tasks.f.sorts.${s}`) })), false)}
-        </span>
+        {select('sort', t('tasks.f.sort'), SORTS.map((s) => ({ value: s === 'dueDate' ? '' : s, label: t(`tasks.f.sorts.${s}`) })), false)}
       </div>
       {seesStructure && <StructureFilter params={params} set={set} />}
     </div>
@@ -263,30 +246,28 @@ function CustomFilter({ def, lang, yesNo, all, value, onChange }: { def: CustomF
   const label = pick(def.label, lang)
   if (def.type === 'SELECT' || def.type === 'MULTI_SELECT' || def.type === 'BOOLEAN') {
     const options = def.type === 'BOOLEAN' ? [{ code: 'true', name: yesNo[0] }, { code: 'false', name: yesNo[1] }] : def.options.map((o) => ({ code: o.code, name: pick(o.label, lang) }))
+    return <FilterSelect label={label} value={value} onChange={onChange} options={options.map((o) => ({ value: o.code, label: o.name }))} />
+  }
+  if (def.type === 'DATE') {
     return (
-      <select className={inputClass + ' max-w-56'} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">
-          {label}: {all}
-        </option>
-        {options.map((o) => (
-          <option key={o.code} value={o.code}>
-            {o.name}
-          </option>
-        ))}
-      </select>
+      <span className="flex items-center gap-1.5 text-sm">
+        <span className="whitespace-nowrap text-muted">{label}</span>
+        <DateInput className="w-40" aria-label={label} value={value} onChange={onChange} />
+      </span>
     )
   }
   return (
-    <input
-      key={value}
-      type={def.type === 'DATE' ? 'date' : def.type === 'NUMBER' ? 'number' : 'text'}
-      className={inputClass + ' max-w-48'}
-      placeholder={label}
-      aria-label={label}
-      title={label}
-      defaultValue={value}
-      onKeyDown={(e) => e.key === 'Enter' && onChange(e.currentTarget.value)}
-      onBlur={(e) => e.target.value !== value && onChange(e.target.value)}
-    />
+    <label className="flex items-center gap-1.5 text-sm">
+      <span className="whitespace-nowrap text-muted">{label}</span>
+      <input
+        key={value}
+        type={def.type === 'NUMBER' ? 'number' : 'text'}
+        className={inputClass + ' max-w-48'}
+        placeholder={all}
+        defaultValue={value}
+        onKeyDown={(e) => e.key === 'Enter' && onChange(e.currentTarget.value)}
+        onBlur={(e) => e.target.value !== value && onChange(e.target.value)}
+      />
+    </label>
   )
 }

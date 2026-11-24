@@ -3,7 +3,9 @@ package task
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -69,13 +71,65 @@ func claimFiles(ctx context.Context, tx pgx.Tx, ids []int64, uploader int64, col
 
 // copyFiles gives the files of one owner to another: a series template gets the first
 // instance's basis files, and every next instance gets the template's. The copies share
-// the stored bytes.
-func copyFiles(ctx context.Context, tx pgx.Tx, fromColumn string, fromID int64, toColumn string, toID int64) error {
-	_, err := tx.Exec(ctx, `
-		insert into attachment (`+toColumn+`, file_name, content_type, size, sha256, storage_key, scan_status, uploaded_by, uploaded_at)
-		select $2, file_name, content_type, size, sha256, storage_key, scan_status, uploaded_by, uploaded_at
-		  from attachment where `+fromColumn+` = $1 and withdrawn_at is null order by id`, fromID, toID)
-	return err
+// the stored bytes. It returns each source file's id with its copy's, so images placed in
+// the text can follow (InlineImages).
+func copyFiles(ctx context.Context, tx pgx.Tx, fromColumn string, fromID int64, toColumn string, toID int64) (map[int64]int64, error) {
+	rows, err := tx.Query(ctx, `select id from attachment where `+fromColumn+` = $1 and withdrawn_at is null order by id`, fromID)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, err
+	}
+	moved := map[int64]int64{}
+	for _, id := range ids {
+		var copyID int64
+		if err := tx.QueryRow(ctx, `
+			insert into attachment (`+toColumn+`, file_name, content_type, size, sha256, storage_key, scan_status, uploaded_by, uploaded_at)
+			select $2, file_name, content_type, size, sha256, storage_key, scan_status, uploaded_by, uploaded_at
+			  from attachment where id = $1 returning id`, id, toID).Scan(&copyID); err != nil {
+			return nil, err
+		}
+		moved[id] = copyID
+	}
+	return moved, nil
+}
+
+// Images pasted into a text are kept as markers, [[img:<file id>]], where they stand; the
+// image itself is one of the task's own files, with the same checks and visibility as any
+// other (FR-052).
+var imageMarker = regexp.MustCompile(`\[\[img:(\d+)\]\]`)
+
+// InlineImages lists the file ids a text shows as images, in order.
+func InlineImages(text string) []int64 {
+	var out []int64
+	for _, m := range imageMarker.FindAllStringSubmatch(text, -1) {
+		if id, err := strconv.ParseInt(m[1], 10, 64); err == nil {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// remapImages points a text's image markers at the copies of the files (see copyFiles).
+func remapImages(text string, moved map[int64]int64) string {
+	return imageMarker.ReplaceAllStringFunc(text, func(m string) string {
+		id, _ := strconv.ParseInt(imageMarker.FindStringSubmatch(m)[1], 10, 64)
+		if to, ok := moved[id]; ok {
+			return "[[img:" + strconv.FormatInt(to, 10) + "]]"
+		}
+		return m
+	})
+}
+
+// PlainText is a text for places that cannot show images (lists, Excel, Telegram): each
+// image becomes the picture sign.
+func PlainText(text string) string { return imageMarker.ReplaceAllString(text, "🖼") }
+
+// plainSQL is PlainText in SQL, for a column or expression.
+func plainSQL(expr string) string {
+	return `regexp_replace(` + expr + `, '\[\[img:[0-9]+\]\]', '🖼', 'g')`
 }
 
 // syncDraftFiles keeps a draft's uploads tied to it, so the cleanup job leaves them alone

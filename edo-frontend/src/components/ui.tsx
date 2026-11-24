@@ -66,17 +66,57 @@ export const inputClass =
 export const textareaClass =
   'min-h-24 w-full rounded-control border border-line bg-white p-2 text-sm outline-none focus:border-primary'
 
-/** What to show while a request is running, failed, or returned nothing. */
+/** A filter whose caption stays in front of the choice, so a picked value still says what
+ *  it filters. The first choice, "all", is the empty value unless `all` is false. */
+export function FilterSelect({
+  label,
+  value,
+  onChange,
+  options,
+  all = true,
+  className,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  options: { value: string | number; label: string }[] | undefined
+  all?: boolean
+  className?: string
+}) {
+  const { t } = useTranslation()
+  return (
+    <label className="flex items-center gap-1.5 text-sm">
+      <span className="whitespace-nowrap text-muted">{label}</span>
+      <select className={clsx(inputClass, 'w-auto max-w-60', className)} value={value} onChange={(e) => onChange(e.target.value)}>
+        {all && <option value="">{t('app.all')}</option>}
+        {options?.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+/** What to show while a request is running, failed, or returned nothing. A refusal or a
+ *  missing record will not change on a retry, so it offers the way back instead. */
 export function QueryState({ loading, error, empty, onRetry }: { loading: boolean; error: unknown; empty?: boolean; onRetry?: () => void }) {
   const { t } = useTranslation()
   if (loading) return <p className="p-4 text-muted">{t('app.loading')}</p>
-  if (error)
+  if (error) {
+    const final = error instanceof ApiError && error.status >= 400 && error.status < 500
     return (
-      <div className="flex items-center gap-3 p-4 text-bad" role="alert">
+      <div className="flex flex-wrap items-center gap-3 p-4 text-bad" role="alert">
         <span>{errorText(error, t('app.error'))}</span>
-        {onRetry && <Button onClick={onRetry}>{t('app.retry')}</Button>}
+        {final ? (
+          <Button onClick={() => (window.history.length > 1 ? window.history.back() : window.location.assign('/'))}>← {t('app.back')}</Button>
+        ) : (
+          onRetry && <Button onClick={onRetry}>{t('app.retry')}</Button>
+        )}
       </div>
     )
+  }
   if (empty) return <p className="p-4 text-muted">{t('app.empty')}</p>
   return null
 }

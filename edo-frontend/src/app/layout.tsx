@@ -83,7 +83,10 @@ export function AppLayout() {
           {/* The name opens the person's own profile (language, Telegram). */}
           <NavLink to="/profile" className="rounded-control px-2 py-1 text-right leading-tight hover:bg-chip" title={t('nav.profile')}>
             <p className="font-medium">{me.data.fullName}</p>
-            <p className="text-xs text-muted">{roles.map((r) => t(`role.${r}`)).join(', ')}</p>
+            {/* The bootstrap administrator is named after the role: say it once. */}
+            {roles.map((r) => t(`role.${r}`)).join(', ') !== me.data.fullName && (
+              <p className="text-xs text-muted">{roles.map((r) => t(`role.${r}`)).join(', ')}</p>
+            )}
           </NavLink>
           <LanguageSwitcher />
           <Button onClick={() => signOut.mutate()} disabled={signOut.isPending}>

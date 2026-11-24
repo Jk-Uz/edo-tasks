@@ -14,6 +14,7 @@ edo-backend/data/
 deploy/.env
 *.local
 .claude/settings.local.json
+demo-users.md
 
 # Editors and OS
 .idea/

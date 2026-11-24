@@ -6,8 +6,10 @@ import { Link, useParams } from 'react-router'
 
 import { ApiError, api } from '@/api/client'
 import type { Employee, Entry, FileRef, HistoryLine, TaskCard, TaskExecutor } from '@/api/types'
-import { FileLinks, FilePicker } from '@/components/files'
+import { FileLinks, FilePicker, useUploads } from '@/components/files'
+import { TextWithImagesView, imagesIn } from '@/components/text-with-images'
 import { Button, Card, ErrorNote, Field, Modal, Pill, QueryState, formatDate, formatDateTime, inputClass, textareaClass } from '@/components/ui'
+import { DateInput } from '@/components/date-input'
 
 import { type CustomFieldDef, customValueText } from './custom-fields'
 import { EmployeePicker } from './employee-picker'
@@ -113,11 +115,12 @@ export function TaskCardPage() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card title={t('task.content')} className="lg:col-span-2">
-          {c.text && <p className="whitespace-pre-wrap">{c.text}</p>}
-          {c.files.length > 0 && (
+          {c.text && <TextWithImagesView text={c.text} files={c.files} />}
+          {/* Images shown inside the text are not listed again. */}
+          {c.files.some((f) => !imagesIn(c.text).includes(f.id)) && (
             <div className="mt-3">
               <p className="mb-1.5 text-sm text-muted">{t('files.basis')}</p>
-              <FileLinks files={c.files} />
+              <FileLinks files={c.files.filter((f) => !imagesIn(c.text).includes(f.id))} />
             </div>
           )}
         </Card>
@@ -294,6 +297,7 @@ function ActionDialog({ dialog, taskExecutors, onClose, onDone }: { dialog: Dial
   const [employee, setEmployee] = useState<Employee | null>(null)
   const [stopSeries, setStopSeries] = useState(false)
   const [files, setFiles] = useState<FileRef[]>([])
+  const uploads = useUploads(files, setFiles)
   const [updateSeries, setUpdateSeries] = useState(false)
   // Some steps need a second, explicit yes: closing a 1-tur task (MSG-09) and asking to take
   // a series off control (MSG-19). The backend asks; the answer is sent with the request again.
@@ -394,7 +398,7 @@ function ActionDialog({ dialog, taskExecutors, onClose, onDone }: { dialog: Dial
       )}
       {has('dueDate') && (
         <Field label={t('task.field.dueDate')}>
-          <input type="date" className={inputClass} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+          <DateInput value={dueDate} onChange={(value) => setDueDate(value)} />
         </Field>
       )}
       {has('number') && (
@@ -404,10 +408,10 @@ function ActionDialog({ dialog, taskExecutors, onClose, onDone }: { dialog: Dial
       )}
       {(has('text') || has('comment') || has('reason')) && (
         <Field label={textLabel}>
-          <textarea className={textareaClass} value={text} onChange={(e) => setText(e.target.value)} autoFocus />
+          <textarea className={textareaClass} value={text} onChange={(e) => setText(e.target.value)} onPaste={has('files') ? uploads.onPaste : undefined} autoFocus />
         </Field>
       )}
-      {has('files') && <FilePicker files={files} onChange={setFiles} />}
+      {has('files') && <FilePicker files={files} onChange={setFiles} uploads={uploads} />}
       {has('stopSeries') && (
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={stopSeries} onChange={(e) => setStopSeries(e.target.checked)} />
