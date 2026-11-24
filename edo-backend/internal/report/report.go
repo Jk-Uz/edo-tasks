@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -495,8 +496,36 @@ func (s *Service) describe(ctx context.Context, p *auth.Principal, f task.Filter
 	if f.NeedsReassign {
 		parts = append(parts, tr(lang, "FLT-needsReassign"))
 	}
-	for code, v := range f.Custom {
-		parts = append(parts, code+": "+v)
+	if len(f.Custom) > 0 {
+		defs, err := s.fields.List(ctx, true)
+		if err != nil {
+			return "", err
+		}
+		codes := make([]string, 0, len(f.Custom))
+		for code := range f.Custom {
+			codes = append(codes, code)
+		}
+		sort.Strings(codes)
+		for _, code := range codes {
+			v := f.Custom[code]
+			name, text := code, v
+			for _, d := range defs {
+				if d.Code != code {
+					continue
+				}
+				name = d.Label.In(lang)
+				switch d.Type {
+				case customfield.TypeBoolean:
+					text = customText(d, v == "true", lang)
+				default: // a select or multi-select filter names one option
+					text = customText(d, v, lang)
+					if d.Type == customfield.TypeMultiSelect {
+						text = customText(d, []any{v}, lang)
+					}
+				}
+			}
+			parts = append(parts, name+": "+text)
+		}
 	}
 	if len(parts) == 0 {
 		return tr(lang, "SVOD-NO-FILTERS"), nil

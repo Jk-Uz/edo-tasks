@@ -15,7 +15,8 @@
     "total": "Жами: {{count}}",
     "prev": "Олдинги",
     "next": "Кейинги",
-    "page": "{{page}} / {{pages}}"
+    "page": "{{page}} / {{pages}}",
+    "no": "Йўқ"
   },
   "nav": {
     "tasks": "Топшириқлар",

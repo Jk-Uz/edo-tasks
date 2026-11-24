@@ -493,4 +493,34 @@ func TestVisibility(t *testing.T) {
 	if got := strings.Join(visibleTo(g, "&cf.region=Toshkent"), ","); got != n(5) {
 		t.Errorf("custom field filter: %s", got)
 	}
+
+	// List rows carry the values of fields marked "show in list", and only those.
+	type row struct {
+		Number string
+		Custom map[string]any
+	}
+	customOf := func() map[string]any {
+		var rows []row
+		g.ok("GET", "/tasks?cf.region=Toshkent", nil, &rows)
+		if len(rows) != 1 {
+			t.Fatalf("rows: %+v", rows)
+		}
+		return rows[0].Custom
+	}
+	if c := customOf(); len(c) != 0 {
+		t.Errorf("field not shown in list leaked into the row: %v", c)
+	}
+	var fields []struct {
+		ID   int64
+		Code string
+	}
+	w.admin.ok("GET", "/custom-fields/", nil, &fields)
+	for _, f := range fields {
+		if f.Code == "region" {
+			w.admin.ok("PATCH", fmt.Sprintf("/custom-fields/%d", f.ID), map[string]any{"showInList": true}, nil)
+		}
+	}
+	if c := customOf(); c["region"] != "Toshkent" || len(c) != 1 {
+		t.Errorf("list row custom values: %v", c)
+	}
 }

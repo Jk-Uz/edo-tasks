@@ -187,6 +187,8 @@ type Item struct {
 	NeedsReassign bool    `json:"needsReassign"`
 	Recurrence    string  `json:"recurrence"`
 	MyRole        *string `json:"myRole"` // the reader's role on the task, if an executor
+	// Custom holds the values of the active fields marked "show in list", by field code.
+	Custom map[string]any `json:"custom"`
 }
 
 // Filter narrows the task list; every field is optional.
@@ -250,7 +252,9 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f Filter, lang st
 		                  where x.task_id = t.id and x.removed_at is null), ''),
 		       to_char(t.due_date, 'YYYY-MM-DD'), t.status, t.days_left, t.deadline_group, t.completed_late,
 		       t.needs_reassign, t.recurrence,
-		       (select x.role from task_executor x where x.task_id = t.id and x.removed_at is null and x.employee_id = `+me+`)
+		       (select x.role from task_executor x where x.task_id = t.id and x.removed_at is null and x.employee_id = `+me+`),
+		       coalesce((select jsonb_object_agg(k, v) from jsonb_each(t.custom) c(k, v)
+		                  where exists (select 1 from custom_field cf where cf.code = c.k and cf.active and cf.show_in_list)), '{}')
 		  from task_v t
 		  join reference_item d on d.id = t.doc_type_id
 		  join reference_item y on y.id = t.task_type_id
@@ -264,7 +268,7 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f Filter, lang st
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Item, error) {
 		it := &Item{}
 		return it, r.Scan(&it.ID, &it.Number, &it.DocType, &it.TaskType, &it.Form, &it.Summary, &it.Giver, &it.Executors,
-			&it.DueDate, &it.Status, &it.DaysLeft, &it.DeadlineGroup, &it.CompletedLate, &it.NeedsReassign, &it.Recurrence, &it.MyRole)
+			&it.DueDate, &it.Status, &it.DaysLeft, &it.DeadlineGroup, &it.CompletedLate, &it.NeedsReassign, &it.Recurrence, &it.MyRole, &it.Custom)
 	})
 	return list, total, err
 }

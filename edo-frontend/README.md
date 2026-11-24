@@ -9,7 +9,7 @@ React 19 + Vite + TypeScript + TanStack Query + Tailwind 4 + i18next — the sam
 | Dashboard | `/` | Six figures, the three deadline lists, overdue by form; for givers and heads also executors and the structure, opened one level at a time. Every number opens the list behind it. Shared filters: period and classification. |
 | Svod | `/svod` | Givers and heads: group by one or two fields, subtotals, grand total, Excel for printing. |
 | Sign-in | `/login` | Login and password, plus a button per outside provider (SSO). Sign-in errors from SSO arrive as `?error=<code>`. |
-| Task list | `/tasks` | Search, status, deadline group, "only mine", "needs reassignment"; filters live in the address, including ones the dashboard adds. Excel export of what is shown. |
+| Task list | `/tasks` | Search, status, deadline group, "only mine", "needs reassignment"; filters live in the address, including ones the dashboard adds. Custom fields marked "show in list" are columns; those marked "filterable" get a filter (`cf.<code>` in the address). Excel export of what is shown. |
 | Task card | `/tasks/:id` | Content, executors, results and comments, history. Buttons come from the backend's `actions`, so a button is shown only when the action is open to this person. |
 | New task | `/new` | Task givers only. The backend checks every rule and its message is shown as is. "Save draft" keeps an unfinished form; `/new?draft=ID` reopens it, and sending it turns it into a task. |
 | Drafts | `/drafts` | A giver's own drafts (only they see them): open, delete. |

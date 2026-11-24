@@ -35,6 +35,8 @@ export type TaskItem = {
   needsReassign: boolean
   recurrence: string
   myRole: ExecutorRole | null
+  /** Values of the custom fields shown as list columns, by field code. */
+  custom: Record<string, unknown>
 }
 
 export type Ref = { id: number; code: string; label: string }

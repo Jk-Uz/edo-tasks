@@ -6,6 +6,7 @@ import { api } from '@/api/client'
 import type { TaskItem } from '@/api/types'
 import { Card, Pager, Pill, QueryState, inputClass } from '@/components/ui'
 
+import { type CustomFieldDef, customValueText, pick } from './custom-fields'
 import { DueCell, StatusPill } from './shared'
 
 const SIZE = 20
@@ -43,8 +44,16 @@ export function TaskListPage() {
     queryFn: () => api.page<TaskItem>('/tasks?' + apiParams.toString()),
     placeholderData: keepPreviousData,
   })
-  const own = ['status', 'deadlineGroup', 'q', 'mine', 'needsReassign', 'page', 'sort']
-  const extra = [...params.keys()].some((k) => !own.includes(k))
+  // The installation's own fields: some are list columns, some are filters (set by the administrator).
+  const defs = useQuery({ queryKey: ['custom-fields', 'all'], queryFn: () => api.get<CustomFieldDef[]>('/custom-fields/'), staleTime: 300_000 })
+  const columns = defs.data?.filter((d) => d.showInList) ?? []
+  const filterable = defs.data?.filter((d) => d.filterable && d.type !== 'LONG_TEXT') ?? []
+  const lang = i18n.language
+  const yesNo: [string, string] = [t('app.yes'), t('app.no')]
+
+  const own = ['status', 'deadlineGroup', 'q', 'mine', 'needsReassign', 'page', 'sort', ...filterable.map((d) => `cf.${d.code}`)]
+  // Until the field definitions arrive, a cf.* key cannot be told apart from an outside filter.
+  const extra = !defs.isLoading && [...params.keys()].some((k) => !own.includes(k))
   const exportParams = new URLSearchParams(params)
   exportParams.delete('page')
   exportParams.set('lang', i18n.language)
@@ -101,6 +110,13 @@ export function TaskListPage() {
           {t('tasks.needsReassign')}
         </label>
       </div>
+      {filterable.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          {filterable.map((d) => (
+            <CustomFilter key={d.code} def={d} lang={lang} yesNo={yesNo} all={t('app.all')} value={params.get(`cf.${d.code}`) ?? ''} onChange={(v) => set({ [`cf.${d.code}`]: v })} />
+          ))}
+        </div>
+      )}
 
       <QueryState loading={list.isLoading} error={list.error} empty={list.data?.items.length === 0} onRetry={() => void list.refetch()} />
 
@@ -116,6 +132,9 @@ export function TaskListPage() {
                   <th>{t('tasks.col.executors')}</th>
                   <th>{t('tasks.col.due')}</th>
                   <th>{t('tasks.col.status')}</th>
+                  {columns.map((d) => (
+                    <th key={d.code}>{pick(d.label, lang)}</th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
@@ -146,6 +165,9 @@ export function TaskListPage() {
                     <td>
                       <StatusPill status={task.status} late={task.completedLate} />
                     </td>
+                    {columns.map((d) => (
+                      <td key={d.code}>{customValueText(d, task.custom?.[d.code], lang, yesNo)}</td>
+                    ))}
                   </tr>
                 ))}
               </tbody>
@@ -155,5 +177,38 @@ export function TaskListPage() {
         </>
       )}
     </Card>
+  )
+}
+
+/** One filter for a custom field: a choice for select and yes/no fields, an exact value otherwise. */
+function CustomFilter({ def, lang, yesNo, all, value, onChange }: { def: CustomFieldDef; lang: string; yesNo: [string, string]; all: string; value: string; onChange: (v: string) => void }) {
+  const label = pick(def.label, lang)
+  if (def.type === 'SELECT' || def.type === 'MULTI_SELECT' || def.type === 'BOOLEAN') {
+    const options = def.type === 'BOOLEAN' ? [{ code: 'true', name: yesNo[0] }, { code: 'false', name: yesNo[1] }] : def.options.map((o) => ({ code: o.code, name: pick(o.label, lang) }))
+    return (
+      <select className={inputClass + ' max-w-56'} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">
+          {label}: {all}
+        </option>
+        {options.map((o) => (
+          <option key={o.code} value={o.code}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+    )
+  }
+  return (
+    <input
+      key={value}
+      type={def.type === 'DATE' ? 'date' : def.type === 'NUMBER' ? 'number' : 'text'}
+      className={inputClass + ' max-w-48'}
+      placeholder={label}
+      aria-label={label}
+      title={label}
+      defaultValue={value}
+      onKeyDown={(e) => e.key === 'Enter' && onChange(e.currentTarget.value)}
+      onBlur={(e) => e.target.value !== value && onChange(e.target.value)}
+    />
   )
 }

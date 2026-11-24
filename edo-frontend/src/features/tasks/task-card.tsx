@@ -137,7 +137,7 @@ export function TaskCardPage() {
               const def = defs.data?.find((d) => d.code === code)
               return (
                 <Info key={code} label={def ? def.label[i18n.language] || def.label.uz || code : code}>
-                  {customValueText(def, value, i18n.language, t('app.yes'))}
+                  {customValueText(def, value, i18n.language, [t('app.yes'), t('app.no')])}
                 </Info>
               )
             })}

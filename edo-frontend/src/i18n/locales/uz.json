@@ -15,7 +15,8 @@
     "total": "Jami: {{count}}",
     "prev": "Oldingi",
     "next": "Keyingi",
-    "page": "{{page}} / {{pages}}"
+    "page": "{{page}} / {{pages}}",
+    "no": "Yo'q"
   },
   "nav": {
     "tasks": "Topshiriqlar",

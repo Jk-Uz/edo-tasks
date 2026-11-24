@@ -15,7 +15,8 @@
     "total": "Всего: {{count}}",
     "prev": "Назад",
     "next": "Далее",
-    "page": "{{page}} / {{pages}}"
+    "page": "{{page}} / {{pages}}",
+    "no": "Нет"
   },
   "nav": {
     "tasks": "Поручения",

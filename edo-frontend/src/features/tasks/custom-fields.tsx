@@ -8,9 +8,11 @@ export type CustomFieldDef = {
   type: 'TEXT' | 'LONG_TEXT' | 'NUMBER' | 'DATE' | 'BOOLEAN' | 'SELECT' | 'MULTI_SELECT'
   options: { code: string; label: Record<string, string>; active: boolean }[]
   required: boolean
+  showInList?: boolean
+  filterable?: boolean
 }
 
-const pick = (names: Record<string, string>, lang: string) => names[lang] || names.uz || ''
+export const pick = (names: Record<string, string>, lang: string) => names[lang] || names.uz || ''
 
 /** Inputs for the installation's own task fields, one per definition. */
 export function CustomFieldInputs({ defs, value, onChange }: { defs: CustomFieldDef[]; value: Record<string, unknown>; onChange: (v: Record<string, unknown>) => void }) {
@@ -86,13 +88,14 @@ export function CustomFieldInputs({ defs, value, onChange }: { defs: CustomField
 }
 
 /** A stored value as text, with option codes replaced by their names. */
-export function customValueText(def: CustomFieldDef | undefined, value: unknown, lang: string, yes: string): string {
+export function customValueText(def: CustomFieldDef | undefined, value: unknown, lang: string, yesNo: [string, string]): string {
   const name = (code: unknown) => {
     const o = def?.options.find((x) => x.code === code)
     return o ? pick(o.label, lang) : String(code)
   }
+  if (value === undefined || value === null) return ''
   if (Array.isArray(value)) return value.map(name).join(', ')
-  if (value === true) return yes
+  if (typeof value === 'boolean') return value ? yesNo[0] : yesNo[1]
   if (def?.type === 'DATE') return formatDate(String(value))
   if (def?.type === 'SELECT') return name(value)
   return String(value)
