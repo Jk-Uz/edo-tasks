@@ -6,7 +6,8 @@ import { api, query } from '@/api/client'
 import type { Employee } from '@/api/types'
 import { inputClass } from '@/components/ui'
 
-/** Finds an active employee by name. `exclude` hides people already chosen. */
+/** Finds an active employee by name, position, unit or organisation — every word must match
+ *  (FR-004). `exclude` hides people already chosen. */
 export function EmployeePicker({ onPick, exclude = [] }: { onPick: (e: Employee) => void; exclude?: number[] }) {
   const { t, i18n } = useTranslation()
   const [text, setText] = useState('')
@@ -34,7 +35,7 @@ export function EmployeePicker({ onPick, exclude = [] }: { onPick: (e: Employee)
                 }}
               >
                 {e.fullName}
-                {e.unitName && <span className="ml-2 text-xs text-muted">{e.unitName}</span>}
+                <span className="block text-xs text-muted">{[e.positionName, e.unitName, e.organizationName].filter(Boolean).join(' · ')}</span>
               </button>
             </li>
           ))}

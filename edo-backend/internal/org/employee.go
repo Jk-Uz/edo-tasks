@@ -39,6 +39,8 @@ type Employee struct {
 	UnitName     *string `json:"unitName"`
 	PositionID   *int64  `json:"positionId"`
 	PositionName *string `json:"positionName"`
+	// OrganizationName: the organisation of the primary workplace's unit.
+	OrganizationName *string `json:"organizationName"`
 }
 
 type EmployeeInput struct {
@@ -92,7 +94,8 @@ type EmployeeDetail struct {
 const employeeSelect = `
 select p.id, p.full_name, p.login, p.email, p.phone, p.pinfl, p.locale, p.status, p.password_hash is not null,
        w.unit_id, coalesce(nullif(u.name ->> $1, ''), u.name ->> 'uz'),
-       w.position_id, coalesce(nullif(j.name ->> $1, ''), j.name ->> 'uz')
+       w.position_id, coalesce(nullif(j.name ->> $1, ''), j.name ->> 'uz'),
+       (select coalesce(nullif(o.name ->> $1, ''), o.name ->> 'uz') from organization o where o.id = u.organization_id)
   from employee p
   left join employment w on w.employee_id = p.id and w.is_primary and w.start_date <= edo_today() and (w.end_date is null or w.end_date >= edo_today())
   left join org_unit u on u.id = w.unit_id
@@ -101,7 +104,7 @@ select p.id, p.full_name, p.login, p.email, p.phone, p.pinfl, p.locale, p.status
 func scanEmployee(row pgx.Row) (*Employee, error) {
 	e := &Employee{}
 	err := row.Scan(&e.ID, &e.FullName, &e.Login, &e.Email, &e.Phone, &e.PINFL, &e.Locale, &e.Status, &e.HasPassword,
-		&e.UnitID, &e.UnitName, &e.PositionID, &e.PositionName)
+		&e.UnitID, &e.UnitName, &e.PositionID, &e.PositionName, &e.OrganizationName)
 	return e, err
 }
 
@@ -113,30 +116,63 @@ type EmployeeFilter struct {
 }
 
 func (s *Service) Employees(ctx context.Context, f EmployeeFilter, lang string, page, size int) ([]*Employee, int64, error) {
-	// where builds the filter with its three parameters starting at $n.
-	where := func(n int) string {
-		q, st, unit := fmt.Sprintf("$%d", n), fmt.Sprintf("$%d", n+1), fmt.Sprintf("$%d", n+2)
-		return ` where (` + q + ` = '' or p.full_name ilike '%' || ` + q + ` || '%' or p.login ilike '%' || ` + q + ` || '%' or p.pinfl = ` + q + `)
-		   and (` + st + ` = '' or p.status = ` + st + `)
-		   and (` + unit + ` = 0 or exists (select 1 from employment e join org_unit_closure c on c.descendant_id = e.unit_id
-		                 where e.employee_id = p.id and e.start_date <= edo_today() and (e.end_date is null or e.end_date >= edo_today()) and c.ancestor_id = ` + unit + `))`
-	}
 	if f.Status != "" && f.Status != "ACTIVE" && f.Status != "LEFT" {
 		return nil, 0, httpx.Invalid("status must be ACTIVE or LEFT")
 	}
-	// The search text is a literal, not a pattern.
-	q := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.TrimSpace(f.Query))
 	var total int64
-	if err := s.pool.QueryRow(ctx, `select count(*) from employee p`+where(1), q, f.Status, f.UnitID).Scan(&total); err != nil {
+	where, args := employeeWhere(f, nil)
+	if err := s.pool.QueryRow(ctx, `select count(*) from employee p`+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.pool.Query(ctx, employeeSelect+where(2)+` order by p.full_name, p.id limit $5 offset $6`,
-		lang, q, f.Status, f.UnitID, size, page*size)
+	// The list also takes the language, as $1.
+	where, args = employeeWhere(f, []any{lang})
+	args = append(args, size, page*size)
+	rows, err := s.pool.Query(ctx, employeeSelect+where+fmt.Sprintf(` order by p.full_name, p.id limit $%d offset $%d`, len(args)-1, len(args)), args...)
 	if err != nil {
 		return nil, 0, err
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Employee, error) { return scanEmployee(r) })
 	return list, total, err
+}
+
+// employeeWhere builds the filter; its parameters follow those already in args.
+func employeeWhere(f EmployeeFilter, args []any) (string, []any) {
+	add := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	}
+	conds := []string{"true"}
+	if f.Status != "" {
+		conds = append(conds, "p.status = "+add(f.Status))
+	}
+	if f.UnitID != 0 {
+		conds = append(conds, `exists (select 1 from employment e join org_unit_closure c on c.descendant_id = e.unit_id
+			where e.employee_id = p.id and e.start_date <= edo_today() and (e.end_date is null or e.end_date >= edo_today()) and c.ancestor_id = `+add(f.UnitID)+`)`)
+	}
+	// Every word must match something about the person: name, login, PINFL, or the position,
+	// unit or organisation of a current workplace, in any language (FR-004).
+	escape := strings.NewReplacer(`\`, `\`, `%`, `\%`, `_`, `\_`) // a literal, not a pattern
+	for i, word := range strings.Fields(f.Query) {
+		if i == 5 {
+			break
+		}
+		w := add(escape.Replace(word))
+		// pg_c_utf8 folds case for every alphabet (Cyrillic, Uzbek letters), whatever locale
+		// the database was created with; a "C" database would otherwise fold only A–Z.
+		like := `collate "pg_c_utf8" ilike '%' || ` + w + ` || '%'`
+		named := func(col string) string {
+			return `exists (select 1 from jsonb_each_text(` + col + `) nv where nv.value ` + like + `)`
+		}
+		conds = append(conds, `(p.full_name `+like+` or p.login `+like+` or p.pinfl = `+w+`
+			or exists (select 1 from employment e
+			             join org_unit u2 on u2.id = e.unit_id
+			             join organization o2 on o2.id = u2.organization_id
+			             left join job_position j2 on j2.id = e.position_id
+			            where e.employee_id = p.id and e.start_date <= edo_today() and (e.end_date is null or e.end_date >= edo_today())
+			              and (`+named("u2.name")+` or `+named("o2.name")+` or o2.code collate "pg_c_utf8" ilike `+w+`
+			                   or (j2.id is not null and `+named("j2.name")+`))))`)
+	}
+	return " where " + strings.Join(conds, " and "), args
 }
 
 // Employee returns one person with workplaces (current and past), roles and linked accounts.

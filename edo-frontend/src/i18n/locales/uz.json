@@ -207,13 +207,26 @@
     "numberPreview": "Raqam: {{number}}",
     "executors": "Ijrochilar",
     "addExecutor": "Xodim qo'shish",
-    "findEmployee": "F.I.O. bo'yicha qidirish",
+    "findEmployee": "F.I.O., lavozim, bo'lim yoki tashkilot bo'yicha qidirish",
     "noExecutors": "Ijrochi tanlanmagan",
     "intervalDays": "Necha kunda",
     "endDate": "Tugash sanasi (ixtiyoriy)",
     "main": "Asosiy",
     "remove": "O'chirish",
-    "choose": "Tanlang"
+    "choose": "Tanlang",
+    "pick": {
+      "show": "Tuzilmadan tanlash",
+      "hide": "Tuzilmani yopish",
+      "units": "Tuzilma birliklari",
+      "expand": "Ochish",
+      "collapse": "Yopish",
+      "addUnit": "+ butun bo'lim",
+      "add": "+ qo'shish",
+      "inList": "ro'yxatda",
+      "nobody": "Bu birlikda bevosita xodim yo'q",
+      "added": "«{{unit}}»: {{count}} ta xodim qo'shildi (ro'yxatda bori: {{already}})",
+      "tooMany": "Ijrochilar soni {{count}} — ruxsat etilgani {{max}} tagacha. Ro'yxatni qisqartiring."
+    }
   },
   "ntf": {
     "title": "Bildirishnomalar",

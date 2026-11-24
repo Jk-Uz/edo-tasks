@@ -101,7 +101,16 @@ func New(d Deps) http.Handler {
 				out[name] = list
 			}
 			custom, err := fields.List(r.Context(), false)
+			if err != nil {
+				response.Error(w, r, err)
+				return
+			}
 			out["customFields"] = custom
+			// The executor limit (BR-010), so the form can warn before sending.
+			var limit int
+			err = d.Pool.QueryRow(r.Context(),
+				`select coalesce((select (value #>> '{}')::int from system_setting where key = 'task.max_executors'), 50)`).Scan(&limit)
+			out["maxExecutors"] = limit
 			httpx.Write(w, r, out, err)
 		})
 

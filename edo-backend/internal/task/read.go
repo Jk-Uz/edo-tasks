@@ -341,7 +341,8 @@ func (s *Service) Where(ctx context.Context, p *auth.Principal, f Filter, args *
 	if q := strings.TrimSpace(f.Query); q != "" {
 		q = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) // a literal, not a pattern
 		ph := add(q)
-		where = append(where, `(t.number ilike '%' || `+ph+` || '%' or t.text ilike '%' || `+ph+` || '%')`)
+		// pg_c_utf8: case-insensitive for every alphabet, whatever the database's locale.
+		where = append(where, `(t.number collate "pg_c_utf8" ilike '%' || `+ph+` || '%' or t.text collate "pg_c_utf8" ilike '%' || `+ph+` || '%')`)
 	}
 	if f.NeedsReassign {
 		where = append(where, "t.needs_reassign")

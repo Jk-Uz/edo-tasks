@@ -10,6 +10,7 @@ import { Button, Card, ErrorNote, Field, Pill, QueryState, inputClass, textareaC
 
 import { type CustomFieldDef, CustomFieldInputs } from './custom-fields'
 import { EmployeePicker } from './employee-picker'
+import { StructurePicker } from './structure-picker'
 
 type Chosen = Employee & { role: ExecutorRole }
 
@@ -100,6 +101,10 @@ export function NewTaskPage() {
     setDistribution(d)
     setExecutors((list) => withRoles(list, d))
   }
+  // Adds people once each, in the order given; roles follow the distribution type.
+  const addExecutors = (people: Employee[]) =>
+    setExecutors((list) => withRoles([...list, ...people.filter((p) => !list.some((e) => e.id === p.id)).map((p) => ({ ...p, role: 'EQUAL' as const }))], distribution))
+  const [browse, setBrowse] = useState(false)
   const makeMain = (id: number) =>
     setExecutors((list) => withRoles([...list.filter((e) => e.id === id), ...list.filter((e) => e.id !== id)], distribution))
 
@@ -229,9 +234,22 @@ export function NewTaskPage() {
             </label>
           ))}
         </div>
-        <div className="max-w-md">
-          <EmployeePicker exclude={executors.map((e) => e.id)} onPick={(e) => setExecutors((list) => withRoles([...list, { ...e, role: 'EQUAL' }], distribution))} />
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="w-full max-w-md">
+            <EmployeePicker exclude={executors.map((e) => e.id)} onPick={(e) => addExecutors([e])} />
+          </div>
+          <Button variant="link" className="mt-1.5" aria-expanded={browse} onClick={() => setBrowse(!browse)}>
+            {browse ? t('new.pick.hide') : t('new.pick.show')}
+          </Button>
         </div>
+        {browse && (
+          <div className="mt-3">
+            <StructurePicker chosen={executors.map((e) => e.id)} onAdd={addExecutors} />
+          </div>
+        )}
+        {form.data?.maxExecutors !== undefined && executors.length > form.data.maxExecutors && (
+          <p className="mt-3 rounded-control bg-warn-bg px-3 py-2 text-warn">{t('new.pick.tooMany', { count: executors.length, max: form.data.maxExecutors })}</p>
+        )}
         {executors.length === 0 ? (
           <p className="mt-3 text-muted">{t('new.noExecutors')}</p>
         ) : (
@@ -248,7 +266,10 @@ export function NewTaskPage() {
               {executors.map((e) => (
                 <tr key={e.id}>
                   <td>{e.fullName}</td>
-                  <td>{e.unitName}</td>
+                  <td>
+                    {e.unitName}
+                    {e.organizationName && <span className="block text-xs text-muted">{e.organizationName}</span>}
+                  </td>
                   <td>{t(`exRole.${e.role}`)}</td>
                   <td>
                     <div className="flex gap-3">

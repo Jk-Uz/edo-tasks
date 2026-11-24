@@ -114,8 +114,8 @@ export type Notification = {
 }
 
 export type RefItem = { id: number; code: string; label: string }
-export type TaskForm = { docTypes: RefItem[]; taskTypes: RefItem[]; taskForms: RefItem[] }
-export type Employee = { id: number; fullName: string; unitName: string | null; positionName: string | null }
+export type TaskForm = { docTypes: RefItem[]; taskTypes: RefItem[]; taskForms: RefItem[]; maxExecutors?: number }
+export type Employee = { id: number; fullName: string; unitName: string | null; positionName: string | null; organizationName?: string | null }
 
 export type FileRef = {
   id: number
