@@ -2,7 +2,7 @@ import clsx from 'clsx'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import { api, query } from '@/api/client'
 import type { Employee, ExecutorRole, FileRef, TaskCard, TaskForm } from '@/api/types'
@@ -78,13 +78,12 @@ export type DraftPayload = {
 export type Draft = { id: number; payload: DraftPayload; createdAt: string; updatedAt: string }
 
 /** The form a task giver fills in to send a task — or keeps as a draft to finish later.
+ *  It opens in a dialog over the task list; `draftId` is the draft being edited, if any.
  *  The backend checks every rule and answers with the message to show. */
-export function NewTaskPage() {
+export function NewTaskForm({ draftId, onClose, onDraftCreated }: { draftId: number | null; onClose: () => void; onDraftCreated: (id: number) => void }) {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const [params, setParams] = useSearchParams()
-  const draftId = Number(params.get('draft')) || null
 
   const [docTypeId, setDocTypeId] = useState('')
   const [taskTypeId, setTaskTypeId] = useState('')
@@ -188,7 +187,7 @@ export function NewTaskPage() {
       void qc.invalidateQueries({ queryKey: ['drafts'] })
       if (!draftId) {
         setLoadedDraft(d.id) // the form already holds it; do not reload over the person's edits
-        setParams({ draft: String(d.id) }, { replace: true })
+        onDraftCreated(d.id)
       }
     },
   })
@@ -196,7 +195,7 @@ export function NewTaskPage() {
     mutationFn: () => api.del(`/task-drafts/${draftId}`),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['drafts'] })
-      void navigate('/drafts')
+      onClose()
     },
   })
   const send = useMutation({
@@ -248,6 +247,9 @@ export function NewTaskPage() {
                 {t('drafts.mine', { count: drafts.data.length })}
               </Link>
             )}
+            <button type="button" className="ml-2 text-lg leading-none text-muted hover:text-ink" aria-label={t('app.close')} title={t('app.close')} onClick={onClose}>
+              ✕
+            </button>
           </>
         }
       >
@@ -452,7 +454,7 @@ export function NewTaskPage() {
             {t('drafts.delete')}
           </Button>
         )}
-        <Button onClick={() => void navigate(draftId ? '/drafts' : '/tasks')}>{t('app.cancel')}</Button>
+        <Button onClick={onClose}>{t('app.cancel')}</Button>
         {/* A draft may be incomplete, but needs the text or a file (MSG-04); the backend says so. */}
         <Button disabled={saveDraft.isPending} onClick={() => saveDraft.mutate()}>
           {t('drafts.save')}

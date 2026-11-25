@@ -161,6 +161,9 @@ dl.info dt{color:var(--muted)}dl.info dd{margin:0}
 .imp{display:flex;flex-direction:column;gap:12px;margin-bottom:16px;border:1px solid rgba(41,98,255,.3);background:var(--chip);border-radius:10px;padding:16px}
 .imp ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;font-size:14px}
 
+/* Yangi topshiriq — Topshiriqlar ustida katta oyna (task-list.tsx, Modal large) */
+.overlay{position:fixed;inset:0;z-index:40;overflow-y:auto;background:rgba(0,0,0,.4);padding:3vh 16px 16px}
+.bigbox{max-width:1152px;margin:0 auto;background:var(--page);border-radius:10px;padding:16px;box-shadow:0 20px 40px rgba(0,0,0,.2)}
 #modal{position:fixed;inset:0;z-index:50;display:none;align-items:flex-start;justify-content:center;overflow-y:auto;background:rgba(0,0,0,.4);padding:10vh 16px 16px}
 #modal .box.wide{max-width:768px}#modal .box.wide textarea.inp{min-height:192px}
 #modal .box{width:100%;max-width:512px;background:#fff;border-radius:10px;padding:20px;box-shadow:0 20px 40px rgba(0,0,0,.2)}
@@ -415,7 +418,7 @@ function visible(t){
 }
 const scope = () => TASKS.filter(visible);
 const MENU = {
-  giver:[['dashboard','Asosiy oyna'],['tasks','Topshiriqlar'],['new','Yangi topshiriq'],['series','Davriy topshiriqlar'],['svod','Svod hisobot'],['notif','Bildirishnomalar']],
+  giver:[['dashboard','Asosiy oyna'],['tasks','Topshiriqlar'],['series','Davriy topshiriqlar'],['svod','Svod hisobot'],['notif','Bildirishnomalar']],
   head: [['dashboard','Asosiy oyna'],['tasks','Topshiriqlar'],['svod','Svod hisobot'],['notif','Bildirishnomalar']],
   exec: [['dashboard','Asosiy oyna'],['tasks','Topshiriqlar'],['notif','Bildirishnomalar']],
   admin:[['dashboard','Asosiy oyna'],['tasks','Topshiriqlar'],['admin','Boshqaruv'],['notif','Bildirishnomalar']]
@@ -619,7 +622,7 @@ function pgTasks(){
         ${cols.map(d => `<td>${esc(cfText(d, t.custom[d.code]))}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>
       <div class="row sm muted" style="justify-content:space-between;margin-top:12px"><span>Jami: ${rows.length}</span><span class="row"><button class="btn" ${f.page <= 0 ? 'disabled' : ''} onclick="listF.page--;render()">Oldingi</button><span>${f.page + 1} / ${pages}</span><button class="btn" ${f.page + 1 >= pages ? 'disabled' : ''} onclick="listF.page++;render()">Keyingi</button></span></div>`
     : `<p class="muted" style="padding:16px">Ma'lumot yo'q</p>`}`,
-    `<button class="btn" onclick="toast('Excel fayl yuklab olinadi: joriy filtrlar va ustunlar bilan (prototipda fayl yaratilmaydi)')">Excelga eksport</button>`);
+    `${isGiver() ? `<button class="btn primary" onclick="ND=blankDraft();go('new')">+ Yangi topshiriq</button>` : ''}<button class="btn" onclick="toast('Excel fayl yuklab olinadi: joriy filtrlar va ustunlar bilan (prototipda fayl yaratilmaydi)')">Excelga eksport</button>`);
 }
 
 /* ======================= Topshiriq kartasi ======================= */
@@ -767,7 +770,7 @@ function pgNew(){
         ${field('Asos hujjat raqami', `<input class="inp" value="${esc(d.basisNo)}" oninput="ND.basisNo=this.value">`)}${field('Asos hujjat sanasi', dateInp('nd-bd', d.basisDate, 'ND.basisDate=this.value'))}
       </div>
       <div class="f3" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px">${CF.filter(c => c.a).map(c => field(esc(c.l) + (c.req ? ' *' : ''), `<select class="inp" onchange="ND.custom.${c.code}=this.value">${opts(c.opts, d.custom[c.code], 'Tanlang')}</select>`)).join('')}</div>`,
-      `${d.doc ? `<span class="muted">Raqam: ${nextNo(d.doc)}</span>` : ''}${DRAFTS.length ? `<a href="#/drafts" class="sm" onclick="go('drafts');return false">Qoralamalarim (${DRAFTS.length})</a>` : ''}`)}
+      `${d.doc ? `<span class="muted">Raqam: ${nextNo(d.doc)}</span>` : ''}${DRAFTS.length ? `<a href="#/drafts" class="sm" onclick="go('drafts');return false">Qoralamalarim (${DRAFTS.length})</a>` : ''}<button class="lnk" style="color:var(--muted);font-size:18px;margin-left:8px" aria-label="Yopish" title="Yopish" onclick="const b=ND.draftId;ND=blankDraft();go(b?'drafts':'tasks')">✕</button>`)}
     ${card('Ijrochilar', `<div class="row" style="gap:16px;margin-bottom:12px">${Object.keys(DIST).reverse().map(k => `<label class="check"><input type="radio" name="dist" ${d.dist === k ? 'checked' : ''} onchange="ND.dist='${k}';withRoles();render()"> ${DIST[k]}</label>`).join('')}</div>
       <div class="row" style="align-items:flex-start;gap:12px"><div style="width:100%;max-width:448px">${empPicker('new')}</div><button class="lnk" style="margin-top:6px" onclick="ND.browse=!ND.browse;render()">${d.browse ? 'Tuzilmani yopish' : 'Tuzilmadan tanlash'}</button></div>
       ${d.browse ? `<div style="margin-top:12px">${structurePicker()}</div>` : ''}
@@ -1039,9 +1042,9 @@ function render(){
   const page = ok.includes(pg) ? pg : 'dashboard';
   const e = me(), roles = e.roles.map(r => ROLE_N[r]).join(', ');
   $('who').innerHTML = `<p>${esc(e.n)}</p>${roles !== e.n ? `<p>${esc(roles)}</p>` : ''}`; $('role').value = role;
-  const nb = unreadCount(), active = page === 'task' ? 'tasks' : page === 'drafts' ? 'new' : page;
+  const nb = unreadCount(), active = ['task','new','drafts'].includes(page) ? 'tasks' : page;
   $('nav').innerHTML = MENU[role].map(([k,l]) => `<a href="#/${k}" class="${k === active ? 'on' : ''}" onclick="go('${k === 'admin' ? 'admin/references' : k}');return false">${l}${k === 'notif' && nb ? `<span class="badge">${nb}</span>` : ''}</a>`).join('');
-  const P = {dashboard:pgDashboard, tasks:pgTasks, task:() => pgTask(parts[1]), new:pgNew, drafts:pgDrafts, series:pgSeries, svod:pgSvod, notif:pgNotif, profile:pgProfile, admin:() => pgAdmin(parts[1] || 'references', parts[2])};
+  const P = {dashboard:pgDashboard, tasks:pgTasks, task:() => pgTask(parts[1]), new:() => pgTasks() + `<div class="overlay"><div class="bigbox">${pgNew()}</div></div>`, drafts:pgDrafts, series:pgSeries, svod:pgSvod, notif:pgNotif, profile:pgProfile, admin:() => pgAdmin(parts[1] || 'references', parts[2])};
   const y = window.scrollY; $('main').innerHTML = P[page](); window.scrollTo(0, y);
 }
 render();

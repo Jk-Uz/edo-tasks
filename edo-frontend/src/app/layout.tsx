@@ -55,11 +55,6 @@ export function AppLayout() {
             {t('nav.tasks')}
           </NavLink>
           {hasRole(me.data, 'GIVER') && (
-            <NavLink to="/new" className={link}>
-              {t('nav.newTask')}
-            </NavLink>
-          )}
-          {hasRole(me.data, 'GIVER') && (
             <NavLink to="/series" className={link}>
               {t('nav.series')}
             </NavLink>

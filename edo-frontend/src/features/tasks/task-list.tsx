@@ -5,18 +5,20 @@ import { useNavigate, useSearchParams } from 'react-router'
 
 import { api } from '@/api/client'
 import type { TaskForm, TaskItem } from '@/api/types'
-import { Button, Card, FilterSelect, Pager, Pill, QueryState, inputClass } from '@/components/ui'
+import { Button, Card, FilterSelect, Modal, Pager, Pill, QueryState, inputClass } from '@/components/ui'
 import { DateInput } from '@/components/date-input'
 import { hasRole, useMe } from '@/features/auth/auth'
 
 import { type CustomFieldDef, customValueText, pick } from './custom-fields'
 import { StructureFilter } from './structure-filter'
+import { NewTaskForm } from './new-task'
 import { DueCell, StatusPill } from './shared'
 
 const SIZE = 10
 // The filters behind "More filters" (FR-054); the panel starts open when one of them is set.
 const MORE_KEYS = ['docType', 'taskType', 'form', 'from', 'to', 'sort', 'executorId', 'org', 'unitId']
-const OWN_KEYS = ['status', 'deadlineGroup', 'q', 'mine', 'needsReassign', 'awaitingReview', 'page', 'sort', 'docType', 'taskType', 'form', 'from', 'to']
+// new / draft open the new-task dialog; they are not filters.
+const OWN_KEYS = ['new', 'draft', 'status', 'deadlineGroup', 'q', 'mine', 'needsReassign', 'awaitingReview', 'page', 'sort', 'docType', 'taskType', 'form', 'from', 'to']
 const SORTS = ['dueDate', '-dueDate', '-sentAt', 'sentAt', 'number'] as const
 
 /** The task list. Filters live in the address, so a filtered view can be bookmarked or sent to a colleague. */
@@ -47,6 +49,8 @@ export function TaskListPage() {
   // Everything in the address goes to the backend, including filters the dashboard adds
   // (executor, unit, period, classification) that have no control on this page.
   const apiParams = new URLSearchParams(params)
+  apiParams.delete('new')
+  apiParams.delete('draft')
   apiParams.set('size', String(SIZE))
   const list = useQuery({
     queryKey: ['tasks', apiParams.toString(), i18n.language],
@@ -75,16 +79,47 @@ export function TaskListPage() {
   const extra = !defs.isLoading && [...params.keys()].some((k) => !own.includes(k))
   const exportParams = new URLSearchParams(params)
   exportParams.delete('page')
+  exportParams.delete('new')
+  exportParams.delete('draft')
+
+  // The new-task dialog lives in the address (?new=1, or ?draft=ID for a draft), so Back closes it
+  // and a draft can be opened from the drafts list.
+  const draftParam = Number(params.get('draft')) || null
+  const newOpen = isGiver && (params.get('new') === '1' || draftParam !== null)
+  const openNew = () => {
+    const next = new URLSearchParams(params)
+    next.set('new', '1')
+    setParams(next)
+  }
+  const closeNew = () => {
+    const next = new URLSearchParams(params)
+    next.delete('new')
+    next.delete('draft')
+    setParams(next, { replace: true })
+  }
+  const draftCreated = (id: number) => {
+    const next = new URLSearchParams(params)
+    next.delete('new')
+    next.set('draft', String(id))
+    setParams(next, { replace: true })
+  }
   exportParams.set('lang', i18n.language)
 
   return (
     <Card
       title={t('tasks.title')}
       actions={
-        // A page navigation, so the browser downloads the file with the session cookie.
-        <a href={`/api/v1/reports/tasks.xlsx?${exportParams.toString()}`} className="inline-flex h-8 items-center rounded-control border border-line bg-white px-3 text-sm hover:border-primary hover:text-primary">
-          {t('tasksExtra.export')}
-        </a>
+        <>
+          {isGiver && (
+            <Button variant="primary" onClick={openNew}>
+              + {t('nav.newTask')}
+            </Button>
+          )}
+          {/* A page navigation, so the browser downloads the file with the session cookie. */}
+          <a href={`/api/v1/reports/tasks.xlsx?${exportParams.toString()}`} className="inline-flex h-8 items-center rounded-control border border-line bg-white px-3 text-sm hover:border-primary hover:text-primary">
+            {t('tasksExtra.export')}
+          </a>
+        </>
       }
     >
       {extra && (
@@ -209,6 +244,11 @@ export function TaskListPage() {
           </div>
           <Pager page={filters.page} size={SIZE} total={list.data.total} onPage={(p) => set({ page: String(p) })} />
         </>
+      )}
+      {newOpen && (
+        <Modal large onClose={closeNew}>
+          <NewTaskForm draftId={draftParam} onClose={closeNew} onDraftCreated={draftCreated} />
+        </Modal>
       )}
     </Card>
   )

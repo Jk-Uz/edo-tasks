@@ -22,7 +22,7 @@ export function DraftsPage() {
     <Card
       title={t('drafts.title')}
       actions={
-        <Link to="/new" className="inline-flex h-8 items-center rounded-control bg-primary-dark px-3 text-sm text-white hover:bg-primary">
+        <Link to="/tasks?new=1" className="inline-flex h-8 items-center rounded-control bg-primary-dark px-3 text-sm text-white hover:bg-primary">
           {t('nav.newTask')}
         </Link>
       }
@@ -47,7 +47,7 @@ export function DraftsPage() {
             <tbody>
               {drafts.data.map((d) => {
                 const p = d.payload
-                const open = () => void navigate(`/new?draft=${d.id}`)
+                const open = () => void navigate(`/tasks?draft=${d.id}`)
                 return (
                   <tr key={d.id} className="clickable" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open()}>
                     <td className="whitespace-nowrap">{formatDateTime(d.updatedAt)}</td>
