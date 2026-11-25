@@ -166,6 +166,7 @@ export function SeriesPage() {
 
       {dialog && (
         <Modal
+          wide
           title={`${dialog.kind === 'stop' ? t('series.stop') : t('series.setEnd')} — ${rule(dialog.series)}`}
           onClose={close}
           footer={
@@ -194,7 +195,7 @@ export function SeriesPage() {
             <>
               <p className="text-sm text-muted">{t('series.stopNote')}</p>
               <Field label={t('task.field.reason')}>
-                <textarea className={textareaClass} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
+                <textarea className={textareaClass.replace('min-h-24', 'min-h-40')} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
               </Field>
             </>
           )}

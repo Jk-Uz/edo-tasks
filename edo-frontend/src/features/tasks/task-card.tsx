@@ -333,6 +333,7 @@ function ActionDialog({ dialog, taskExecutors, onClose, onDone }: { dialog: Dial
   if (ask)
     return (
       <Modal
+        wide
         title={title}
         onClose={onClose}
         footer={
@@ -359,6 +360,7 @@ function ActionDialog({ dialog, taskExecutors, onClose, onDone }: { dialog: Dial
 
   return (
     <Modal
+      wide
       title={title}
       onClose={onClose}
       footer={
@@ -408,7 +410,7 @@ function ActionDialog({ dialog, taskExecutors, onClose, onDone }: { dialog: Dial
       )}
       {(has('text') || has('comment') || has('reason')) && (
         <Field label={textLabel}>
-          <textarea className={textareaClass} value={text} onChange={(e) => setText(e.target.value)} onPaste={has('files') ? uploads.onPaste : undefined} autoFocus />
+          <textarea className={textareaClass.replace('min-h-24', 'min-h-48')} value={text} onChange={(e) => setText(e.target.value)} onPaste={has('files') ? uploads.onPaste : undefined} autoFocus />
         </Field>
       )}
       {has('files') && <FilePicker files={files} onChange={setFiles} uploads={uploads} />}
