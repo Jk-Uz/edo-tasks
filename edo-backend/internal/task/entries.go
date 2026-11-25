@@ -163,6 +163,10 @@ func (c *Card) allowed() {
 		switch {
 		case st == ExSubmitted && x.StopRequested:
 			x.Actions = append(x.Actions, "seriesDecision", "return") // the request is answered before release
+		case st == ExSubmitted && x.Role == RoleMain:
+			// 1-tur: the task is taken off control as a whole (one action on the card).
+			c.Actions = append(c.Actions, "release")
+			x.Actions = append(x.Actions, "return")
 		case st == ExSubmitted:
 			x.Actions = append(x.Actions, "release", "return")
 		}

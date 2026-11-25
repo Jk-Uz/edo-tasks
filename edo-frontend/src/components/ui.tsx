@@ -136,17 +136,39 @@ export function ErrorNote({ error }: { error: unknown }) {
   )
 }
 
-/** `wide` is for dialogs where people write text (results, comments, reasons). */
-export function Modal({ title, onClose, children, footer, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+/** `wide` is for dialogs where people write text (results, comments, reasons). `large` holds
+ *  a whole form (the new task): wider, on the page colour so its cards stand out, and it
+ *  closes only through the form's own buttons, so a stray click or Escape loses nothing. */
+export function Modal({
+  title,
+  onClose,
+  children,
+  footer,
+  wide,
+  large,
+}: {
+  title?: ReactNode
+  onClose: () => void
+  children: ReactNode
+  footer?: ReactNode
+  wide?: boolean
+  large?: boolean
+}) {
   useEffect(() => {
+    if (large) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, large])
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 pt-[10vh]" onMouseDown={onClose}>
-      <div role="dialog" aria-modal="true" className={clsx('w-full rounded-card bg-white p-5 shadow-xl', wide ? 'max-w-3xl' : 'max-w-lg')} onMouseDown={(e) => e.stopPropagation()}>
-        <h3 className="mb-4 text-base font-semibold">{title}</h3>
+    <div className={clsx('fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4', large ? 'pt-[3vh]' : 'pt-[10vh]')} onMouseDown={large ? undefined : onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className={clsx('w-full rounded-card shadow-xl', large ? 'max-w-6xl bg-page p-4' : ['bg-white p-5', wide ? 'max-w-3xl' : 'max-w-lg'])}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        {title && <h3 className="mb-4 text-base font-semibold">{title}</h3>}
         <div className="flex flex-col gap-3">{children}</div>
         {footer && <div className="mt-5 flex justify-end gap-2">{footer}</div>}
       </div>

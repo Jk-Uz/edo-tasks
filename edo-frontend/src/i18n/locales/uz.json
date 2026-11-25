@@ -161,7 +161,7 @@
     "action": {
       "submitResult": "Nazoratdan olishga yuborish",
       "addEntry": "Izoh qo'shish",
-      "release": "Yechish",
+      "release": "Nazoratdan olish",
       "return": "Qaytarish",
       "replace": "Almashtirish",
       "seriesDecision": "Qaror qabul qilish",
@@ -184,7 +184,8 @@
       "stopSeries": "Butunlay nazoratdan olishni so'rash",
       "updateSeries": "Keyingi nusxalarga ham qo'llash"
     },
-    "confirmRelease": "{{name}} nazoratdan yechiladi. Davom etasizmi?",
+    "confirmRelease": "{{name}} nazoratdan olinadi. Davom etasizmi?",
+    "confirmReleaseTask": "Asosiy ijrochining natijasi qabul qilinadi va topshiriq nazoratdan olinadi (bajarilgan hisoblanadi). Davom etasizmi?",
     "history": {
       "SENT": "Topshiriq yuborildi",
       "RESULT_SUBMITTED": "Natija yuborildi",

@@ -52,6 +52,20 @@ func (c flowCard) ex(t *testing.T, employeeID int64) (id int64, status string) {
 	return
 }
 
+// rowCan says whether the card offers an action on one executor's row.
+func rowCan(c flowCard, employeeID int64, action string) bool {
+	for _, x := range c.Executors {
+		if x.EmployeeID == employeeID && !x.Removed {
+			for _, a := range x.Actions {
+				if a == action {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func (c flowCard) can(action string) bool {
 	return strings.Contains(","+strings.Join(c.Actions, ",")+",", ","+action+",")
 }
@@ -167,6 +181,12 @@ func TestEqualExecutorsFlow(t *testing.T) {
 	same(t, "Saidov reads nothing of Karimov's work (BR-055)", reads(s, id))
 	k.ok("POST", p+"/result", map[string]any{"text": "Jadval qo'shildi"}, nil)
 	k.ok("POST", p+"/entries", map[string]any{"text": "Qo'shimcha izoh"}, nil) // may add until released (BR-020)
+
+	// 2-tur: no release for the task as a whole; each executor is released on their own row.
+	if c := open(g, id); c.can("release") || !rowCan(c, w.karimovID, "release") {
+		t.Fatalf("2-tur release buttons: task %v", c.Actions)
+	}
+	g.fails("release a 2-tur task as a whole", "POST", p+"/release", nil, 409, "ERR-CONFLICT")
 
 	// Example 3: one released, one has not answered, deadline passed → overdue.
 	g.ok("POST", exPath(kx, "release"), nil, &c)
@@ -299,9 +319,15 @@ func TestMainAndCoExecutorsFlow(t *testing.T) {
 	}
 	s.ok("POST", p+"/entries", map[string]any{"text": "Yana ma'lumot"}, nil)
 
-	// The main executor released → the task is done; the co-executor is told, and still has no status.
+	// The task is taken off control as a whole (one action on the card, none on the main
+	// executor's row) → done; the co-executor is told, and still has no status.
+	g.fails("release before the result", "POST", p+"/release", nil, 409, "ERR-CONFLICT")
 	k.ok("POST", p+"/result", map[string]any{"text": "To'ldirildi", "confirmClose": true}, nil)
-	g.ok("POST", fmt.Sprintf("%s/executors/%d/release", p, kx), nil, &c)
+	if c := open(g, id); !c.can("release") || rowCan(c, w.karimovID, "release") || !rowCan(c, w.karimovID, "return") {
+		t.Fatalf("1-tur release buttons: task %v", c.Actions)
+	}
+	k.fails("main executor releases the task", "POST", p+"/release", nil, 403, "AUTH-FORBIDDEN")
+	g.ok("POST", p+"/release", nil, &c)
 	if _, st := c.ex(t, w.saidovID); c.Status != "DONE" || st != "" {
 		t.Fatalf("after releasing the main executor: %+v", c)
 	}

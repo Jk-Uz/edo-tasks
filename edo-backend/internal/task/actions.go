@@ -399,19 +399,43 @@ func (s *Service) Release(ctx context.Context, p *auth.Principal, taskID, execut
 		if err != nil {
 			return err
 		}
-		if !e.is(ExSubmitted) {
-			return conflict("only an executor whose result is sent can be released")
+		return releaseChecked(ctx, tx, t, e, p)
+	})
+}
+
+// ReleaseTask takes a 1-tur task off control as a whole: its main executor's result is
+// accepted and, since co-executors are never released, the task is completed. The giver
+// sees one action for the task instead of one per executor.
+func (s *Service) ReleaseTask(ctx context.Context, p *auth.Principal, taskID int64) error {
+	return s.act(ctx, p, taskID, true, func(tx pgx.Tx, t *state) error {
+		if t.distribution != DistMainWithCo {
+			return conflict("only a task with a main executor is taken off control as a whole; release each executor")
 		}
-		// A request to take the series off control for good must be answered first (BR-053).
-		pending, err := pendingStop(ctx, tx, e.id)
+		e, err := loadExec(ctx, tx, `task_id = $1 and role = $2 and removed_at is null`, taskID, RoleMain)
 		if err != nil {
 			return err
 		}
-		if pending {
-			return conflict("the executor asked to stop the series; approve or reject that first")
+		if e == nil {
+			return conflict("the task has no main executor")
 		}
-		return release(ctx, tx, t, e, &p.EmployeeID)
+		return releaseChecked(ctx, tx, t, e, p)
 	})
+}
+
+// releaseChecked releases one executor after the checks both ways of releasing share.
+func releaseChecked(ctx context.Context, tx pgx.Tx, t *state, e *exec, p *auth.Principal) error {
+	if !e.is(ExSubmitted) {
+		return conflict("only an executor whose result is sent can be released")
+	}
+	// A request to take the series off control for good must be answered first (BR-053).
+	pending, err := pendingStop(ctx, tx, e.id)
+	if err != nil {
+		return err
+	}
+	if pending {
+		return conflict("the executor asked to stop the series; approve or reject that first")
+	}
+	return release(ctx, tx, t, e, &p.EmployeeID)
 }
 
 // release marks one executor released and completes the task if that was the last one.
