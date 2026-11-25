@@ -216,23 +216,25 @@ export function TaskCardPage() {
             {entries.data?.length === 0 && <p className="text-muted">{t('task.noEntries')}</p>}
             <ul className="flex flex-col gap-3">
               {entries.data?.map((e) => (
-                <li key={e.id} className="rounded-control border border-line p-3">
-                  <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-                    <Pill tone={e.kind === 'RETURN' ? 'warn' : e.kind === 'RESULT' ? 'info' : 'neutral'}>{t(`task.entryKind.${e.kind}`)}</Pill>
-                    <span className="font-medium text-ink">{e.author.name}</span>
-                    <span>{formatDateTime(e.createdAt)}</span>
+                <li key={e.id} className="overflow-hidden rounded-control border border-line">
+                  {/* A tinted band: what kind of entry, who wrote it and when, at a glance. */}
+                  <div className={clsx('flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-3 py-2 text-sm', entryBand[e.kind] ?? entryBand.default)}>
+                    <span className="font-semibold">{t(`task.entryKind.${e.kind}`)}</span>
+                    <span className="font-semibold text-ink">{e.author.name}</span>
+                    <span className="ml-auto tabular-nums text-nav">{formatDateTime(e.createdAt)}</span>
                     {e.withdrawn && <Pill tone="bad">{t('task.withdrawn')}</Pill>}
                     {e.stopSeries && <Pill tone="warn">{t('task.stopRequested')}</Pill>}
                     {/* A co-executor may take back their own comment while the task is open. */}
                     {e.kind === 'CO_COMMENT' && !e.withdrawn && c.my?.role === 'CO' && c.actions.includes('addEntry') && (
-                      <Button variant="link" className="ml-auto" disabled={withdraw.isPending} onClick={() => withdraw.mutate(e.id)}>
+                      <Button variant="link" disabled={withdraw.isPending} onClick={() => withdraw.mutate(e.id)}>
                         {t('task.action.withdraw')}
                       </Button>
                     )}
                   </div>
+                  <div className="p-3 empty:hidden">
                   {e.text && <p className={clsx('whitespace-pre-wrap', e.withdrawn && 'text-muted line-through')}>{e.text}</p>}
                   {e.files.length > 0 && (
-                    <div className="mt-2">
+                    <div className={clsx(e.text && 'mt-2')}>
                       <FileLinks
                         files={e.files}
                         onRemove={
@@ -244,6 +246,7 @@ export function TaskCardPage() {
                       />
                     </div>
                   )}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -274,6 +277,13 @@ export function TaskCardPage() {
       {dialog && <ActionDialog dialog={dialog} taskExecutors={c.executors} onClose={() => setDialog(null)} onDone={done} />}
     </div>
   )
+}
+
+/** Header band colour per entry kind: results blue, returns amber, comments grey. */
+const entryBand: Record<string, string> = {
+  RESULT: 'bg-th-blue text-th-blue-ink',
+  RETURN: 'bg-warn-bg text-warn',
+  default: 'bg-th-grey text-nav',
 }
 
 function Info({ label, children }: { label: string; children: ReactNode }) {
