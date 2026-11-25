@@ -69,6 +69,8 @@ export function TaskCardPage() {
     changeNumber: { action: 'changeNumber', fields: ['number', 'reason'], path: `${base}/number`, method: 'PATCH' },
     addExecutor: { action: 'addExecutor', fields: recurring ? ['employee', 'reason', 'updateSeries'] : ['employee', 'reason'], path: `${base}/executors` },
     reopen: { action: 'reopen', fields: ['reason'], path: `${base}/reopen` },
+    // 1-tur: the task is taken off control as a whole — its main executor's result is accepted.
+    release: { action: 'release', fields: [], path: `${base}/release`, note: t('task.confirmReleaseTask') },
   }
   const executorDialog = (action: string, x: TaskExecutor): Dialog => {
     const path = `${base}/executors/${x.id}/`
@@ -101,7 +103,7 @@ export function TaskCardPage() {
               const d = taskDialogs[a]
               return (
                 d && (
-                  <Button key={a} variant={a === 'submitResult' ? 'primary' : 'default'} onClick={() => setDialog(d)}>
+                  <Button key={a} variant={a === 'submitResult' || a === 'release' ? 'primary' : 'default'} onClick={() => setDialog(d)}>
                     {t(`task.action.${a}`)}
                   </Button>
                 )

@@ -13,7 +13,7 @@ import { type CustomFieldDef, customValueText, pick } from './custom-fields'
 import { StructureFilter } from './structure-filter'
 import { DueCell, StatusPill } from './shared'
 
-const SIZE = 20
+const SIZE = 10
 // The filters behind "More filters" (FR-054); the panel starts open when one of them is set.
 const MORE_KEYS = ['docType', 'taskType', 'form', 'from', 'to', 'sort', 'executorId', 'org', 'unitId']
 const OWN_KEYS = ['status', 'deadlineGroup', 'q', 'mine', 'needsReassign', 'awaitingReview', 'page', 'sort', 'docType', 'taskType', 'form', 'from', 'to']
@@ -151,6 +151,7 @@ export function TaskListPage() {
             <table className="grid-table">
               <thead>
                 <tr>
+                  <th className="w-10">№</th>
                   <th>{t('tasks.col.number')}</th>
                   <th>{t('tasks.col.summary')}</th>
                   <th>{t('tasks.col.type')}</th>
@@ -163,7 +164,7 @@ export function TaskListPage() {
                 </tr>
               </thead>
               <tbody>
-                {list.data.items.map((task) => (
+                {list.data.items.map((task, i) => (
                   <tr
                     key={task.id}
                     className="clickable"
@@ -171,6 +172,8 @@ export function TaskListPage() {
                     onClick={() => void navigate(`/tasks/${task.id}`)}
                     onKeyDown={(e) => e.key === 'Enter' && void navigate(`/tasks/${task.id}`)}
                   >
+                    {/* Running number across pages, so a row can be referred to ("the 12th task"). */}
+                    <td className="text-right text-muted tabular-nums">{filters.page * SIZE + i + 1}</td>
                     <td className="font-medium whitespace-nowrap text-accent">{task.number}</td>
                     <td className="min-w-64">
                       {task.summary}

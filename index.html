@@ -590,7 +590,7 @@ function listRows(){
 function pgTasks(){
   const f = listF, rows = listRows(), cols = CF.filter(d => d.list && d.a), meId = me().id;
   const extra = Object.values(f.extra).some(Boolean);
-  const SIZE = 20, pages = Math.max(1, Math.ceil(rows.length / SIZE)); if (f.page >= pages) f.page = 0;
+  const SIZE = 10, pages = Math.max(1, Math.ceil(rows.length / SIZE)); if (f.page >= pages) f.page = 0;
   const pageRows = rows.slice(f.page * SIZE, f.page * SIZE + SIZE);
   return card('Topshiriqlar', `
     ${extra ? `<p class="note chip row" style="margin-bottom:12px;gap:12px">Asosiy oynadan qo'shimcha filtr qo'llangan <button class="lnk" onclick="listF=blankList();render()">Tozalash</button></p>` : ''}
@@ -611,9 +611,9 @@ function pgTasks(){
       ${fsel('Saralash', "listF.more.sort=this.value;render()", SORTS, f.more.sort, null)}</div>
       ${seesStructure() ? structureFilter(f.more, 'listF.more') : ''}</div>` : ''}
     <div class="row" style="margin-bottom:12px">${CF.filter(d => d.filter && d.a).map(d => fsel(d.l, `listF.cf.${d.code}=this.value;render()`, d.opts, f.cf[d.code])).join('')}</div>
-    ${rows.length ? `<div class="ox"><table class="gt"><thead><tr><th>Raqam</th><th>Mazmuni</th><th>Tasnif</th><th>Ijrochilar</th><th>Muddat</th><th>Holat</th>${cols.map(d => `<th>${esc(d.l)}</th>`).join('')}</tr></thead><tbody>
-      ${pageRows.map(t => { const mine = t.ex.find(x => x.e === meId && !x.removed);
-        return `<tr class="click" onclick="go('task/${t.id}')"><td class="t-acc" style="font-weight:500;white-space:nowrap">${t.no}</td>
+    ${rows.length ? `<div class="ox"><table class="gt"><thead><tr><th>№</th><th>Raqam</th><th>Mazmuni</th><th>Tasnif</th><th>Ijrochilar</th><th>Muddat</th><th>Holat</th>${cols.map(d => `<th>${esc(d.l)}</th>`).join('')}</tr></thead><tbody>
+      ${pageRows.map((t, i) => { const mine = t.ex.find(x => x.e === meId && !x.removed);
+        return `<tr class="click" onclick="go('task/${t.id}')"><td class="num muted">${f.page * SIZE + i + 1}</td><td class="t-acc" style="font-weight:500;white-space:nowrap">${t.no}</td>
         <td style="min-width:256px">${esc(t.text.split('\n')[0])}${needsReassign(t) ? ` ${pill('warn','Qayta taqsimlash kerak')}` : ''}${awaiting(t) && role !== 'exec' ? ` ${pill('info','ko\'rib chiqish: ' + awaiting(t))}` : ''}${mine ? `<span class="small muted" style="display:block;margin-top:2px">Siz: ${EX_ROLE[mine.role]}</span>` : ''}</td>
         <td class="muted">${esc(DOC[t.doc])} · ${esc(t.type)} · ${esc(t.form)}</td><td>${esc(exNames(t))}</td><td>${dueCell(t)}</td><td>${statusPill(t)}</td>
         ${cols.map(d => `<td>${esc(cfText(d, t.custom[d.code]))}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>
@@ -627,6 +627,7 @@ let cardTab = 'entries';
 const fileLinks = (files, act) => files.length ? `<ul class="files">${files.map(([n,s]) => `<li>📎 <a href="#" onclick="toast('Fayl yuklab olinadi (prototip)');return false">${esc(n)}</a>${s ? `<span class="small muted">${s}</span>` : ''}</li>`).join('')}</ul>` : '';
 function taskActions(t){
   const s = status(t), a = [], mine = t.ex.find(x => x.e === me().id && !x.removed);
+  if (isGiver() && t.dist === 'MAIN_WITH_CO' && t.ex.some(y => y.role === 'MAIN' && !y.removed && y.st === RS)) a.push('release');
   if (isGiver()) { a.push('changeNumber'); if (s !== 'DONE' && t.due) a.push('changeDueDate'); if (s !== 'DONE') a.push('addExecutor'); if (s === 'DONE') a.push('reopen'); }
   if (mine && s !== 'DONE') {
     if (mine.role === 'CO') { if (!t.closed) a.push('addEntry'); }
@@ -638,12 +639,12 @@ function taskActions(t){
 function exActions(t, x){
   if (!isGiver() || x.removed) return [];
   const a = [];
-  if (x.st === RS) a.push('release','return');
+  if (x.st === RS) a.push(...(x.role === 'MAIN' ? ['return'] : ['release','return']));   // 1-tur: nazoratdan olish — topshiriq bo'yicha bitta tugma
   if (x.st !== RL) a.push('replace');
   if (x.role === 'CO' && status(t) !== 'DONE') a.push('makeMain');
   return a;
 }
-const ACT = {submitResult:'Nazoratdan olishga yuborish',addEntry:"Izoh qo'shish",release:'Yechish','return':'Qaytarish',replace:'Almashtirish',changeDueDate:"Muddatni o'zgartirish",changeNumber:"Raqamni o'zgartirish",addExecutor:"Ijrochi qo'shish",reopen:'Qayta ochish',makeMain:'Asosiy ijrochi qilish'};
+const ACT = {submitResult:'Nazoratdan olishga yuborish',addEntry:"Izoh qo'shish",release:'Nazoratdan olish','return':'Qaytarish',replace:'Almashtirish',changeDueDate:"Muddatni o'zgartirish",changeNumber:"Raqamni o'zgartirish",addExecutor:"Ijrochi qo'shish",reopen:'Qayta ochish',makeMain:'Asosiy ijrochi qilish'};
 const KIND = {RESULT:'Natija',ADDITION:"Qo'shimcha",CO_COMMENT:'Hamijrochi izohi',RETURN:'Qaytarish izohi'};
 function pgTask(id){
   const t = task(id);
@@ -657,7 +658,7 @@ function pgTask(id){
     : `<ol class="hist">${t.hist.slice().reverse().map(h => `<li><span class="at">${h.at}</span><span style="font-weight:500">${esc(h.a)}</span><span class="muted">${esc(h.by || 'Tizim')}${h.ex && h.ex !== h.by ? ' → ' + esc(h.ex) : ''}</span>${h.c ? `<span style="width:100%;padding-left:156px;color:var(--nav)">«${esc(h.c)}»</span>` : ''}</li>`).join('')}</ol>`;
   return `<div class="stack">
     <section class="card"><div class="row" style="gap:12px"><a href="#/tasks" onclick="go('tasks');return false">← Orqaga</a><h1>${t.no}</h1>${statusPill(t)}${dueCell(t)}
-      <div class="row" style="margin-left:auto">${taskActions(t).map(a => `<button class="btn ${a === 'submitResult' ? 'primary' : ''}" onclick="act('${a}',${t.id})">${ACT[a]}</button>`).join('')}</div></div>
+      <div class="row" style="margin-left:auto">${taskActions(t).map(a => `<button class="btn ${a === 'submitResult' || a === 'release' ? 'primary' : ''}" onclick="act('${a}',${t.id})">${ACT[a]}</button>`).join('')}</div></div>
       ${needsReassign(t) ? `<p class="note warn" style="margin-top:12px">Ijrochi faol emas — qayta taqsimlash kerak</p>` : ''}
       ${t.closed && s !== 'DONE' ? `<p class="note chip" style="margin-top:12px">Asosiy ijrochi topshiriqni yopgan; hamijrochilar yozuvlari faqat o'qish uchun</p>` : ''}</section>
     <div class="grid g3">
@@ -674,7 +675,7 @@ function pgTask(id){
 }
 // Har bir amal uchun bitta dialog (ActionDialog): kerakli maydonlar va tasdiqlash
 function act(a, id, k){
-  const t = task(id), x = k ? t.ex.find(y => y.k === k) : null, by = me().n, log = (h) => t.hist.push(Object.assign({at:nowT(), by}, h));
+  const t = task(id), x = k ? t.ex.find(y => y.k === k) : a === 'release' ? t.ex.find(y => y.role === 'MAIN' && !y.removed) : null, by = me().n, log = (h) => t.hist.push(Object.assign({at:nowT(), by}, h));
   const title = ACT[a] + (x ? ' — ' + emp(x.e).n : '');
   const reason = field('Sabab', `<textarea class="inp" id="m-text"></textarea>`), comment = field('Izoh', `<textarea class="inp" id="m-text"></textarea>`);
   const files = `<div class="row"><button type="button" class="btn" onclick="const n=prompt('Fayl nomi (prototip)');if(n){document.getElementById('m-files').insertAdjacentHTML('beforeend','<li>📎 '+n.replace(/</g,'')+'</li>')}">📎 Fayl biriktirish</button></div><ul class="files" id="m-files"></ul>`;
@@ -683,7 +684,7 @@ function act(a, id, k){
   const pickEmp = () => { PICK.dlg = {exclude: () => t.ex.filter(y => !y.removed).map(y => y.e), onPick: eid => { PICK.dlg.sel = eid; $('pk-dlg').outerHTML = `<div class="row" id="pk-dlg" style="justify-content:space-between;border:1px solid var(--line);border-radius:8px;padding:4px 8px"><span>${esc(emp(eid).n)}</span></div>`; }}; PICK.dlg.sel = null; return field('Xodim', empPicker('dlg')); };
   const upd = t.series ? `<label class="check"><input type="checkbox" id="m-upd"> Keyingi nusxalarga ham qo'llash</label>` : '';
   switch (a) {
-    case 'release': return modal({title, body:`<p>${esc(emp(x.e).n)} nazoratdan yechiladi. Davom etasizmi?</p>`, ok(){ x.st = RL; log({a:'Nazoratdan yechildi', ex:emp(x.e).n});
+    case 'release': return modal({title, body:k ? `<p>${esc(emp(x.e).n)} nazoratdan olinadi. Davom etasizmi?</p>` : `<p>Asosiy ijrochining natijasi qabul qilinadi va topshiriq nazoratdan olinadi (bajarilgan hisoblanadi). Davom etasizmi?</p>`, ok(){ x.st = RL; log({a:'Nazoratdan yechildi', ex:emp(x.e).n});
       if (status(t) === 'DONE') { if (daysLeft(t) < 0) t.late = true; log({a:'Topshiriq bajarildi', by:null}); } done(); }});
     case 'return': return modal({title, body:comment, ok(){ const c = val('m-text'); if (!c) return 'Izoh (sabab) kiritish shart';
       x.st = RT; t.closed = false; t.entries.push({kind:'RETURN', by:me().id, ex:x.e, at:nowT(), text:c, files:[]}); log({a:'Natija qaytarildi', ex:emp(x.e).n, c}); done(); }});
