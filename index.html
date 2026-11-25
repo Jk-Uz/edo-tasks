@@ -129,7 +129,11 @@ input[type=checkbox],input[type=radio]{accent-color:var(--primary)}
 .tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}
 
 .entries{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
-.entries>li{border:1px solid var(--line);border-radius:8px;padding:12px}
+.entries>li{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.entries .band{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:14px;background:var(--th-grey);color:var(--nav)}
+.entries .band.info{background:var(--th-blue);color:var(--th-blue-ink)}.entries .band.warn{background:var(--warn-bg);color:var(--warn)}
+.entries .band b{font-weight:600}.entries .band .who{color:var(--ink)}.entries .band .at{margin-left:auto;color:var(--nav);font-variant-numeric:tabular-nums}
+.entries .eb{padding:12px}.entries .eb:empty{display:none}
 .hist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .hist li{display:flex;flex-wrap:wrap;gap:0 12px;border-bottom:1px solid var(--line);padding-bottom:8px}
 .hist li:last-child{border:0}.hist .at{width:144px;flex:none;color:var(--muted)}
@@ -649,7 +653,7 @@ function pgTask(id){
   const entries = t.entries.filter(e => role !== 'exec' || t.dist === 'MAIN_WITH_CO' || e.ex === meId);
   const info = (l, v) => v ? `<dt>${l}</dt><dd>${v}</dd>` : '';
   const body = cardTab === 'entries'
-    ? (entries.length ? `<ul class="entries">${entries.map(e => `<li><div class="row small muted" style="margin-bottom:4px">${pill(e.kind === 'RETURN' ? 'warn' : e.kind === 'RESULT' ? 'info' : '', KIND[e.kind])}<span style="font-weight:500;color:var(--ink)">${esc(emp(e.by).n)}</span><span>${e.at}</span></div>${e.text ? `<p style="white-space:pre-wrap">${esc(e.text)}</p>` : ''}${e.files.length ? `<div style="margin-top:8px">${fileLinks(e.files)}</div>` : ''}</li>`).join('')}</ul>` : `<p class="muted">Hozircha yozuvlar yo'q</p>`)
+    ? (entries.length ? `<ul class="entries">${entries.map(e => `<li><div class="band ${e.kind === 'RETURN' ? 'warn' : e.kind === 'RESULT' ? 'info' : ''}"><b>${KIND[e.kind]}</b><b class="who">${esc(emp(e.by).n)}</b><span class="at">${e.at}</span></div><div class="eb">${e.text ? `<p style="white-space:pre-wrap">${esc(e.text)}</p>` : ''}${e.files.length ? `<div style="margin-top:${e.text ? 8 : 0}px">${fileLinks(e.files)}</div>` : ''}</div></li>`).join('')}</ul>` : `<p class="muted">Hozircha yozuvlar yo'q</p>`)
     : `<ol class="hist">${t.hist.slice().reverse().map(h => `<li><span class="at">${h.at}</span><span style="font-weight:500">${esc(h.a)}</span><span class="muted">${esc(h.by || 'Tizim')}${h.ex && h.ex !== h.by ? ' → ' + esc(h.ex) : ''}</span>${h.c ? `<span style="width:100%;padding-left:156px;color:var(--nav)">«${esc(h.c)}»</span>` : ''}</li>`).join('')}</ol>`;
   return `<div class="stack">
     <section class="card"><div class="row" style="gap:12px"><a href="#/tasks" onclick="go('tasks');return false">← Orqaga</a><h1>${t.no}</h1>${statusPill(t)}${dueCell(t)}
