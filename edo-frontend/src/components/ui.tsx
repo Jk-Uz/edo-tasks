@@ -136,7 +136,8 @@ export function ErrorNote({ error }: { error: unknown }) {
   )
 }
 
-export function Modal({ title, onClose, children, footer }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+/** `wide` is for dialogs where people write text (results, comments, reasons). */
+export function Modal({ title, onClose, children, footer, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
@@ -144,7 +145,7 @@ export function Modal({ title, onClose, children, footer }: { title: ReactNode; 
   }, [onClose])
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 pt-[10vh]" onMouseDown={onClose}>
-      <div role="dialog" aria-modal="true" className="w-full max-w-lg rounded-card bg-white p-5 shadow-xl" onMouseDown={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" className={clsx('w-full rounded-card bg-white p-5 shadow-xl', wide ? 'max-w-3xl' : 'max-w-lg')} onMouseDown={(e) => e.stopPropagation()}>
         <h3 className="mb-4 text-base font-semibold">{title}</h3>
         <div className="flex flex-col gap-3">{children}</div>
         {footer && <div className="mt-5 flex justify-end gap-2">{footer}</div>}

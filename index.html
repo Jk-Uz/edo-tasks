@@ -158,6 +158,7 @@ dl.info dt{color:var(--muted)}dl.info dd{margin:0}
 .imp ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;font-size:14px}
 
 #modal{position:fixed;inset:0;z-index:50;display:none;align-items:flex-start;justify-content:center;overflow-y:auto;background:rgba(0,0,0,.4);padding:10vh 16px 16px}
+#modal .box.wide{max-width:768px}#modal .box.wide textarea.inp{min-height:192px}
 #modal .box{width:100%;max-width:512px;background:#fff;border-radius:10px;padding:20px;box-shadow:0 20px 40px rgba(0,0,0,.2)}
 #modal h3{font-size:16px;margin-bottom:16px}
 #modal .bd{display:flex;flex-direction:column;gap:12px}
@@ -433,8 +434,9 @@ const opts = (list, val, all='Barchasi') => (all !== null ? `<option value="">${
 const fsel = (label, onch, list, val, all='Barchasi') => `<label class="fsel"><span>${label}</span><select class="inp" onchange="${onch}">${opts(list, val, all)}</select></label>`;
 const refOpts = k => REF[k].filter(x => x.a).map(x => [x.c === 'RT' || x.c === 'IF' ? x.c : x.n, x.n]);
 const unitLabel = id => (unit(id) || {}).n || '';
-function modal({title, body, ok, okText='Tasdiqlash', okCls='primary', extra=''}){
-  $('modal').innerHTML = `<div class="box" onmousedown="event.stopPropagation()"><h3>${title}</h3><div class="bd">${body}<div id="m-err"></div></div>
+function modal({title, body, ok, okText='Tasdiqlash', okCls='primary', extra='', wide=/id="m-text"/.test(body)}){
+  // Matn yoziladigan oynalar (natija, izoh, sabab) kengroq — ui.tsx Modal wide
+  $('modal').innerHTML = `<div class="box${wide ? ' wide' : ''}" onmousedown="event.stopPropagation()"><h3>${title}</h3><div class="bd">${body}<div id="m-err"></div></div>
     <div class="ft"><button class="btn" onclick="closeModal()">Bekor qilish</button>${extra}${ok ? `<button class="btn ${okCls}" id="m-ok">${okText}</button>` : ''}</div></div>`;
   $('modal').style.display = 'flex'; $('modal').onmousedown = closeModal;
   if (ok) $('m-ok').onclick = () => { const e = ok(); if (e) $('m-err').innerHTML = `<p class="note bad">${esc(e)}</p>`; else closeModal(); };
@@ -637,7 +639,7 @@ function exActions(t, x){
   if (x.role === 'CO' && status(t) !== 'DONE') a.push('makeMain');
   return a;
 }
-const ACT = {submitResult:'Natijani yuborish',addEntry:"Izoh qo'shish",release:'Yechish','return':'Qaytarish',replace:'Almashtirish',changeDueDate:"Muddatni o'zgartirish",changeNumber:"Raqamni o'zgartirish",addExecutor:"Ijrochi qo'shish",reopen:'Qayta ochish',makeMain:'Asosiy ijrochi qilish'};
+const ACT = {submitResult:'Nazoratdan olishga yuborish',addEntry:"Izoh qo'shish",release:'Yechish','return':'Qaytarish',replace:'Almashtirish',changeDueDate:"Muddatni o'zgartirish",changeNumber:"Raqamni o'zgartirish",addExecutor:"Ijrochi qo'shish",reopen:'Qayta ochish',makeMain:'Asosiy ijrochi qilish'};
 const KIND = {RESULT:'Natija',ADDITION:"Qo'shimcha",CO_COMMENT:'Hamijrochi izohi',RETURN:'Qaytarish izohi'};
 function pgTask(id){
   const t = task(id);
