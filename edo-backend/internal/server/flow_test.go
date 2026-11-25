@@ -335,6 +335,10 @@ func TestMainAndCoExecutorsFlow(t *testing.T) {
 		t.Fatalf("co-executor's notifications: %s", got)
 	}
 	s.fails("comment on a completed task", "POST", p+"/entries", map[string]any{"text": "x"}, 409, "ERR-CONFLICT")
+	if open(g, id).can("changeNumber") {
+		t.Fatal("a completed task offers renumbering")
+	}
+	g.fails("renumber a completed task", "PATCH", p+"/number", map[string]any{"number": "RT-DONE-1", "reason": "x"}, 409, "ERR-CONFLICT")
 }
 
 func TestReplaceAddAndRenumber(t *testing.T) {

@@ -58,6 +58,7 @@ export type DraftPayload = {
   taskTypeId?: number
   formId?: number
   text?: string
+  number?: string
   basisDocNo?: string
   basisDocDate?: string | null
   custom?: Record<string, unknown>
@@ -89,6 +90,7 @@ export function NewTaskForm({ draftId, onClose, onDraftCreated }: { draftId: num
   const [taskTypeId, setTaskTypeId] = useState('')
   const [formId, setFormId] = useState('')
   const [text, setText] = useState('')
+  const [number, setNumber] = useState('')
   const [basisDocNo, setBasisDocNo] = useState('')
   const [basisDocDate, setBasisDocDate] = useState('')
   const [distribution, setDistribution] = useState<'EQUAL' | 'MAIN_WITH_CO'>('EQUAL')
@@ -124,6 +126,7 @@ export function NewTaskForm({ draftId, onClose, onDraftCreated }: { draftId: num
     setTaskTypeId(p.taskTypeId ? String(p.taskTypeId) : '')
     setFormId(p.formId ? String(p.formId) : '')
     setText(p.text ?? '')
+    setNumber(p.number ?? '')
     setBasisDocNo(p.basisDocNo ?? '')
     setBasisDocDate(p.basisDocDate ?? '')
     setDistribution(p.distribution ?? 'EQUAL')
@@ -161,6 +164,9 @@ export function NewTaskForm({ draftId, onClose, onDraftCreated }: { draftId: num
     taskTypeId: Number(taskTypeId) || undefined,
     formId: Number(formId) || undefined,
     text,
+    // Empty: the system numbers the task when it is sent. Filled: the giver's own number,
+    // checked like any other (format, not used by another task — MSG-05).
+    number: number.trim() || undefined,
     basisDocNo,
     basisDocDate: basisDocDate || null,
     custom,
@@ -241,7 +247,6 @@ export function NewTaskForm({ draftId, onClose, onDraftCreated }: { draftId: num
         }
         actions={
           <>
-            {preview.data && <span className="text-muted">{t('new.numberPreview', { number: preview.data.number })}</span>}
             {!!drafts.data?.length && (
               <Link to="/drafts" className="text-sm text-accent hover:underline">
                 {t('drafts.mine', { count: drafts.data.length })}
@@ -280,6 +285,12 @@ export function NewTaskForm({ draftId, onClose, onDraftCreated }: { draftId: num
           <div className="md:col-span-3">
             <FilePicker files={files} onChange={setFiles} uploads={uploads} hidden={imagesIn(text)} />
           </div>
+          <Field label={t('new.number')}>
+            <input className={inputClass} value={number} maxLength={50} placeholder={preview.data?.number ?? ''} onChange={(e) => setNumber(e.target.value)} />
+            <span className="text-xs text-muted">
+              {preview.data ? t('new.numberHint', { number: preview.data.number }) : t('new.numberHintNoDoc')}
+            </span>
+          </Field>
           <Field label={t('new.basisNo')}>
             <input className={inputClass} value={basisDocNo} onChange={(e) => setBasisDocNo(e.target.value)} />
           </Field>

@@ -796,6 +796,8 @@ func (s *Service) ChangeDueDate(ctx context.Context, p *auth.Principal, taskID i
 }
 
 // ChangeNumber replaces a task's number; the old one and the reason go to the history (BR-007).
+// A completed task keeps its number: it has been reported under it. The giver who wants a
+// number of their own enters it when sending the task.
 func (s *Service) ChangeNumber(ctx context.Context, p *auth.Principal, taskID int64, number, why string) error {
 	why, err := reason(why)
 	if err != nil {
@@ -806,6 +808,9 @@ func (s *Service) ChangeNumber(ctx context.Context, p *auth.Principal, taskID in
 		return httpx.Invalid("number: up to 50 letters, digits, space and - _ . /")
 	}
 	return s.act(ctx, p, taskID, true, func(tx pgx.Tx, t *state) error {
+		if t.completed {
+			return conflict("a completed task keeps its number")
+		}
 		if number == t.number {
 			return httpx.Invalid("this is already the number")
 		}

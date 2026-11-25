@@ -631,7 +631,7 @@ const fileLinks = (files, act) => files.length ? `<ul class="files">${files.map(
 function taskActions(t){
   const s = status(t), a = [], mine = t.ex.find(x => x.e === me().id && !x.removed);
   if (isGiver() && t.dist === 'MAIN_WITH_CO' && t.ex.some(y => y.role === 'MAIN' && !y.removed && y.st === RS)) a.push('release');
-  if (isGiver()) { a.push('changeNumber'); if (s !== 'DONE' && t.due) a.push('changeDueDate'); if (s !== 'DONE') a.push('addExecutor'); if (s === 'DONE') a.push('reopen'); }
+  if (isGiver()) { /* bajarilgan topshiriq raqamini saqlaydi */ if (s !== 'DONE') a.push('changeNumber'); if (s !== 'DONE' && t.due) a.push('changeDueDate'); if (s !== 'DONE') a.push('addExecutor'); if (s === 'DONE') a.push('reopen'); }
   if (mine && s !== 'DONE') {
     if (mine.role === 'CO') { if (!t.closed) a.push('addEntry'); }
     else if ([IS,RT].includes(mine.st)) a.push('submitResult');
@@ -722,7 +722,7 @@ function act(a, id, k){
 }
 
 /* ======================= Yangi topshiriq ======================= */
-const blankDraft = () => ({doc:'', type:'', form:'', text:'', files:[], basisNo:'', basisDate:'', custom:{}, dist:'EQUAL', ex:[], rec:'ONCE', due:'', start:'', n:'2', wd:'', md:'', end:'', browse:false, draftId:null, err:'', saved:false});
+const blankDraft = () => ({doc:'', type:'', form:'', text:'', files:[], no:'', basisNo:'', basisDate:'', custom:{}, dist:'EQUAL', ex:[], rec:'ONCE', due:'', start:'', n:'2', wd:'', md:'', end:'', browse:false, draftId:null, err:'', saved:false});
 let ND = blankDraft();
 const withRoles = () => ND.ex.forEach((e,i) => e.role = ND.dist === 'EQUAL' ? 'EQUAL' : i === 0 ? 'MAIN' : 'CO');
 function addEx(ids){ ids.forEach(id => { if (!ND.ex.some(e => e.id === id)) ND.ex.push({id, role:'EQUAL'}); }); withRoles(); }
@@ -767,10 +767,11 @@ function pgNew(){
         <label class="field span3"><span>Topshiriq mazmuni</span><textarea class="inp" oninput="ND.text=this.value">${esc(d.text)}</textarea><span class="small muted">Rasmni (skrinshot, skanerlangan sahifa) Ctrl+V bilan matnning kerakli joyiga qo'yish mumkin.</span></label>
         <div class="span3" style="display:flex;flex-direction:column;gap:8px"><div class="row"><button type="button" class="btn" onclick="const n=prompt('Fayl nomi (prototip)', 'RT_tasdiqlangan.pdf');if(n){ND.files.push(n);render()}">📎 Fayl biriktirish</button></div>
           ${d.files.length ? `<ul class="files">${d.files.map((f,i) => `<li>📎 ${esc(f)} <button class="lnk" style="color:var(--muted)" aria-label="Olib tashlash" onclick="ND.files.splice(${i},1);render()">✕</button></li>`).join('')}</ul>` : ''}</div>
+        <label class="field"><span>Topshiriq raqami</span><input class="inp" maxlength="50" value="${esc(d.no)}" placeholder="${d.doc ? nextNo(d.doc) : ''}" oninput="ND.no=this.value"><span class="small muted">${d.doc ? `Bo'sh qoldirilsa, tizim beradi: ${nextNo(d.doc)}. Boshqa raqam kerak bo'lsa, shu yerga kiriting.` : 'Hujjat turi tanlangach, tizim raqam taklif qiladi.'}</span></label>
         ${field('Asos hujjat raqami', `<input class="inp" value="${esc(d.basisNo)}" oninput="ND.basisNo=this.value">`)}${field('Asos hujjat sanasi', dateInp('nd-bd', d.basisDate, 'ND.basisDate=this.value'))}
       </div>
       <div class="f3" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px">${CF.filter(c => c.a).map(c => field(esc(c.l) + (c.req ? ' *' : ''), `<select class="inp" onchange="ND.custom.${c.code}=this.value">${opts(c.opts, d.custom[c.code], 'Tanlang')}</select>`)).join('')}</div>`,
-      `${d.doc ? `<span class="muted">Raqam: ${nextNo(d.doc)}</span>` : ''}${DRAFTS.length ? `<a href="#/drafts" class="sm" onclick="go('drafts');return false">Qoralamalarim (${DRAFTS.length})</a>` : ''}<button class="lnk" style="color:var(--muted);font-size:18px;margin-left:8px" aria-label="Yopish" title="Yopish" onclick="const b=ND.draftId;ND=blankDraft();go(b?'drafts':'tasks')">✕</button>`)}
+      `${DRAFTS.length ? `<a href="#/drafts" class="sm" onclick="go('drafts');return false">Qoralamalarim (${DRAFTS.length})</a>` : ''}<button class="lnk" style="color:var(--muted);font-size:18px;margin-left:8px" aria-label="Yopish" title="Yopish" onclick="const b=ND.draftId;ND=blankDraft();go(b?'drafts':'tasks')">✕</button>`)}
     ${card('Ijrochilar', `<div class="row" style="gap:16px;margin-bottom:12px">${Object.keys(DIST).reverse().map(k => `<label class="check"><input type="radio" name="dist" ${d.dist === k ? 'checked' : ''} onchange="ND.dist='${k}';withRoles();render()"> ${DIST[k]}</label>`).join('')}</div>
       <div class="row" style="align-items:flex-start;gap:12px"><div style="width:100%;max-width:448px">${empPicker('new')}</div><button class="lnk" style="margin-top:6px" onclick="ND.browse=!ND.browse;render()">${d.browse ? 'Tuzilmani yopish' : 'Tuzilmadan tanlash'}</button></div>
       ${d.browse ? `<div style="margin-top:12px">${structurePicker()}</div>` : ''}
@@ -811,7 +812,11 @@ function sendTask(){
   let due = null;
   if (d.rec === 'ONCE') { if (!d.due) return err('Bajarish muddatini kiriting'); if (d.due < iso(0)) return err("Muddat bugungi sanadan oldin bo'lishi mumkin emas"); due = d.due; }
   else if (d.rec !== 'PERMANENT') { const f = firstDue(); if (!f) return err("Davriylik parametrlarini to'ldiring"); due = ymd(f); }
-  const id = Math.max(...TASKS.map(t => t.id)) + 1, no = nextNo(d.doc);
+  // Topshiriq beruvchining o'z raqami — o'sha tekshiruvlar bilan (BR-007, MSG-05)
+  const manual = d.no.trim();
+  if (manual && !/^[A-Za-z0-9][A-Za-z0-9 _./-]{0,49}$/.test(manual)) return err("Raqam: 50 tagacha harf, raqam, bo'sh joy va - _ . / belgilari");
+  if (manual && TASKS.some(t => t.no === manual)) return err('Bu raqam boshqa topshiriqda ishlatilgan');
+  const id = Math.max(...TASKS.map(t => t.id)) + 1, no = manual || nextNo(d.doc);
   const t = {id, no, doc:d.doc, type:d.type, form:d.form, giver:me().id, sent:iso(0), due, rec:d.rec, dist:d.dist, text:d.text.trim(),
     ex:d.ex.map((x,i) => ({k:i+1, e:x.id, role:x.role, st:x.role === 'CO' ? null : IS, removed:false})), custom:Object.assign({}, d.custom), files:d.files.slice(),
     basisNo:d.basisNo, basisDate:d.basisDate, late:false, closed:false, series:null, entries:[], hist:[{at:nowT(), a:'Topshiriq yuborildi', by:me().n}]};
