@@ -41,6 +41,16 @@ nav.main a.on,.tabs button.on{background:var(--primary);color:#fff}
 .who{border-radius:8px;padding:4px 8px;text-align:right;line-height:1.25;color:var(--ink);text-decoration:none}
 .who:hover{background:var(--chip);text-decoration:none}
 .who p:first-child{font-weight:500}.who p+p{font-size:12px;color:var(--muted)}
+button.who{border:0;background:none;font:inherit;cursor:pointer}button.who.on{background:var(--chip)}
+/* ishlab chiqish rejimidagi tezkor kirish — features/auth/dev-login.tsx */
+.umenu{position:absolute;right:0;top:100%;margin-top:4px;z-index:45;width:320px;max-height:75vh;overflow-y:auto;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;box-shadow:0 20px 40px rgba(0,0,0,.15)}
+.dg{margin:12px 0 4px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.du{display:flex;width:100%;justify-content:space-between;align-items:baseline;gap:12px;border:0;background:none;border-radius:8px;padding:4px 8px;font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.du:hover{background:var(--chip)}.du.on{background:var(--chip);color:var(--accent);font-weight:500;cursor:default}
+.du span+span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
+.devnote{font-size:12px;color:var(--warn)}
+.loginwrap{min-height:80vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px}
+.loginwrap>.card{width:100%;max-width:384px}.loginwrap .devcard{border:1px dashed var(--warn)}
 main{max-width:1400px;margin:0 auto;padding:24px}
 
 /* qurilish bloklari — components/ui.tsx */
@@ -179,23 +189,17 @@ dl.info dt{color:var(--muted)}dl.info dd{margin:0}
 </head>
 <body>
 <div class="proto-bar"><b>PROTOTIP</b><span>Namunaviy ma'lumotlar, backend yo'q — o'zgarishlar faqat shu sahifada saqlanadi.</span>
-  <label>Rolni tanlash (faqat prototipda):
-    <select id="role" onchange="setRole(this.value)">
-      <option value="giver">Topshiriq beruvchi — Yusupova Dilnoza</option>
-      <option value="head">Rahbar — Rahimov Bahodir</option>
-      <option value="exec">Ijrochi — Karimov Alisher</option>
-      <option value="admin">Administrator</option>
-    </select></label>
+  <span>Boshqa foydalanuvchi yoki rolga o'tish: yuqori o'ngdagi ismni bosing (ilovadagi tezkor kirish, faqat sinov uchun).</span>
 </div>
 <header>
   <div class="brand"><span class="logo">EDO</span><span>EDO Topshiriqlar</span></div>
   <nav class="main" id="nav"></nav>
   <div class="hright">
-    <a class="who" id="who" href="#/profile" onclick="go('profile');return false" title="Profil"></a>
+    <div style="position:relative"><button class="who" id="who" aria-haspopup="menu" onclick="umOpen=!umOpen;render()"></button><div id="um" class="umenu" role="menu" hidden></div></div>
     <select class="inp" style="width:auto" aria-label="Language" onchange="toast('Prototip faqat O\'zbekcha (lotin) matnlarda; ilovada interfeys tanlangan tilga o\'tadi.');this.value='uz'">
       <option value="uz">O'zbekcha</option><option value="uz-Cyrl">Ўзбекча</option><option value="ru">Русский</option>
     </select>
-    <button class="btn" onclick="toast('Chiqish — ilovada kirish sahifasiga qaytaradi')">Chiqish</button>
+    <button class="btn" onclick="loggedOut=true;umOpen=false;render()">Chiqish</button>
   </div>
 </header>
 <main id="main"></main>
@@ -423,7 +427,7 @@ const MENU = {
   exec: [['dashboard','Asosiy oyna'],['tasks','Topshiriqlar'],['notif','Bildirishnomalar']],
   admin:[['dashboard','Asosiy oyna'],['tasks','Topshiriqlar'],['admin','Boshqaruv'],['notif','Bildirishnomalar']]
 };
-function setRole(r){ role = r; listF = blankList(); SF = blankShared(); go(r === 'admin' ? 'admin/references' : 'dashboard'); }
+function setRole(r){ role = r; listF = blankList(); SF = blankShared(); go('dashboard'); }
 
 /* ======================= Yordamchi UI ======================= */
 function toast(m){ const t = $('toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 3200); }
@@ -1037,16 +1041,44 @@ function pgAudit(){
     ${list.map(([d,hm,who,code,obj,oid,det,ip]) => `<tr><td style="white-space:nowrap">${fmtT(iso(d),hm)}</td><td>${who ? esc(who) : '<span class="muted">Tizim</span>'}</td><td style="font-weight:500;white-space:nowrap" title="${code}">${AUD_A[code]}</td><td class="muted">${[obj, oid].filter(Boolean).join(' ')}</td><td class="small">${ip}</td><td class="small">${esc(det)}</td></tr>`).join('')}</tbody></table></div>`);
 }
 
+/* ======================= Kirish va tezkor kirish (faqat sinov uchun) ======================= */
+let loggedOut = false, umOpen = false, loginErr = '';
+const ROLE_KEY = {GIVER:'giver', HEAD:'head', EXECUTOR:'exec', ADMIN:'admin'};
+const DEV_ORDER = ['GIVER','HEAD','EXECUTOR','ADMIN'];
+// Rol bo'yicha guruhlangan odamlar; ikki roli borlar ikkala guruhda ham
+const devGroups = cur => DEV_ORDER.map(r => { const ps = EMP.filter(e => e.st === 'ACTIVE' && e.roles.includes(r));
+  return ps.length ? `<p class="dg">${ROLE_N[r]}</p>` + ps.map(e => `<button type="button" class="du ${e.id === cur ? 'on' : ''}" ${e.id === cur ? 'disabled' : ''} onclick="devSignIn(${e.id})"><span>${esc(e.n)}</span><span class="small muted">${esc(e.p || e.login)}</span></button>`).join('') : ''; }).join('');
+function devSignIn(id){ const e = emp(id), r = ROLE_KEY[DEV_ORDER.find(x => e.roles.includes(x))]; ME[r] = id; loggedOut = false; umOpen = false; loginErr = ''; setRole(r); }
+function formSignIn(){ const l = val('lg-login').toLowerCase(), e = EMP.find(x => x.login === l && x.st === 'ACTIVE');
+  if (!e || !val('lg-pass')) { loginErr = "Login yoki parol noto'g'ri"; return render(); } devSignIn(e.id); }
+function pgLogin(){
+  return `<div class="loginwrap"><section class="card" style="padding:24px">
+      <div class="row" style="justify-content:space-between;align-items:flex-start;margin-bottom:20px"><div><p style="font-size:18px;font-weight:600">EDO Topshiriqlar</p><p class="muted">Tizimga kirish</p></div>
+        <select class="inp" style="width:auto" aria-label="Language"><option>O'zbekcha</option><option>Ўзбекча</option><option>Русский</option></select></div>
+      <form style="display:flex;flex-direction:column;gap:12px" onsubmit="formSignIn();return false">
+        ${field('Login', `<input class="inp" id="lg-login" autocomplete="username">`)}${field('Parol', `<input class="inp" type="password" id="lg-pass" autocomplete="current-password">`)}
+        ${loginErr ? `<p class="note bad">${esc(loginErr)}</p>` : ''}<button class="btn primary" type="submit">Kirish</button>
+        <p class="small muted">Prototipda parol tekshirilmaydi: istalgan xodim logini (masalan, yusupova) va istalgan parol.</p></form></section>
+    <section class="card devcard"><p style="font-weight:600">Tezkor kirish — faqat sinov uchun</p><p class="devnote">Parolsiz kirish ishlab chiqish rejimida yoqilgan. Haqiqiy foydalanuvchilar ishlaydigan tizimda bo'lmasligi kerak.</p>${devGroups(null)}</section></div>`;
+}
+document.addEventListener('mousedown', ev => { if (umOpen && !ev.target.closest('#um') && !ev.target.closest('#who')) { umOpen = false; render(); } });
+document.addEventListener('keydown', ev => { if (umOpen && ev.key === 'Escape') { umOpen = false; render(); } });
+
 /* ======================= Marshrutlash ======================= */
 let route = (location.hash || '').replace(/^#\//, '');
 function go(p){ const [a] = p.split('/'), [b] = route.split('/'); if (a !== b) { cardTab = 'entries'; } if (a === 'dashboard' && b !== 'dashboard') unitPath = [];
   route = p; try { history.replaceState(null, '', '#/' + p); } catch (e) {} window.scrollTo(0, 0); render(); }
 function render(){
+  document.querySelector('header').style.display = loggedOut ? 'none' : '';
+  if (loggedOut) { $('main').innerHTML = pgLogin(); return; }
   const parts = (route || 'dashboard').split('/'), pg = parts[0];
   const ok = ['dashboard','tasks','task','notif','profile'].concat(isGiver() ? ['new','drafts','series','svod'] : role === 'head' ? ['svod'] : role === 'admin' ? ['admin'] : []);
   const page = ok.includes(pg) ? pg : 'dashboard';
   const e = me(), roles = e.roles.map(r => ROLE_N[r]).join(', ');
-  $('who').innerHTML = `<p>${esc(e.n)}</p>${roles !== e.n ? `<p>${esc(roles)}</p>` : ''}`; $('role').value = role;
+  $('who').innerHTML = `<p>${esc(e.n)}</p>${roles !== e.n ? `<p>${esc(roles)}</p>` : ''}`; $('who').classList.toggle('on', umOpen);
+  $('um').hidden = !umOpen;
+  if (umOpen) $('um').innerHTML = `<a href="#/profile" class="du" onclick="umOpen=false;go('profile');return false">Profil</a><div style="border-top:1px solid var(--line);margin:8px 0"></div>
+    <p style="font-weight:600">Boshqa foydalanuvchiga o'tish — faqat sinov uchun</p><p class="devnote">Parolsiz kirish ishlab chiqish rejimida yoqilgan. Haqiqiy foydalanuvchilar ishlaydigan tizimda bo'lmasligi kerak.</p>${devGroups(e.id)}`;
   const nb = unreadCount(), active = ['task','new','drafts'].includes(page) ? 'tasks' : page;
   $('nav').innerHTML = MENU[role].map(([k,l]) => `<a href="#/${k}" class="${k === active ? 'on' : ''}" onclick="go('${k === 'admin' ? 'admin/references' : k}');return false">${l}${k === 'notif' && nb ? `<span class="badge">${nb}</span>` : ''}</a>`).join('');
   const P = {dashboard:pgDashboard, tasks:pgTasks, task:() => pgTask(parts[1]), new:() => pgTasks() + `<div class="overlay"><div class="bigbox">${pgNew()}</div></div>`, drafts:pgDrafts, series:pgSeries, svod:pgSvod, notif:pgNotif, profile:pgProfile, admin:() => pgAdmin(parts[1] || 'references', parts[2])};
