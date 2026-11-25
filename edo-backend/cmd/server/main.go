@@ -91,6 +91,10 @@ func run() error {
 		go tg.Poll(ctx)
 	}
 
+	if cfg.Auth.DevLogin {
+		slog.Warn("development sign-in is ON: anyone who opens the site can sign in as any person without a password (auth.dev-login, EDO_DEV_LOGIN)")
+	}
+
 	srv := &http.Server{
 		Addr: fmt.Sprintf(":%d", cfg.Server.Port),
 		Handler: server.New(server.Deps{
@@ -102,6 +106,7 @@ func run() error {
 			Telegram: tg,
 			Files:    files,
 			Version:  cfg.App.Version,
+			DevLogin: cfg.Auth.DevLogin,
 		}),
 		ReadTimeout:  cfg.Server.ReadTimeout,
 		WriteTimeout: cfg.Server.WriteTimeout,

@@ -48,6 +48,10 @@ auth:
     login: ${EDO_ADMIN_LOGIN:}
     password: ${EDO_ADMIN_PASSWORD:}
     full-name: ${EDO_ADMIN_NAME:Administrator}
+  # Development only: sign in as any person without a password (quick switch between roles
+  # while testing). Anyone who can open the site could then act as anyone. Never on a real
+  # installation.
+  dev-login: ${EDO_DEV_LOGIN:false}
 
 jobs:
   # Overdue marks, deadline reminders, Telegram delivery. Turn off on an instance that

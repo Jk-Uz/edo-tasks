@@ -626,5 +626,10 @@
       "unlink": "Uzish",
       "confirmUnlink": "Telegram uzilsinmi? Bildirishnomalar faqat tizimda qoladi."
     }
+  },
+  "dev": {
+    "title": "Tezkor kirish — faqat sinov uchun",
+    "switch": "Boshqa foydalanuvchiga o'tish — faqat sinov uchun",
+    "note": "Parolsiz kirish ishlab chiqish rejimida yoqilgan. Haqiqiy foydalanuvchilar ishlaydigan tizimda bo'lmasligi kerak."
   }
 }

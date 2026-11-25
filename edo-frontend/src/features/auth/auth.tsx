@@ -8,6 +8,8 @@ import type { Me, Provider, Role } from '@/api/types'
 import { Button, ErrorNote, Field, inputClass } from '@/components/ui'
 import { LANGUAGES, setLanguage } from '@/i18n'
 
+import { DevQuickLogin } from './dev-login'
+
 /** The signed-in person, or null. A 401 is an answer here, not an error. */
 export function useMe() {
   return useQuery({
@@ -82,7 +84,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-full items-center justify-center p-4">
+    <div className="flex min-h-full flex-col items-center justify-center gap-4 p-4">
       <div className="w-full max-w-sm rounded-card bg-white p-6">
         <div className="mb-5 flex items-start justify-between gap-3">
           <div>
@@ -129,6 +131,7 @@ export function LoginPage() {
           ))}
         </div>
       </div>
+      <DevQuickLogin />
     </div>
   )
 }

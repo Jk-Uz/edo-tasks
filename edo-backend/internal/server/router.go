@@ -43,6 +43,7 @@ type Deps struct {
 	Telegram *telegram.Service // nil: no Telegram endpoints
 	Files    *file.Service
 	Version  string
+	DevLogin bool // development sign-in without a password (config auth.dev-login)
 }
 
 // New returns the application's HTTP handler.
@@ -70,6 +71,9 @@ func New(d Deps) http.Handler {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(authH.Authenticate)
 		authH.Routes(r)
+		if d.DevLogin {
+			authH.DevRoutes(r)
+		}
 		settings.NewHandler(settings.NewService(d.Pool, d.Audit, d.Box)).Routes(r)
 		reference.NewHandler(refs).Routes(r)
 		customfield.NewHandler(fields).Routes(r)
