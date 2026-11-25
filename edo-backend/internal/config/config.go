@@ -124,6 +124,9 @@ type Auth struct {
 	Session        Session        `yaml:"session"`
 	Local          Local          `yaml:"local"`
 	BootstrapAdmin BootstrapAdmin `yaml:"bootstrap-admin"`
+	// DevLogin turns on development sign-in: anyone who opens the site can sign in as any
+	// person without a password. Only for a local or test stand, never with real people.
+	DevLogin bool `yaml:"dev-login"`
 }
 
 type Session struct {

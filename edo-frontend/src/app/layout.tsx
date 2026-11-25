@@ -6,6 +6,7 @@ import { NavLink, Navigate, Outlet, useLocation } from 'react-router'
 import { api } from '@/api/client'
 import { Button, QueryState } from '@/components/ui'
 import { LanguageSwitcher, hasRole, useMe } from '@/features/auth/auth'
+import { UserMenu } from '@/features/auth/dev-login'
 
 /** Pages behind sign-in: header, navigation for the person's roles, and the page itself. */
 export function AppLayout() {
@@ -75,14 +76,9 @@ export function AppLayout() {
           </NavLink>
         </nav>
         <div className="ml-auto flex flex-wrap items-center gap-3">
-          {/* The name opens the person's own profile (language, Telegram). */}
-          <NavLink to="/profile" className="rounded-control px-2 py-1 text-right leading-tight hover:bg-chip" title={t('nav.profile')}>
-            <p className="font-medium">{me.data.fullName}</p>
-            {/* The bootstrap administrator is named after the role: say it once. */}
-            {roles.map((r) => t(`role.${r}`)).join(', ') !== me.data.fullName && (
-              <p className="text-xs text-muted">{roles.map((r) => t(`role.${r}`)).join(', ')}</p>
-            )}
-          </NavLink>
+          {/* The name opens the person's own profile (language, Telegram); with development
+              sign-in on, it also offers switching to another person. */}
+          <UserMenu me={me.data} roleNames={roles.map((r) => t(`role.${r}`)).join(', ')} />
           <LanguageSwitcher />
           <Button onClick={() => signOut.mutate()} disabled={signOut.isPending}>
             {t('nav.logout')}

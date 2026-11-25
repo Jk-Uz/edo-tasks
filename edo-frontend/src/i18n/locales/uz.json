@@ -210,6 +210,9 @@
     "title": "Yangi topshiriq",
     "send": "Yuborish",
     "numberPreview": "Raqam: {{number}}",
+    "number": "Topshiriq raqami",
+    "numberHint": "Bo'sh qoldirilsa, tizim beradi: {{number}}. Boshqa raqam kerak bo'lsa, shu yerga kiriting.",
+    "numberHintNoDoc": "Hujjat turi tanlangach, tizim raqam taklif qiladi.",
     "executors": "Ijrochilar",
     "addExecutor": "Xodim qo'shish",
     "findEmployee": "F.I.O., lavozim, bo'lim yoki tashkilot bo'yicha qidirish",
@@ -623,5 +626,10 @@
       "unlink": "Uzish",
       "confirmUnlink": "Telegram uzilsinmi? Bildirishnomalar faqat tizimda qoladi."
     }
+  },
+  "dev": {
+    "title": "Tezkor kirish — faqat sinov uchun",
+    "switch": "Boshqa foydalanuvchiga o'tish — faqat sinov uchun",
+    "note": "Parolsiz kirish ishlab chiqish rejimida yoqilgan. Haqiqiy foydalanuvchilar ishlaydigan tizimda bo'lmasligi kerak."
   }
 }

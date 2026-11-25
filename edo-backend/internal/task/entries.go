@@ -140,10 +140,10 @@ func (c *Card) allowed() {
 	if !c.CanManage {
 		return
 	}
-	c.Actions = append(c.Actions, "changeNumber")
 	if done {
 		c.Actions = append(c.Actions, "reopen")
 	} else {
+		c.Actions = append(c.Actions, "changeNumber") // a completed task keeps its number
 		if c.Recurrence != RecPermanent {
 			c.Actions = append(c.Actions, "changeDueDate")
 		}

@@ -52,6 +52,8 @@ type env struct {
 	tg          *telegram.Service
 	telegramAPI string // address of the fake Bot API, when a test sets one
 
+	devLogin bool // development sign-in without a password
+
 	// files
 	store   file.Storage // default: a directory of the test's own
 	scanner file.Scanner // default: none
@@ -147,6 +149,7 @@ func setup(t *testing.T, opts ...func(*env)) *env {
 	e.jobs = job.NewRunner(pool, e.tg.Deliver, e.files.Maintain)
 	handler = server.New(server.Deps{
 		Pool: pool, Auth: svc, Session: e.authCfg.Session, Audit: audit, Box: e.box, Telegram: e.tg, Files: e.files, Version: "test",
+		DevLogin: e.devLogin,
 	})
 	return e
 }
