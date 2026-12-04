@@ -18,24 +18,23 @@ export function EmployeePicker({ onPick, exclude = [], placeholder }: { onPick: 
   })
   const options = (found.data?.items ?? []).filter((e) => !exclude.includes(e.id))
   return (
-    <div className="relative">
+    <div className="picker">
       <input className={inputClass} placeholder={placeholder ?? t('new.findEmployee')} aria-label={t('new.findEmployee')} value={text} onChange={(e) => setText(e.target.value)} />
       {text.trim().length >= 2 && (
-        <ul className="absolute z-10 mt-1 max-h-60 w-full overflow-y-auto rounded-control border border-line bg-white shadow-lg">
-          {found.isLoading && <li className="px-3 py-2 text-muted">{t('app.loading')}</li>}
-          {!found.isLoading && options.length === 0 && <li className="px-3 py-2 text-muted">{t('app.empty')}</li>}
+        <ul>
+          {found.isLoading && <li className="muted px-2.5 py-2">{t('app.loading')}</li>}
+          {!found.isLoading && options.length === 0 && <li className="muted px-2.5 py-2">{t('app.empty')}</li>}
           {options.map((e) => (
             <li key={e.id}>
               <button
                 type="button"
-                className="w-full px-3 py-2 text-left hover:bg-chip"
                 onClick={() => {
                   onPick(e)
                   setText('')
                 }}
               >
                 {e.fullName}
-                <span className="block text-xs text-muted">{[e.positionName, e.unitName, e.organizationName].filter(Boolean).join(' · ')}</span>
+                <span className="muted small block">{[e.positionName, e.unitName, e.organizationName].filter(Boolean).join(' · ')}</span>
               </button>
             </li>
           ))}

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { api } from '@/api/client'
 import { Card, Field, FilterSelect, QueryState, inputClass } from '@/components/ui'
 
-import { SharedFilterBar, qs, useSharedFilters } from './dashboard'
+import { SharedFilterBar, qs, useSharedFilters } from './filters'
 
 const GROUPS = ['unit', 'executor', 'organization', 'docType', 'taskType', 'form', 'status', 'month'] as const
 

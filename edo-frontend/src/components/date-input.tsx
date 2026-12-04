@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { CalendarIcon, Icon } from './icons'
 import { inputClass } from './ui'
 
 const iso = /^(\d{4})-(\d{2})-(\d{2})$/
@@ -26,13 +27,17 @@ function parse(text: string): string | null {
 
 /** A date field shown as dd.mm.yyyy whatever the browser's language (BR-073), with a
  *  calendar button that opens the browser's own picker. The value is yyyy-mm-dd, like
- *  a native date input, or '' when empty. */
+ *  a native date input, or '' when empty. `bare` leaves out the button and the frame (inside
+ *  a date range, which has its own). */
 export function DateInput({
   value,
   onChange,
   className,
   min,
   required,
+  placeholder,
+  bare,
+  pickerRef,
   'aria-label': ariaLabel,
 }: {
   value: string
@@ -40,14 +45,17 @@ export function DateInput({
   className?: string
   min?: string
   required?: boolean
+  placeholder?: string
+  bare?: boolean
+  pickerRef?: React.RefObject<HTMLInputElement | null>
   'aria-label'?: string
 }) {
   const { t } = useTranslation()
-  const picker = useRef<HTMLInputElement>(null)
+  const own = useRef<HTMLInputElement>(null)
+  const picker = pickerRef ?? own
   const [text, setText] = useState(show(value))
   const [shown, setShown] = useState(value)
   const [bad, setBad] = useState(false)
-  // A new value from outside (a reset, a picked date) replaces what is typed.
   if (value !== shown) {
     setShown(value)
     setText(show(value))
@@ -67,20 +75,19 @@ export function DateInput({
   }
 
   return (
-    <span className={clsx('relative flex items-center', className)}>
+    <span className={clsx('dinp', className)}>
       <input
         type="text"
         inputMode="numeric"
-        className={clsx(inputClass, 'pr-9 tabular-nums', bad && 'border-bad focus:border-bad')}
-        placeholder={t('app.datePlaceholder')}
+        className={clsx(inputClass, 'dt tabular-nums', bad && 'inv')}
+        placeholder={placeholder ?? t('app.datePlaceholder')}
+        title={t('app.datePlaceholder')}
         aria-label={ariaLabel}
         aria-invalid={bad || undefined}
         required={required}
         value={text}
         maxLength={10}
         onChange={(e) => {
-          // The dots are placed for the person, typed or pasted: 3112 → 31.12, 31122026 →
-          // 31.12.2026. Another separator (31/12/2026) is left as typed and read on blur.
           let v = e.target.value.replace(/[^\d./-]/g, '')
           if (/^[\d.]+$/.test(v)) {
             const d = v.replace(/\./g, '').slice(0, 8)
@@ -93,29 +100,54 @@ export function DateInput({
         onBlur={(e) => commit(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && commit(e.currentTarget.value)}
       />
+      {!bare && (
+        <button type="button" aria-label={t('app.pickDate')} title={t('app.pickDate')} onClick={() => picker.current?.showPicker?.()}>
+          <CalendarIcon />
+        </button>
+      )}
+      {/* The browser's own calendar; never shown itself, only its picker. */}
+      <input ref={picker} type="date" tabIndex={-1} aria-hidden value={value} min={min} onChange={(e) => onChange(e.target.value)} />
+    </span>
+  )
+}
+
+/** Two dates in one frame, «С → По», with one calendar button: it opens the calendar of the
+ *  first date while that is empty, then of the second. */
+export function DateRange({
+  label,
+  from,
+  to,
+  onChange,
+  fromPlaceholder,
+  toPlaceholder,
+}: {
+  label: string
+  from: string
+  to: string
+  onChange: (from: string, to: string) => void
+  fromPlaceholder?: string
+  toPlaceholder?: string
+}) {
+  const { t } = useTranslation()
+  const a = useRef<HTMLInputElement>(null)
+  const b = useRef<HTMLInputElement>(null)
+  return (
+    <span className="drange" role="group" aria-label={label} title={label}>
+      <DateInput bare pickerRef={a} value={from} onChange={(v) => onChange(v, to)} placeholder={fromPlaceholder ?? t('dash.from')} aria-label={`${label}: ${t('dash.from')}`} />
+      <span className="drange-sep">
+        <Icon name="right" />
+      </span>
+      <DateInput bare pickerRef={b} value={to} min={from || undefined} onChange={(v) => onChange(from, v)} placeholder={toPlaceholder ?? t('dash.to')} aria-label={`${label}: ${t('dash.to')}`} />
       <button
         type="button"
-        className="absolute right-1 grid h-6 w-7 place-items-center rounded text-muted hover:bg-chip hover:text-primary"
-        aria-label={t('app.pickDate')}
-        title={t('app.pickDate')}
-        onClick={() => picker.current?.showPicker?.()}
-      >
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
-          <rect x="2" y="3" width="12" height="11" rx="1.5" />
-          <path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" />
-        </svg>
-      </button>
-      {/* The browser's own calendar; never shown itself, only its picker. */}
-      <input
-        ref={picker}
-        type="date"
+        className="drange-ic"
         tabIndex={-1}
-        aria-hidden
-        className="pointer-events-none absolute right-0 bottom-0 h-0 w-0 opacity-0"
-        value={value}
-        min={min}
-        onChange={(e) => onChange(e.target.value)}
-      />
+        aria-label={t('app.pickDate')}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => (from ? b : a).current?.showPicker?.()}
+      >
+        <Icon name="calLine" />
+      </button>
     </span>
   )
 }

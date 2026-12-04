@@ -524,7 +524,34 @@
     "listToday": "Muddati bugun",
     "listOverdue": "Muddati o'tgan",
     "listEmpty": "Yo'q",
-    "tasksCount": "{{count}} ta topshiriq"
+    "tasksCount": "{{count}} ta topshiriq",
+    "subtitle": "Topshiriqlar ijrosining umumiy manzarasi",
+    "rest": "Bajarilmoqda (qolganlari)",
+    "noTasks": "Topshiriqlar yo'q",
+    "periods": {
+      "year": "Yil",
+      "quarter": "Chorak",
+      "month": "Oy",
+      "day": "Kun"
+    },
+    "ov": {
+      "title": "Umumiy ko'rsatkichlar",
+      "view": "Ko'rinish",
+      "viewTotal": "Jami",
+      "viewExecutor": "Ijrochi",
+      "no": "T/r",
+      "executors": "Mas'ul ijrochilar",
+      "total": "Jami",
+      "done": "Bajarilgan",
+      "inProgress": "Bajarilmoqda",
+      "ofWhich": "shundan,",
+      "including": "shu jumladan,",
+      "today": "muddati bugun",
+      "near": "muddati 1-3 kun qolgan",
+      "overdue": "Muddati o'tgan (bajarilmagan)",
+      "sum": "Jami:",
+      "direct": "Bevosita xodimlar"
+    }
   },
   "svod": {
     "title": "Svod hisobot",

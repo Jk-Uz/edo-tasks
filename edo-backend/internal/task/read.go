@@ -197,7 +197,7 @@ type Item struct {
 // Filter narrows the task list; every field is optional.
 type Filter struct {
 	Status        string // IN_PROGRESS | OVERDUE | DONE
-	DeadlineGroup string // NEAR | TODAY | OVERDUE
+	DeadlineGroup string // NEAR | TODAY | OVERDUE | REST (in progress, none of these)
 	DocTypeID     int64
 	TaskTypeID    int64
 	FormID        int64
@@ -302,11 +302,16 @@ func (s *Service) Where(ctx context.Context, p *auth.Principal, f Filter, args *
 		}
 		where = append(where, "t.status = "+add(f.Status))
 	}
-	if f.DeadlineGroup != "" {
-		if f.DeadlineGroup != "NEAR" && f.DeadlineGroup != "TODAY" && f.DeadlineGroup != "OVERDUE" {
-			return "", httpx.Invalid("deadlineGroup must be NEAR, TODAY or OVERDUE")
-		}
+	switch f.DeadlineGroup {
+	case "":
+	case "NEAR", "TODAY", "OVERDUE":
 		where = append(where, "t.deadline_group = "+add(f.DeadlineGroup))
+	case "REST":
+		// In progress with more than three days left or no deadline: the dashboard's
+		// «in progress (the rest)» card, which together with NEAR and TODAY makes all in progress.
+		where = append(where, "t.status = 'IN_PROGRESS' and t.deadline_group is null")
+	default:
+		return "", httpx.Invalid("deadlineGroup must be NEAR, TODAY, OVERDUE or REST")
 	}
 	for col, v := range map[string]int64{"t.doc_type_id": f.DocTypeID, "t.task_type_id": f.TaskTypeID, "t.form_id": f.FormID, "t.giver_id": f.GiverID} {
 		if v != 0 {
