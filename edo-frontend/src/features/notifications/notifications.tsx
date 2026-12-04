@@ -6,19 +6,19 @@ import { Link } from 'react-router'
 
 import { api, query } from '@/api/client'
 import type { Notification } from '@/api/types'
-import { Button, Card, Pager, QueryState, formatDateTime } from '@/components/ui'
-
-const SIZE = 20
+import { Icon } from '@/components/icons'
+import { Button, Card, PageHead, Pager, QueryState, formatDateTime } from '@/components/ui'
 
 export function NotificationsPage() {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const [unread, setUnread] = useState(false)
   const [page, setPage] = useState(0)
+  const [size, setSize] = useState(20)
 
   const list = useQuery({
-    queryKey: ['notifications', 'list', unread, page, i18n.language],
-    queryFn: () => api.page<Notification>('/notifications/' + query({ unread, page, size: SIZE })),
+    queryKey: ['notifications', 'list', unread, page, i18n.language, size],
+    queryFn: () => api.page<Notification>('/notifications/' + query({ unread, page, size })),
     placeholderData: keepPreviousData,
   })
   const refresh = () => void qc.invalidateQueries({ queryKey: ['notifications'] })
@@ -26,43 +26,62 @@ export function NotificationsPage() {
   const readAll = useMutation({ mutationFn: () => api.post('/notifications/read-all'), onSuccess: refresh })
 
   return (
-    <Card
-      title={t('ntf.title')}
-      actions={
-        <>
-          <label className="flex items-center gap-1.5">
-            <input
-              type="checkbox"
-              checked={unread}
-              onChange={(e) => {
-                setUnread(e.target.checked)
+    <div className="stack">
+      <PageHead
+        title={t('ntf.title')}
+        sub={t('ntf.subtitle')}
+        img="list"
+        actions={
+          <>
+            <label className={clsx('fchip', unread && 'on')}>
+              <input
+                type="checkbox"
+                checked={unread}
+                onChange={(e) => {
+                  setUnread(e.target.checked)
+                  setPage(0)
+                }}
+              />
+              {t('ntf.unreadOnly')}
+            </label>
+            <Button onClick={() => readAll.mutate()} disabled={readAll.isPending}>
+              <Icon name="status" />
+              {t('ntf.readAll')}
+            </Button>
+          </>
+        }
+      />
+      <Card>
+        <QueryState loading={list.isLoading} error={list.error} empty={list.data?.items.length === 0} onRetry={() => void list.refetch()} />
+        {!!list.data?.items.length && (
+          <>
+            <ul className="ntf">
+              {list.data.items.map((n) => (
+                <li key={n.id} className={clsx(!n.read && 'unread')}>
+                  <span className="d" />
+                  <span className="small muted w-32 flex-none">{formatDateTime(n.createdAt)}</span>
+                  <span className="tx min-w-56 flex-1">{n.text}</span>
+                  {n.taskId && (
+                    <Link to={`/tasks/${n.taskId}`} onClick={() => !n.read && read.mutate(n.id)}>
+                      {t('ntf.open')}
+                    </Link>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <Pager
+              page={page}
+              size={size}
+              total={list.data.total}
+              onPage={setPage}
+              onSize={(v) => {
+                setSize(v)
                 setPage(0)
               }}
             />
-            {t('ntf.unreadOnly')}
-          </label>
-          <Button onClick={() => readAll.mutate()} disabled={readAll.isPending}>
-            {t('ntf.readAll')}
-          </Button>
-        </>
-      }
-    >
-      <QueryState loading={list.isLoading} error={list.error} empty={list.data?.items.length === 0} onRetry={() => void list.refetch()} />
-      <ul className="flex flex-col">
-        {list.data?.items.map((n) => (
-          <li key={n.id} className={clsx('flex flex-wrap items-center gap-3 border-b border-line px-2 py-2.5 last:border-0', !n.read && 'bg-chip')}>
-            <span className={clsx('h-2 w-2 shrink-0 rounded-full', n.read ? 'bg-transparent' : 'bg-primary')} aria-hidden />
-            <span className="w-32 shrink-0 text-xs text-muted">{formatDateTime(n.createdAt)}</span>
-            <span className={clsx('min-w-56 flex-1', !n.read && 'font-medium')}>{n.text}</span>
-            {n.taskId && (
-              <Link to={`/tasks/${n.taskId}`} className="text-accent hover:underline" onClick={() => !n.read && read.mutate(n.id)}>
-                {t('ntf.open')}
-              </Link>
-            )}
-          </li>
-        ))}
-      </ul>
-      {!!list.data?.items.length && <Pager page={page} size={SIZE} total={list.data.total} onPage={setPage} />}
-    </Card>
+          </>
+        )}
+      </Card>
+    </div>
   )
 }

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api/client'
-import { Button, Card, ErrorNote, Pill, QueryState } from '@/components/ui'
+import { Button, Card, ErrorNote, PageHead, Pill, QueryState } from '@/components/ui'
 
 import { LanguageSwitcher, useMe } from './auth'
 
@@ -16,12 +16,14 @@ export function ProfilePage() {
   if (!me.data) return <QueryState loading={me.isLoading} error={me.error} />
   const roles = [...new Set(me.data.roles.map((r) => r.role))]
   return (
-    <div className="flex max-w-3xl flex-col gap-4">
+    <div className="stack">
+      <PageHead title={t('profile.title')} sub={t('profile.subtitle')} img="list" />
+      <div className="stack max-w-3xl">
       <Card title={t('profile.title')}>
-        <p className="text-lg font-semibold">{me.data.fullName}</p>
-        <p className="text-muted">{me.data.login}</p>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className="text-sm text-muted">{t('profile.roles')}:</span>
+        <p className="text-lg font-semibold text-ink">{me.data.fullName}</p>
+        <p className="muted">{me.data.login}</p>
+        <div className="row mt-3">
+          <span className="sm muted">{t('profile.roles')}:</span>
           {roles.map((r) => (
             <Pill key={r} tone="info">
               {t(`role.${r}`)}
@@ -30,12 +32,13 @@ export function ProfilePage() {
         </div>
       </Card>
       <Card title={t('profile.language')}>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="row gap-3">
           <LanguageSwitcher />
-          <span className="text-sm text-muted">{t('profile.languageNote')}</span>
+          <span className="sm muted">{t('profile.languageNote')}</span>
         </div>
       </Card>
       <TelegramCard />
+      </div>
     </div>
   )
 }
@@ -66,9 +69,9 @@ function TelegramCard() {
   return (
     <Card title={t('profile.tg.title')}>
       <QueryState loading={status.isLoading} error={status.error} />
-      {s && !s.available && <p className="text-muted">{t('profile.tg.notAvailable')}</p>}
+      {s && !s.available && <p className="muted">{t('profile.tg.notAvailable')}</p>}
       {s?.available && s.linked && (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="row gap-3">
           <Pill tone="ok">✓</Pill>
           <span>{t('profile.tg.linked')}</span>
           <Button className="ml-auto" disabled={unlink.isPending} onClick={() => window.confirm(t('profile.tg.confirmUnlink')) && unlink.mutate()}>
@@ -78,7 +81,7 @@ function TelegramCard() {
       )}
       {s?.available && !s.linked && (
         <div className="flex flex-col gap-3">
-          <p className="text-muted">{t('profile.tg.notLinked')}</p>
+          <p className="muted">{t('profile.tg.notLinked')}</p>
           {!link ? (
             <div>
               <Button variant="primary" disabled={makeLink.isPending} onClick={() => makeLink.mutate()}>
@@ -87,13 +90,13 @@ function TelegramCard() {
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-3">
-                <a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center rounded-control bg-primary-dark px-3 text-sm text-white hover:bg-primary">
+              <div className="row gap-3">
+                <a href={link} target="_blank" rel="noopener noreferrer" className="btn primary">
                   {t('profile.tg.open')}
                 </a>
-                <span className="text-sm text-muted">{t('profile.tg.waiting')}</span>
+                <span className="sm muted">{t('profile.tg.waiting')}</span>
               </div>
-              <p className="text-sm text-muted">{t('profile.tg.hint')}</p>
+              <p className="sm muted">{t('profile.tg.hint')}</p>
             </>
           )}
         </div>

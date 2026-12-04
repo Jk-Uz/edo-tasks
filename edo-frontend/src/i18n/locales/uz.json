@@ -274,7 +274,8 @@
     "readAll": "Barchasini o'qilgan deb belgilash",
     "open": "Topshiriqni ochish",
     "all": "Barcha bildirishnomalar",
-    "noneNew": "Yangi bildirishnomalar yo'q"
+    "noneNew": "Yangi bildirishnomalar yo'q",
+    "subtitle": "Topshiriqlar bo'yicha xabarlar"
   },
   "admin": {
     "nav": "Boshqaruv",
@@ -563,7 +564,7 @@
   "svod": {
     "title": "Svod hisobot",
     "group1": "Guruhlash",
-    "group2": "Ikkinchi guruhlash",
+    "group2": "Ikkinchi kesim",
     "none": "— yo'q —",
     "download": "Excel (chop etish uchun)",
     "total": "Jami",
@@ -572,7 +573,7 @@
     "inProgress": "Bajarilmoqda",
     "overdue": "Bajarilmagan",
     "percent": "Ijro, %",
-    "grand": "JAMI",
+    "grand": "Jami",
     "subtotal": "jami",
     "conditions": "Shartlar: {{text}}",
     "group": {
@@ -584,7 +585,14 @@
       "form": "Topshiriq shakli",
       "status": "Holat",
       "month": "Muddat oyi"
-    }
+    },
+    "subtitle": "Topshiriqlar ijrosi bo'yicha yig'ma statistika",
+    "tab": {
+      "organization": "Tashkilotlar kesimida",
+      "executor": "Ijrochilar kesimida"
+    },
+    "moreCuts": "Boshqa kesim",
+    "ofThem": "Shundan"
   },
   "tasksExtra": {
     "export": "Excelga eksport",
@@ -670,7 +678,8 @@
       "waiting": "Ulanishni kutyapmiz…",
       "unlink": "Uzish",
       "confirmUnlink": "Telegram uzilsinmi? Bildirishnomalar faqat tizimda qoladi."
-    }
+    },
+    "subtitle": "Shaxsiy ma'lumotlar, til va bildirishnoma sozlamalari"
   },
   "dev": {
     "title": "Tezkor kirish — faqat sinov uchun",

@@ -3,11 +3,14 @@ import clsx from 'clsx'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api/client'
-import { Card, Field, FilterSelect, QueryState, inputClass } from '@/components/ui'
+import { Icon } from '@/components/icons'
+import { FilterSelect, PageHead, QueryState } from '@/components/ui'
 
 import { SharedFilterBar, qs, useSharedFilters } from './filters'
 
 const GROUPS = ['unit', 'executor', 'organization', 'docType', 'taskType', 'form', 'status', 'month'] as const
+// The two cuts the prototype offers as tabs; the others stay one choice away.
+const TABS = ['organization', 'executor'] as const
 
 type Counts = { total: number; done: number; doneLate: number; inProgress: number; overdue: number; percent: number }
 type Svod = { groupNames: string[]; rows: (Counts & { keys: string[]; subtotal: boolean })[]; total: Counts; filters: string }
@@ -15,8 +18,8 @@ type Svod = { groupNames: string[]; rows: (Counts & { keys: string[]; subtotal: 
 /** The svod for the Chairman (BR-062): grouped counts on screen, and the same as an A4-ready Excel file. */
 export function SvodPage() {
   const { t, i18n } = useTranslation()
-  const { params, shared, set } = useSharedFilters()
-  const g1 = params.get('g1') ?? 'unit'
+  const { params, shared, set, setMany } = useSharedFilters()
+  const g1 = params.get('g1') ?? 'organization'
   const g2 = params.get('g2') ?? ''
   const status = params.get('status') ?? ''
   const query = qs(shared, status && `status=${status}`, `groupBy=${[g1, g2].filter(Boolean).join(',')}`)
@@ -26,94 +29,140 @@ export function SvodPage() {
     queryFn: () => api.get<Svod>(`/reports/svod?${query}`),
     placeholderData: keepPreviousData,
   })
+  const d = svod.data
+  const names = d?.groupNames.length ?? 1
 
-  const groupSelect = (key: string, value: string, allowNone: boolean, exclude: string) => (
-    <select className={inputClass} value={value} onChange={(e) => set(key, e.target.value)}>
-      {allowNone && <option value="">{t('svod.none')}</option>}
-      {GROUPS.filter((g) => g !== exclude).map((g) => (
-        <option key={g} value={g}>
-          {t(`svod.group.${g}`)}
-        </option>
-      ))}
-    </select>
+  const num = (k: string, v: number, text: string | number = v) => <td className={clsx('ov-v', `ov-${k}`, !v && 'zero')}>{text}</td>
+  const cells = (c: Counts) => (
+    <>
+      {num('all', c.total)}
+      {num('ok', c.done)}
+      {num('today', c.doneLate)}
+      {num('ip', c.inProgress)}
+      {num('od', c.overdue)}
+      {num('all', c.percent, c.percent.toFixed(1))}
+    </>
   )
-  const n = (v: number) => <td className="text-right tabular-nums">{v}</td>
+  const others = GROUPS.filter((g) => !(TABS as readonly string[]).includes(g))
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="stack">
+      <PageHead title={t('nav.svod')} sub={d ? `${t('svod.subtitle')} · ${d.filters}` : t('svod.subtitle')} img="list" />
+      <hr className="ph-hr" />
       <SharedFilterBar
         extra={
           <FilterSelect
             label={t('tasks.col.status')}
+            icon="status"
             value={status}
             onChange={(v) => set('status', v)}
             options={(['IN_PROGRESS', 'OVERDUE', 'DONE'] as const).map((s) => ({ value: s, label: t(`status.${s}`) }))}
           />
         }
       />
-      <Card
-        title={t('svod.title')}
-        actions={
-          // A page navigation: the browser downloads the file with the session cookie.
-          <a href={`/api/v1/reports/svod.xlsx?${qs(query, `lang=${i18n.language}`)}`} className="inline-flex h-8 items-center rounded-control bg-primary-dark px-3 text-sm text-white hover:bg-primary">
-            {t('svod.download')}
-          </a>
-        }
-      >
-        <div className="mb-3 grid max-w-xl gap-3 md:grid-cols-2">
-          <Field label={t('svod.group1')}>{groupSelect('g1', g1, false, g2)}</Field>
-          <Field label={t('svod.group2')}>{groupSelect('g2', g2, true, g1)}</Field>
-        </div>
-        {svod.data && <p className="mb-3 text-sm text-muted">{t('svod.conditions', { text: svod.data.filters })}</p>}
-        <QueryState loading={svod.isLoading} error={svod.error} onRetry={() => void svod.refetch()} />
-        {svod.data && (
-          <div className={clsx('overflow-x-auto', svod.isFetching && 'opacity-60')}>
-            <table className="grid-table">
-              <thead>
-                <tr>
-                  {svod.data.groupNames.map((g) => (
-                    <th key={g}>{g}</th>
-                  ))}
-                  <th>{t('svod.total')}</th>
-                  <th>{t('svod.done')}</th>
-                  <th>{t('svod.late')}</th>
-                  <th>{t('svod.inProgress')}</th>
-                  <th>{t('svod.overdue')}</th>
-                  <th>{t('svod.percent')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {svod.data.rows.map((r, i) => (
-                  <tr key={i} className={clsx(r.subtotal && 'font-semibold [&>td]:!bg-th-grey')}>
-                    {r.subtotal ? (
-                      <td colSpan={svod.data.groupNames.length}>
-                        {r.keys[0]} — {t('svod.subtotal')}
-                      </td>
-                    ) : (
-                      r.keys.map((k, j) => <td key={j}>{k}</td>)
-                    )}
-                    {n(r.total)}
-                    {n(r.done)}
-                    {n(r.doneLate)}
-                    {n(r.inProgress)}
-                    {n(r.overdue)}
-                    <td className="text-right tabular-nums">{r.percent.toFixed(1)}</td>
-                  </tr>
-                ))}
-                <tr className="font-semibold [&>td]:!bg-total">
-                  <td colSpan={svod.data.groupNames.length}>{t('svod.grand')}</td>
-                  {n(svod.data.total.total)}
-                  {n(svod.data.total.done)}
-                  {n(svod.data.total.doneLate)}
-                  {n(svod.data.total.inProgress)}
-                  {n(svod.data.total.overdue)}
-                  <td className="text-right tabular-nums">{svod.data.total.percent.toFixed(1)}</td>
-                </tr>
-              </tbody>
-            </table>
+      <section className="card tcard tfg ov-card rp-card">
+        <div className="hd">
+          <h2>{t('dash.ov.title')}</h2>
+          <div className="acts">
+            <div role="radiogroup" aria-label={t('svod.group1')} className="seg">
+              {TABS.map((g) => (
+                <button key={g} type="button" role="radio" aria-checked={g1 === g} onClick={() => setMany({ g1: g, g2: g2 === g ? '' : g2 })}>
+                  {t(`svod.tab.${g}`)}
+                </button>
+              ))}
+            </div>
+            <FilterSelect
+              label={t('svod.moreCuts')}
+              icon="unit"
+              value={(TABS as readonly string[]).includes(g1) ? '' : g1}
+              onChange={(v) => setMany({ g1: v || 'organization', g2: g2 === v ? '' : g2 })}
+              options={others.map((g) => ({ value: g, label: t(`svod.group.${g}`) }))}
+            />
+            <FilterSelect
+              label={t('svod.group2')}
+              icon="grid4"
+              value={g2}
+              onChange={(v) => set('g2', v)}
+              options={GROUPS.filter((g) => g !== g1).map((g) => ({ value: g, label: t(`svod.group.${g}`) }))}
+            />
           </div>
+        </div>
+        <QueryState loading={svod.isLoading} error={svod.error} onRetry={() => void svod.refetch()} />
+        {d && (
+          <>
+            <div className={clsx('ox', svod.isFetching && 'opacity-60')}>
+              <table className="ov rpt">
+                <colgroup>
+                  <col className="c-no" />
+                  {d.groupNames.map((g) => (
+                    <col key={g} className="c-name" />
+                  ))}
+                  {[0, 1, 2, 3, 4, 5].map((i) => (
+                    <col key={i} className="c-val" />
+                  ))}
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th rowSpan={2}>{t('dash.ov.no')}</th>
+                    {d.groupNames.map((g) => (
+                      <th key={g} rowSpan={2} className="ov-name">
+                        {g}
+                      </th>
+                    ))}
+                    <th rowSpan={2}>{t('dash.total')}</th>
+                    <th colSpan={5} className="ov-sp">
+                      {t('svod.ofThem')}
+                    </th>
+                  </tr>
+                  <tr>
+                    <th>{t('svod.done')}</th>
+                    <th>{t('svod.late')}</th>
+                    <th>{t('svod.inProgress')}</th>
+                    <th>{t('svod.overdue')}</th>
+                    <th>{t('svod.percent')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="ov-sum">
+                    <td colSpan={names + 1}>{t('svod.grand')}</td>
+                    {cells(d.total)}
+                  </tr>
+                  {(() => {
+                    let no = 0
+                    return d.rows.map((r, i) =>
+                      r.subtotal ? (
+                        <tr key={i} className="ov-group">
+                          <td colSpan={names + 1}>
+                            {r.keys[0]} — {t('svod.subtotal')}
+                          </td>
+                          {cells(r)}
+                        </tr>
+                      ) : (
+                        <tr key={i} className="ov-row">
+                          <td className="ov-no">{++no}</td>
+                          {r.keys.map((k, j) => (
+                            <td key={j} className="ov-name">
+                              {k}
+                            </td>
+                          ))}
+                          {cells(r)}
+                        </tr>
+                      ),
+                    )
+                  })()}
+                </tbody>
+              </table>
+            </div>
+            <div className="rp-foot">
+              {/* A page navigation: the browser downloads the file with the session cookie. */}
+              <a className="btn primary" href={`/api/v1/reports/svod.xlsx?${qs(query, `lang=${i18n.language}`)}`}>
+                <Icon name="excel" />
+                {t('svod.download')}
+              </a>
+            </div>
+          </>
         )}
-      </Card>
+      </section>
     </div>
   )
 }
