@@ -1,0 +1,151 @@
+package server_test
+
+// The home page's overview table: task–executor pairs by vertical, unit and executor.
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+type cellsT struct {
+	Total, Done, InProgress, Today, Near, Overdue int64
+	ByDocType, ByForm                             map[string]int64
+}
+
+func (c cellsT) short() string {
+	return fmt.Sprintf("%d/%d/%d/%d/%d/%d", c.Total, c.Done, c.InProgress, c.Today, c.Near, c.Overdue)
+}
+
+type overviewT struct {
+	Columns struct {
+		DocTypes, Forms []struct {
+			ID          int64
+			Code, Label string
+		}
+	}
+	Total  cellsT
+	Groups []struct {
+		UnitID   int64
+		Label    string
+		HeadName *string
+		Cells    cellsT
+		Rows     []struct {
+			Kind     string
+			UnitID   int64
+			Label    string
+			External bool
+			People   []struct {
+				ID       int64
+				FullName string
+			}
+			Cells cellsT
+		}
+	}
+	Executors *struct {
+		Items []struct {
+			EmployeeID int64
+			FullName   string
+			UnitName   *string
+			External   bool
+			Cells      cellsT
+		}
+		Total int64
+	}
+}
+
+// people lists everyone shown in the groups' rows.
+func (o overviewT) people() string {
+	var out []string
+	for _, g := range o.Groups {
+		for _, r := range g.Rows {
+			for _, p := range r.People {
+				out = append(out, p.FullName)
+			}
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+func TestDashboardOverview(t *testing.T) {
+	w := newReportWorld(t)
+	g := w.giver
+
+	// Karimov is released from the shared task 1; Saidov still works on it.
+	x, _ := open(g, w.t1).ex(t, w.karimovID)
+	g.ok("POST", fmt.Sprintf("/tasks/%d/executors/%d/release", w.t1, x), nil, nil)
+
+	var o overviewT
+	g.ok("GET", "/dashboard/overview", nil, &o)
+	// Pairs: t1 Karimov (released → done) and Saidov, t2 near, t3 today, t4 overdue,
+	// t5 Karimov (Saidov is a co-executor, left out), t6 done.
+	if got := o.Total.short(); got != "7/3/3/1/1/1" {
+		t.Fatalf("total (total/done/inProgress/today/near/overdue): %s", got)
+	}
+	if o.Total.ByForm[fmt.Sprint(w.form)] != 7 || o.Total.ByDocType[fmt.Sprint(w.doc)] != 7 {
+		t.Errorf("by form / doc type: %v %v", o.Total.ByForm, o.Total.ByDocType)
+	}
+	if len(o.Columns.DocTypes) != 1 || o.Columns.DocTypes[0].ID != w.doc || len(o.Columns.Forms) != 1 || o.Columns.Forms[0].Code != "AX" {
+		t.Errorf("columns: %+v", o.Columns)
+	}
+	if o.Executors != nil {
+		t.Errorf("executors in the units view: %+v", o.Executors)
+	}
+	// The groups add up to the total.
+	var sum int64
+	for _, grp := range o.Groups {
+		var rows int64
+		for _, r := range grp.Rows {
+			rows += r.Cells.Total
+		}
+		if rows != grp.Cells.Total {
+			t.Errorf("group %s: rows add up to %d, the group says %d", grp.Label, rows, grp.Cells.Total)
+		}
+		sum += grp.Cells.Total
+	}
+	if sum != o.Total.Total {
+		t.Fatalf("groups add up to %d, total %d", sum, o.Total.Total)
+	}
+	if len(o.Groups) != 2 || o.Groups[0].UnitID != w.depA || o.Groups[1].UnitID != w.depB ||
+		o.Groups[0].HeadName == nil || *o.Groups[0].HeadName != "Heada" {
+		t.Fatalf("groups: %+v", o.Groups)
+	}
+	a, b := o.Groups[0], o.Groups[1]
+	if len(a.Rows) != 1 || a.Rows[0].Kind != "unit" || a.Rows[0].UnitID != w.structure.deptA || a.Rows[0].Cells.short() != "4/3/1/0/1/0" ||
+		len(a.Rows[0].People) != 1 || a.Rows[0].People[0].FullName != "Karimov" {
+		t.Errorf("vertical A: %+v", a.Rows)
+	}
+	if len(b.Rows) != 2 || b.Rows[0].UnitID != w.deptB || b.Rows[0].External || b.Rows[0].Cells.short() != "2/0/2/1/0/0" ||
+		b.Rows[1].UnitID != w.kadUnit || !b.Rows[1].External || b.Rows[1].Cells.short() != "1/0/0/0/0/1" {
+		t.Errorf("vertical B: %+v", b.Rows)
+	}
+
+	// By executor, paged.
+	g.ok("GET", "/dashboard/overview?view=executors&size=2", nil, &o)
+	if len(o.Groups) != 0 || o.Executors == nil || o.Executors.Total != 3 || len(o.Executors.Items) != 2 ||
+		o.Executors.Items[0].FullName != "Karimov" || o.Executors.Items[0].Cells.short() != "4/3/1/0/1/0" ||
+		o.Executors.Items[1].FullName != "Saidov" || o.Executors.Items[1].External {
+		t.Fatalf("executors page 1: %+v", o.Executors)
+	}
+	g.ok("GET", "/dashboard/overview?view=executors&size=2&page=1", nil, &o)
+	if len(o.Executors.Items) != 1 || o.Executors.Items[0].FullName != "Qodirov" || !o.Executors.Items[0].External || o.Executors.Total != 3 {
+		t.Fatalf("executors page 2: %+v", o.Executors)
+	}
+	g.fails("unknown view", "GET", "/dashboard/overview?view=salary", nil, 400, "ERR-VALIDATION")
+
+	// A deputy sees only his own vertical's people (BR-057).
+	w.headA.ok("GET", "/dashboard/overview", nil, &o)
+	if o.people() != "Karimov" || o.Total.Total != 4 || len(o.Groups) != 1 {
+		t.Errorf("head A: people %s, total %d, %d groups", o.people(), o.Total.Total, len(o.Groups))
+	}
+	w.headB.ok("GET", "/dashboard/overview", nil, &o)
+	if o.people() != "Saidov,Qodirov" || o.Total.Total != 3 {
+		t.Errorf("head B: people %s, total %d", o.people(), o.Total.Total)
+	}
+	w.headB.ok("GET", "/dashboard/overview?view=executors", nil, &o)
+	for _, it := range o.Executors.Items {
+		if it.FullName == "Karimov" {
+			t.Errorf("head B sees Karimov by executor")
+		}
+	}
+}

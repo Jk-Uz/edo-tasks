@@ -110,7 +110,8 @@
       "type": "Tasnif",
       "executors": "Ijrochilar",
       "due": "Muddat",
-      "status": "Holat"
+      "status": "Holat",
+      "form": "Topshiriq shakli"
     },
     "searchHint": "Raqam yoki matn bo'yicha",
     "f": {
@@ -128,11 +129,17 @@
         "sentAt": "yuborilgan: eskilari",
         "number": "raqam bo'yicha"
       },
-      "executorHint": "F.I.O. yoki bo'lim"
+      "executorHint": "F.I.O. yoki bo'lim",
+      "filter": "Filtr",
+      "also": "Shuningdek"
     },
     "awaitingReview": "Ko'rib chiqishni kutayotganlar",
     "toReview": "ko'rib chiqish: {{count}}",
-    "myRole": "Siz: {{role}}"
+    "myRole": "Siz: {{role}}",
+    "subtitle": "Sizga yo'llangan va siz bergan topshiriqlar",
+    "find": "Topish",
+    "noneForFilters": "Ma'lumot yo'q — filtrlarni o'zgartiring",
+    "dueRange": "Muddatlar oralig'i"
   },
   "task": {
     "content": "Topshiriq mazmuni",

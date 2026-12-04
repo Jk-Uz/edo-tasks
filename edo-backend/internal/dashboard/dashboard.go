@@ -11,6 +11,8 @@ import (
 	"context"
 	"math"
 	"net/http"
+	"sort"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -118,7 +120,8 @@ func pairs(p *auth.Principal, cond string, args *[]any) string {
 	return `
 	with t as (select t.* from task_v t where ` + cond + `),
 	     p as (select t.id, t.status, t.completed_late, x.employee_id,
-	                  coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id)) as unit_id
+	                  coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id)) as unit_id,
+	                  x.status as executor_status, t.deadline_group, t.doc_type_id, t.form_id
 	             from t join task_executor x on x.task_id = t.id and x.removed_at is null and x.role <> 'CO'
 	            where ` + view + `)`
 }
@@ -230,6 +233,475 @@ func (s *Service) ByUnit(ctx context.Context, p *auth.Principal, f task.Filter, 
 	return out, err
 }
 
+// ---- Overview («Общие показатели») ----
+
+// Cells are the figures of one row of the overview table, counted in task–executor pairs
+// (main and equal executors; co-executors left out, BR-027), so rows add up to the total.
+// A pair is done when its executor was released or the task is done; otherwise it is
+// overdue when the task is overdue, else in progress. Today and near are in-progress pairs
+// by the task's deadline group. ByDocType and ByForm are keyed by reference item id and
+// hold only non-zero counts.
+type Cells struct {
+	Total      int64            `json:"total"`
+	Done       int64            `json:"done"`
+	InProgress int64            `json:"inProgress"`
+	Today      int64            `json:"today"`
+	Near       int64            `json:"near"`
+	Overdue    int64            `json:"overdue"`
+	ByDocType  map[string]int64 `json:"byDocType"`
+	ByForm     map[string]int64 `json:"byForm"`
+}
+
+func newCells() Cells {
+	return Cells{ByDocType: map[string]int64{}, ByForm: map[string]int64{}}
+}
+
+// pairAgg is a bucket of pairs with the same executor, unit, state, deadline group, doc type and form.
+type pairAgg struct {
+	employeeID int64
+	fullName   string
+	unitID     *int64
+	state      string
+	deadline   *string
+	docType    int64
+	form       int64
+	n          int64
+}
+
+func (c *Cells) add(a pairAgg) {
+	c.Total += a.n
+	switch a.state {
+	case "DONE":
+		c.Done += a.n
+	case "OVERDUE":
+		c.Overdue += a.n
+	default:
+		c.InProgress += a.n
+		if a.deadline != nil {
+			switch *a.deadline {
+			case "TODAY":
+				c.Today += a.n
+			case "NEAR":
+				c.Near += a.n
+			}
+		}
+	}
+	c.ByDocType[strconv.FormatInt(a.docType, 10)] += a.n
+	c.ByForm[strconv.FormatInt(a.form, 10)] += a.n
+}
+
+func (c *Cells) merge(o Cells) {
+	c.Total += o.Total
+	c.Done += o.Done
+	c.InProgress += o.InProgress
+	c.Today += o.Today
+	c.Near += o.Near
+	c.Overdue += o.Overdue
+	for k, v := range o.ByDocType {
+		c.ByDocType[k] += v
+	}
+	for k, v := range o.ByForm {
+		c.ByForm[k] += v
+	}
+}
+
+// RefColumn is one doc-type or form column of the overview table.
+type RefColumn struct {
+	ID    int64  `json:"id"`
+	Code  string `json:"code"`
+	Label string `json:"label"`
+}
+
+type OverviewColumns struct {
+	DocTypes []RefColumn `json:"docTypes"`
+	Forms    []RefColumn `json:"forms"`
+}
+
+type Person struct {
+	ID       int64  `json:"id"`
+	FullName string `json:"fullName"`
+}
+
+// OverviewRow is one row of a group: "direct" (people working in the group's unit itself)
+// or "unit" (a sub-unit, or a subordinate organisation the group curates, with everything below it).
+type OverviewRow struct {
+	Kind     string   `json:"kind"`
+	UnitID   int64    `json:"unitId"`
+	Label    string   `json:"label,omitempty"`
+	External bool     `json:"external"`
+	People   []Person `json:"people"`
+	Cells    Cells    `json:"cells"`
+}
+
+type OverviewGroup struct {
+	UnitID   int64         `json:"unitId"`
+	Label    string        `json:"label"`
+	HeadName *string       `json:"headName"`
+	Cells    Cells         `json:"cells"`
+	Rows     []OverviewRow `json:"rows"`
+}
+
+type OverviewExecutor struct {
+	EmployeeID int64   `json:"employeeId"`
+	FullName   string  `json:"fullName"`
+	UnitName   *string `json:"unitName"`
+	External   bool    `json:"external"`
+	Cells      Cells   `json:"cells"`
+}
+
+type OverviewExecutors struct {
+	Items []OverviewExecutor `json:"items"`
+	Total int64              `json:"total"`
+}
+
+type Overview struct {
+	Columns   OverviewColumns    `json:"columns"`
+	Total     Cells              `json:"total"`
+	Groups    []OverviewGroup    `json:"groups"`
+	Executors *OverviewExecutors `json:"executors"`
+}
+
+// formOrder is the order of the first form columns, as on the paper report.
+var formOrder = []string{"TAQDIMOT", "AXBOROT", "HISOBOT", "AMALIY"}
+
+const labelOf = `coalesce(nullif(%s.name ->> $1, ''), %s.name ->> 'uz')`
+
+func label(alias string) string { return sprintf(labelOf, alias, alias) }
+
+// Overview is the main table of the home page: pairs by vertical and unit (view "units")
+// or by executor (view "executors", paged).
+func (s *Service) Overview(ctx context.Context, p *auth.Principal, f task.Filter, lang, view string, page, size int) (*Overview, error) {
+	if view == "" {
+		view = "units"
+	}
+	if view != "units" && view != "executors" {
+		return nil, httpx.Invalid("view must be units or executors")
+	}
+	out := &Overview{Total: newCells(), Groups: []OverviewGroup{}}
+	var err error
+	if out.Columns, err = s.overviewColumns(ctx, lang); err != nil {
+		return nil, err
+	}
+
+	args := []any{}
+	cond, err := s.tasks.Where(ctx, p, f, &args)
+	if err != nil {
+		return nil, err
+	}
+	with := pairs(p, cond, &args)
+	rows, err := s.pool.Query(ctx, with+`
+		select t.employee_id, e.full_name, t.unit_id,
+		       case when t.executor_status = 'RELEASED' or t.status = 'DONE' then 'DONE'
+		            when t.status = 'OVERDUE' then 'OVERDUE'
+		            else 'IN_PROGRESS' end as state,
+		       t.deadline_group, t.doc_type_id, t.form_id, count(*)
+		  from p t join employee e on e.id = t.employee_id
+		 group by 1, 2, 3, 4, 5, 6, 7`, args...)
+	if err != nil {
+		return nil, err
+	}
+	aggs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (a pairAgg, err error) {
+		err = r.Scan(&a.employeeID, &a.fullName, &a.unitID, &a.state, &a.deadline, &a.docType, &a.form, &a.n)
+		return
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range aggs {
+		out.Total.add(a)
+	}
+	if view == "executors" {
+		out.Executors, err = s.overviewExecutors(ctx, lang, aggs, page, size)
+	} else {
+		out.Groups, err = s.overviewGroups(ctx, lang, aggs)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Service) overviewColumns(ctx context.Context, lang string) (OverviewColumns, error) {
+	var out OverviewColumns
+	rows, err := s.pool.Query(ctx, `
+		select r.id, r.code, `+label("r")+`, r.kind
+		  from reference_item r
+		 where r.active and r.kind in ('DOC_TYPE', 'TASK_FORM')
+		 order by r.kind, case when r.kind = 'TASK_FORM' then array_position($2::text[], r.code) end nulls last, r.sort_order, r.id`, lang, formOrder)
+	if err != nil {
+		return out, err
+	}
+	out.DocTypes, out.Forms = []RefColumn{}, []RefColumn{}
+	var c RefColumn
+	var kind string
+	_, err = pgx.ForEachRow(rows, []any{&c.ID, &c.Code, &c.Label, &kind}, func() error {
+		if kind == "DOC_TYPE" {
+			out.DocTypes = append(out.DocTypes, c)
+		} else {
+			out.Forms = append(out.Forms, c)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// overviewGroups lays the pairs out by vertical: one group per unit right under a root
+// unit of the main organisation, then one per root unit (its own people only). A group's
+// rows are its own people, each sub-unit, and each subordinate organisation it curates.
+func (s *Service) overviewGroups(ctx context.Context, lang string, aggs []pairAgg) ([]OverviewGroup, error) {
+	type unitRef struct {
+		id, parent int64
+		label      string
+		external   bool
+	}
+	// Roots, groups, and the rows' units, in display order.
+	rows, err := s.pool.Query(ctx, `
+		with roots as (select u.* from org_unit u join organization o on o.id = u.organization_id
+		                where o.parent_id is null and u.parent_id is null),
+		     groups as (select u.* from org_unit u join roots r on r.id = u.parent_id)
+		select 0 as lvl, r.id, 0::bigint, `+label("r")+`, false, r.sort_order, r.id, 0, 0::bigint
+		  from roots r
+		union all
+		select 1, g.id, g.parent_id, `+label("g")+`, false, r.sort_order, r.id, g.sort_order, g.id
+		  from groups g join roots r on r.id = g.parent_id
+		union all
+		select 2, c.id, c.parent_id, `+label("c")+`, false, c.sort_order, c.id, 0, 0
+		  from org_unit c join groups g on g.id = c.parent_id
+		union all
+		select 3, u.id, o.curator_unit_id, `+label("u")+`, true, u.sort_order, o.id, 0, 0
+		  from organization o join groups g on g.id = o.curator_unit_id
+		  join org_unit u on u.organization_id = o.id and u.parent_id is null
+		 order by 1, 6, 7, 8, 9`, lang)
+	if err != nil {
+		return nil, err
+	}
+	var roots, groups, children, curated []unitRef
+	var lvl int
+	var u unitRef
+	var s1, s2, s3 int64
+	_, err = pgx.ForEachRow(rows, []any{&lvl, &u.id, &u.parent, &u.label, &u.external, &s1, &s2, &s3, new(int64)}, func() error {
+		switch lvl {
+		case 0:
+			roots = append(roots, u)
+		case 1:
+			groups = append(groups, u)
+		case 2:
+			children = append(children, u)
+		default:
+			curated = append(curated, u)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Which pair units fall in the scope of each row unit.
+	units := map[int64]bool{}
+	for _, a := range aggs {
+		if a.unitID != nil {
+			units[*a.unitID] = true
+		}
+	}
+	unitIDs := make([]int64, 0, len(units))
+	for id := range units {
+		unitIDs = append(unitIDs, id)
+	}
+	scopeIDs := []int64{}
+	for _, c := range append(append([]unitRef{}, children...), curated...) {
+		scopeIDs = append(scopeIDs, c.id)
+	}
+	inScope := map[int64]map[int64]bool{}
+	if len(unitIDs) > 0 && len(scopeIDs) > 0 {
+		rows, err = s.pool.Query(ctx, `
+			select s.id, u.id from unnest($1::bigint[]) s(id) cross join unnest($2::bigint[]) u(id)
+			 where edo_unit_in_scope(u.id, s.id)`, scopeIDs, unitIDs)
+		if err != nil {
+			return nil, err
+		}
+		var sid, uid int64
+		_, err = pgx.ForEachRow(rows, []any{&sid, &uid}, func() error {
+			if inScope[sid] == nil {
+				inScope[sid] = map[int64]bool{}
+			}
+			inScope[sid][uid] = true
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// Heads of the groups: an active employee working in the unit with a valid HEAD role.
+	groupIDs := []int64{}
+	for _, g := range append(append([]unitRef{}, groups...), roots...) {
+		groupIDs = append(groupIDs, g.id)
+	}
+	heads := map[int64]string{}
+	rows, err = s.pool.Query(ctx, `
+		select distinct on (u.id) u.id, e.full_name
+		  from unnest($1::bigint[]) u(id)
+		  join employee e on e.status = 'ACTIVE' and edo_employee_unit(e.id) = u.id
+		  join role_assignment ra on ra.employee_id = e.id and ra.role = 'HEAD'
+		       and (ra.valid_from is null or ra.valid_from <= edo_today())
+		       and (ra.valid_to is null or ra.valid_to >= edo_today())
+		 order by u.id, (ra.scope_unit_id = u.id) desc nulls last, e.full_name, e.id`, groupIDs)
+	if err != nil {
+		return nil, err
+	}
+	var hid int64
+	var hname string
+	if _, err = pgx.ForEachRow(rows, []any{&hid, &hname}, func() error { heads[hid] = hname; return nil }); err != nil {
+		return nil, err
+	}
+
+	row := func(kind string, ref unitRef, match func(unit int64) bool) *OverviewRow {
+		r := &OverviewRow{Kind: kind, UnitID: ref.id, External: ref.external, Cells: newCells(), People: []Person{}}
+		if kind != "direct" {
+			r.Label = ref.label
+		}
+		per := map[int64]*struct {
+			Person
+			n int64
+		}{}
+		for _, a := range aggs {
+			if a.unitID == nil || !match(*a.unitID) {
+				continue
+			}
+			r.Cells.add(a)
+			if per[a.employeeID] == nil {
+				per[a.employeeID] = &struct {
+					Person
+					n int64
+				}{Person: Person{a.employeeID, a.fullName}}
+			}
+			per[a.employeeID].n += a.n
+		}
+		if r.Cells.Total == 0 {
+			return nil
+		}
+		list := make([]*struct {
+			Person
+			n int64
+		}, 0, len(per))
+		for _, v := range per {
+			list = append(list, v)
+		}
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].n != list[j].n {
+				return list[i].n > list[j].n
+			}
+			if list[i].FullName != list[j].FullName {
+				return list[i].FullName < list[j].FullName
+			}
+			return list[i].ID < list[j].ID
+		})
+		for _, v := range list {
+			r.People = append(r.People, v.Person)
+		}
+		return r
+	}
+	direct := func(g unitRef) *OverviewRow {
+		return row("direct", g, func(unit int64) bool { return unit == g.id })
+	}
+	scoped := func(c unitRef) *OverviewRow {
+		return row("unit", c, func(unit int64) bool { return inScope[c.id][unit] })
+	}
+
+	out := []OverviewGroup{}
+	emit := func(g unitRef, rs []*OverviewRow) {
+		grp := OverviewGroup{UnitID: g.id, Label: g.label, Cells: newCells(), Rows: []OverviewRow{}}
+		if h, ok := heads[g.id]; ok {
+			grp.HeadName = &h
+		}
+		for _, r := range rs {
+			if r != nil {
+				grp.Rows = append(grp.Rows, *r)
+				grp.Cells.merge(r.Cells)
+			}
+		}
+		if len(grp.Rows) > 0 {
+			out = append(out, grp)
+		}
+	}
+	for _, g := range groups {
+		rs := []*OverviewRow{direct(g)}
+		for _, c := range children {
+			if c.parent == g.id {
+				rs = append(rs, scoped(c))
+			}
+		}
+		for _, c := range curated {
+			if c.parent == g.id {
+				rs = append(rs, scoped(c))
+			}
+		}
+		emit(g, rs)
+	}
+	for _, r := range roots {
+		emit(r, []*OverviewRow{direct(r)})
+	}
+	return out, nil
+}
+
+// overviewExecutors is one row per executor, most pairs first, paged.
+func (s *Service) overviewExecutors(ctx context.Context, lang string, aggs []pairAgg, page, size int) (*OverviewExecutors, error) {
+	by := map[int64]*OverviewExecutor{}
+	for _, a := range aggs {
+		x := by[a.employeeID]
+		if x == nil {
+			x = &OverviewExecutor{EmployeeID: a.employeeID, FullName: a.fullName, Cells: newCells()}
+			by[a.employeeID] = x
+		}
+		x.Cells.add(a)
+	}
+	all := make([]*OverviewExecutor, 0, len(by))
+	for _, x := range by {
+		all = append(all, x)
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].Cells.Total != all[j].Cells.Total {
+			return all[i].Cells.Total > all[j].Cells.Total
+		}
+		if all[i].FullName != all[j].FullName {
+			return all[i].FullName < all[j].FullName
+		}
+		return all[i].EmployeeID < all[j].EmployeeID
+	})
+	out := &OverviewExecutors{Items: []OverviewExecutor{}, Total: int64(len(all))}
+	from := page * size
+	if from >= len(all) {
+		return out, nil
+	}
+	pageRows := all[from:min(from+size, len(all))]
+	ids := make([]int64, len(pageRows))
+	for i, x := range pageRows {
+		ids[i] = x.EmployeeID
+	}
+	rows, err := s.pool.Query(ctx, `
+		select e.id, `+label("u")+`,
+		       coalesce(u.organization_id <> (select id from organization where parent_id is null), false)
+		  from employee e left join org_unit u on u.id = edo_employee_unit(e.id)
+		 where e.id = any($2::bigint[])`, lang, ids)
+	if err != nil {
+		return nil, err
+	}
+	var id int64
+	var unitName *string
+	var external bool
+	_, err = pgx.ForEachRow(rows, []any{&id, &unitName, &external}, func() error {
+		by[id].UnitName, by[id].External = unitName, external
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range pageRows {
+		out.Items = append(out.Items, *x)
+	}
+	return out, nil
+}
+
 // ---- HTTP ----
 
 type Handler struct{ svc *Service }
@@ -254,6 +726,15 @@ func (h *Handler) Routes(r chi.Router) {
 				size = 10
 			}
 			out, err := h.svc.ByExecutor(r.Context(), auth.PrincipalFrom(r.Context()), task.FilterFromQuery(r), i18n.LangFrom(r.Context()), size)
+			httpx.Write(w, r, out, err)
+		})
+		r.Get("/overview", func(w http.ResponseWriter, r *http.Request) {
+			view := r.URL.Query().Get("view")
+			page, size := httpx.Page(r)
+			if r.URL.Query().Get("size") == "" {
+				size = 10
+			}
+			out, err := h.svc.Overview(r.Context(), auth.PrincipalFrom(r.Context()), task.FilterFromQuery(r), i18n.LangFrom(r.Context()), view, page, size)
 			httpx.Write(w, r, out, err)
 		})
 		r.Get("/by-unit", func(w http.ResponseWriter, r *http.Request) {
