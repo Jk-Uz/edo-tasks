@@ -122,14 +122,15 @@ export function Donut({ summary, href }: { summary: Summary; href: (f: TileFilte
     return [DONUT_C + DONUT_R * Math.cos(r), DONUT_C + DONUT_R * Math.sin(r)] as const
   }
   const pct = (v: number) => `${Math.round((v / total) * 100)}%`
-  let a0 = 0
+  // Where each segment starts: the sum of the segments before it.
+  const starts = items.map((_, i) => items.slice(0, i).reduce((a, y) => a + (y.value / total) * 360, 0))
   const segs = items.map((x, i) => {
     const sweep = (x.value / total) * 360
+    const a0 = starts[i]!
     const [x1, y1] = pt(a0 + gap)
     const [x2, y2] = pt(a0 + sweep - gap)
     const [tx, ty] = pt(a0 + sweep / 2)
     const seg = { x, i, sweep, d: `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${DONUT_R} ${DONUT_R} 0 ${sweep - 2 * gap > 180 ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`, tx, ty }
-    a0 += sweep
     return seg
   })
   const cur = hover === null ? null : items[hover]

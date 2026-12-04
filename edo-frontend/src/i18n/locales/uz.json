@@ -354,7 +354,8 @@
         "SPECIALIST": "Mutaxassis",
         "ASSISTANT": "Yordamchi"
       },
-      "overStaff": "shtatdan oshgan"
+      "overStaff": "shtatdan oshgan",
+      "notInStaff": "shtatga kirmaydi"
     },
     "emp": {
       "fullName": "F.I.O.",
@@ -396,7 +397,8 @@
       "hasPassword": "parol bor",
       "noPassword": "faqat SSO",
       "personal": "Shaxsiy ma'lumotlar",
-      "locale": "Til"
+      "locale": "Til",
+      "dismissTitle": "Xodim ishdan bo'shatilsinmi?"
     },
     "set": {
       "app.timezone": "Vaqt mintaqasi",
@@ -422,7 +424,8 @@
       "enabled": "Yoqilgan",
       "callback": "SSO tomonida ro'yxatga olinadigan manzil",
       "secretHint": "Maxfiy qiymat ko'rsatilmaydi; ******** qoldirilsa, saqlangan qiymat o'zgarmaydi.",
-      "badJson": "Sozlama to'g'ri JSON emas"
+      "badJson": "Sozlama to'g'ri JSON emas",
+      "disabled": "O'chirilgan"
     },
     "logo": {
       "title": "Logotip",
@@ -497,13 +500,16 @@
         "units": "Birliklar: {{count}}",
         "types": "Yangi turlar: {{count}} (bori: {{existing}})",
         "positions": "Yangi lavozimlar: {{count}} (bori: {{existing}})"
-      }
+      },
+      "confirmTitle": "Tuzilma yuklansinmi?",
+      "confirmText": "Buni faqat bir marta qilish mumkin."
     },
     "lateTo": {
       "EXECUTORS": "Ijrochilar (natijani hali yubormaganlar, har kuni)",
       "GIVER": "Topshiriq beruvchi (kunlik jamlama)",
       "HEADS": "Rahbarlar — o'z vertikali bo'yicha (kunlik jamlama)"
-    }
+    },
+    "sub": "Ma'lumotnomalar, tuzilma, xodimlar va tizim sozlamalari"
   },
   "dash": {
     "title": "Asosiy oyna",

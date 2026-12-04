@@ -18,9 +18,9 @@ export function LogoCard() {
 
   return (
     <Card title={t('admin.logo.title')}>
-      <div className="flex flex-wrap items-center gap-4">
+      <div className="row gap-4">
         <div className="flex h-16 w-40 items-center justify-center rounded-control border border-dashed border-line bg-page">
-          {logo ? <img src={logo} alt={t('admin.logo.title')} className="max-h-14 max-w-36 object-contain" /> : <span className="text-xs text-muted">{t('admin.logo.none')}</span>}
+          {logo ? <img src={logo} alt={t('admin.logo.title')} className="max-h-14 max-w-36 object-contain" /> : <span className="small muted">{t('admin.logo.none')}</span>}
         </div>
         <input
           ref={input}
@@ -33,7 +33,7 @@ export function LogoCard() {
             e.target.value = ''
           }}
         />
-        <Button variant="primary" disabled={upload.isPending} onClick={() => input.current?.click()}>
+        <Button disabled={upload.isPending} onClick={() => input.current?.click()}>
           {t('admin.logo.upload')}
         </Button>
         {logo && (
@@ -41,7 +41,7 @@ export function LogoCard() {
             {t('admin.logo.remove')}
           </Button>
         )}
-        <span className="text-xs text-muted">{t('admin.logo.hint')}</span>
+        <span className="small muted">{t('admin.logo.hint')}</span>
       </div>
       <div className="mt-2 empty:hidden">
         <ErrorNote error={upload.error ?? remove.error} />

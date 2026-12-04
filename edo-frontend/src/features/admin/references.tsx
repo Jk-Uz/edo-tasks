@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api/client'
-import { Button, Card, ErrorNote, Field, Modal, QueryState, inputClass } from '@/components/ui'
+import { Button, Card, ErrorNote, Field, QueryState, inputClass } from '@/components/ui'
 
-import { ActivePill, Check, NameFields, type Names, Tabs, cleanNames } from './common'
+import { ActivePill, Ask, Check, FormModal, NameFields, type Names, Tabs, cleanNames } from './common'
 
 const LISTS = ['doc-types', 'task-types', 'task-forms', 'org-types', 'unit-types'] as const
 type List = (typeof LISTS)[number]
@@ -19,6 +19,8 @@ export function ReferencesPage() {
   const qc = useQueryClient()
   const [list, setList] = useState<List>('doc-types')
   const [editing, setEditing] = useState<Draft | null>(null)
+  const [deleting, setDeleting] = useState<Item | null>(null)
+  const [showInactive, setShowInactive] = useState(false)
 
   const key = ['admin', 'references', list, i18n.language]
   const items = useQuery({ queryKey: key, queryFn: () => api.get<Item[]>(`/references/${list}/?all=true`) })
@@ -38,16 +40,13 @@ export function ReferencesPage() {
   })
   const remove = useMutation({ mutationFn: (id: number) => api.del(`/references/${list}/${id}`), onSuccess: refresh })
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (editing) save.mutate(editing)
-  }
+  const visible = items.data?.filter((it) => showInactive || it.active)
 
   return (
     <Card
       title={t('admin.section.references')}
       actions={
-        <Button variant="primary" onClick={() => setEditing({ code: '', name: {}, active: true, sortOrder: (items.data?.length ?? 0) + 1, numberTemplate: '' })}>
+        <Button variant="primary" onClick={() => (save.reset(), setEditing({ code: '', name: {}, active: true, sortOrder: (items.data?.length ?? 0) + 1, numberTemplate: '' }))}>
           {t('admin.add')}
         </Button>
       }
@@ -60,11 +59,12 @@ export function ReferencesPage() {
         }}
         items={LISTS.map((l) => ({ key: l, label: t(`admin.ref.${l}`) }))}
       />
-      <QueryState loading={items.isLoading} error={items.error} empty={items.data?.length === 0} onRetry={() => void items.refetch()} />
+      <Check className="mb-3" label={t('admin.showInactive')} checked={showInactive} onChange={setShowInactive} />
+      <QueryState loading={items.isLoading} error={items.error} empty={visible?.length === 0} onRetry={() => void items.refetch()} />
       <ErrorNote error={remove.error} />
-      {!!items.data?.length && (
-        <div className="overflow-x-auto">
-          <table className="grid-table">
+      {!!visible?.length && (
+        <div className="ox">
+          <table className="gt">
             <thead>
               <tr>
                 <th>{t('admin.code')}</th>
@@ -76,21 +76,21 @@ export function ReferencesPage() {
               </tr>
             </thead>
             <tbody>
-              {items.data.map((it) => (
+              {visible.map((it) => (
                 <tr key={it.id}>
-                  <td className="font-medium">{it.code}</td>
+                  <td>{it.code}</td>
                   <td>{it.label}</td>
-                  {list === 'doc-types' && <td className="text-muted">{it.numberTemplate}</td>}
-                  <td>{it.sortOrder}</td>
+                  {list === 'doc-types' && <td>{it.numberTemplate}</td>}
+                  <td className="num">{it.sortOrder}</td>
                   <td>
                     <ActivePill active={it.active} />
                   </td>
                   <td>
-                    <div className="flex gap-3">
-                      <Button variant="link" onClick={() => setEditing({ ...it, numberTemplate: it.numberTemplate ?? '' })}>
+                    <div className="row gap-3">
+                      <Button variant="link" onClick={() => (save.reset(), setEditing({ ...it, numberTemplate: it.numberTemplate ?? '' }))}>
                         {t('admin.edit')}
                       </Button>
-                      <Button variant="link" disabled={remove.isPending} onClick={() => window.confirm(t('admin.confirmDelete')) && remove.mutate(it.id)}>
+                      <Button variant="link" disabled={remove.isPending} onClick={() => setDeleting(it)}>
                         {t('admin.delete')}
                       </Button>
                     </div>
@@ -102,31 +102,39 @@ export function ReferencesPage() {
         </div>
       )}
 
+      {deleting && (
+        <Ask
+          danger
+          title={t('admin.confirmDelete')}
+          text={`${deleting.code} — ${deleting.label}`}
+          okText={t('admin.delete')}
+          onClose={() => setDeleting(null)}
+          onOk={() => remove.mutate(deleting.id)}
+        />
+      )}
+
       {editing && (
-        <Modal title={`${t(`admin.ref.${list}`)} — ${editing.id ? editing.code : t('admin.add')}`} onClose={() => setEditing(null)}>
-          <form onSubmit={submit} className="flex flex-col gap-3">
-            <Field label={t('admin.code')}>
-              <input className={inputClass} value={editing.code} disabled={!!editing.id} required onChange={(e) => setEditing({ ...editing, code: e.target.value })} />
+        <FormModal
+          title={`${t(`admin.ref.${list}`)} — ${editing.id ? editing.code : t('admin.add')}`}
+          onClose={() => setEditing(null)}
+          onSubmit={() => save.mutate(editing)}
+          pending={save.isPending}
+          error={save.error}
+        >
+          <Field label={t('admin.code')}>
+            <input className={inputClass} value={editing.code} disabled={!!editing.id} required onChange={(e) => setEditing({ ...editing, code: e.target.value })} />
+          </Field>
+          <NameFields label={t('admin.name')} value={editing.name} onChange={(name) => setEditing({ ...editing, name })} />
+          {list === 'doc-types' && (
+            <Field label={t('admin.ref.numberTemplate')}>
+              <input className={inputClass} value={editing.numberTemplate} placeholder={t('admin.ref.templateHint')} onChange={(e) => setEditing({ ...editing, numberTemplate: e.target.value })} />
             </Field>
-            <NameFields label={t('admin.name')} value={editing.name} onChange={(name) => setEditing({ ...editing, name })} />
-            {list === 'doc-types' && (
-              <Field label={t('admin.ref.numberTemplate')}>
-                <input className={inputClass} value={editing.numberTemplate} placeholder={t('admin.ref.templateHint')} onChange={(e) => setEditing({ ...editing, numberTemplate: e.target.value })} />
-              </Field>
-            )}
-            <Field label={t('admin.order')}>
-              <input type="number" className={inputClass} value={editing.sortOrder} onChange={(e) => setEditing({ ...editing, sortOrder: Number(e.target.value) })} />
-            </Field>
-            <Check label={t('admin.active')} checked={editing.active} onChange={(active) => setEditing({ ...editing, active })} />
-            <ErrorNote error={save.error} />
-            <div className="flex justify-end gap-2">
-              <Button onClick={() => setEditing(null)}>{t('app.cancel')}</Button>
-              <Button type="submit" variant="primary" disabled={save.isPending}>
-                {t('app.save')}
-              </Button>
-            </div>
-          </form>
-        </Modal>
+          )}
+          <Field label={t('admin.order')}>
+            <input type="number" className={inputClass} value={editing.sortOrder} onChange={(e) => setEditing({ ...editing, sortOrder: Number(e.target.value) })} />
+          </Field>
+          <Check label={t('admin.active')} checked={editing.active} onChange={(active) => setEditing({ ...editing, active })} />
+        </FormModal>
       )}
     </Card>
   )

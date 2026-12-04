@@ -42,20 +42,20 @@ export function AuditPage() {
 
   return (
     <Card title={t('admin.section.audit')}>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="row mb-3">
         <FilterSelect label={t('admin.audit.action')} value={action} onChange={(v) => reset(setAction)(v)} options={actions.data?.map((a) => ({ value: a, label: actionName(a) }))} />
-        <span className="flex items-center gap-1.5 text-sm">
-          <span className="whitespace-nowrap text-muted">{t('admin.audit.at')}</span>
-          <DateInput className="w-40" aria-label={t('dash.from')} value={from} onChange={(value) => reset(setFrom)(value)} />
-          <span className="text-muted">—</span>
-          <DateInput className="w-40" aria-label={t('dash.to')} value={to} onChange={(value) => reset(setTo)(value)} />
+        <span className="fsel">
+          <span>{t('admin.audit.at')}</span>
+          <DateInput className="date" aria-label={t('dash.from')} value={from} onChange={(value) => reset(setFrom)(value)} />
+          <span className="muted">—</span>
+          <DateInput className="date" aria-label={t('dash.to')} value={to} onChange={(value) => reset(setTo)(value)} />
         </span>
       </div>
       <QueryState loading={list.isLoading} error={list.error} empty={list.data?.items.length === 0} onRetry={() => void list.refetch()} />
       {!!list.data?.items.length && (
         <>
-          <div className="overflow-x-auto">
-            <table className="grid-table">
+          <div className="ox">
+            <table className="gt">
               <thead>
                 <tr>
                   <th>{t('admin.audit.at')}</th>
@@ -70,13 +70,13 @@ export function AuditPage() {
                 {list.data.items.map((l) => (
                   <tr key={l.id}>
                     <td className="whitespace-nowrap">{formatDateTime(l.at)}</td>
-                    <td>{l.actor ?? <span className="text-muted">{t('admin.audit.system')}</span>}</td>
+                    <td>{l.actor ?? <span className="muted">{t('admin.audit.system')}</span>}</td>
                     <td className="font-medium whitespace-nowrap" title={l.action}>
                       {actionName(l.action)}
                     </td>
-                    <td className="text-muted">{[l.objectType && t(`admin.audit.objects.${l.objectType}`, l.objectType), l.objectId].filter(Boolean).join(' #')}</td>
-                    <td className="text-muted">{l.ip}</td>
-                    <td className="max-w-md font-mono text-xs break-all text-muted">{Object.keys(l.details ?? {}).length ? JSON.stringify(l.details) : ''}</td>
+                    <td className="muted">{[l.objectType && t(`admin.audit.objects.${l.objectType}`, l.objectType), l.objectId].filter(Boolean).join(' #')}</td>
+                    <td className="small">{l.ip}</td>
+                    <td className="small max-w-md font-mono break-all">{Object.keys(l.details ?? {}).length ? JSON.stringify(l.details) : ''}</td>
                   </tr>
                 ))}
               </tbody>

@@ -1,13 +1,15 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, type ReactNode, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 
 import { api, query } from '@/api/client'
-import { Button, Card, ErrorNote, Field, FilterSelect, Modal, Pager, Pill, QueryState, formatDate, inputClass } from '@/components/ui'
+import { Button, Card, Crumbs, ErrorNote, Field, FilterSelect, Pager, Pill, QueryState, formatDate, inputClass } from '@/components/ui'
+import { Icon } from '@/components/icons'
 import { DateInput } from '@/components/date-input'
 import { LANGUAGES } from '@/i18n'
 
+import { Ask, Check, FormModal } from './common'
 import { indent, useOrgData, useUnits } from './structure'
 
 type Employee = {
@@ -47,9 +49,10 @@ export function EmployeesPage() {
 
   return (
     <Card title={t('admin.section.employees')} actions={<Button variant="primary" onClick={() => setAdding(true)}>{t('admin.add')}</Button>}>
-      <div className="mb-3 flex flex-wrap gap-2">
-        <input
-          className={inputClass + ' max-w-72'}
+      <div className="row mb-3">
+        <label className="srch">
+          <Icon name="search" />
+          <input
           placeholder={t('admin.emp.search')}
           aria-label={t('app.search')}
           onKeyDown={(e) => {
@@ -62,9 +65,11 @@ export function EmployeesPage() {
             setQ(e.target.value)
             setPage(0)
           }}
-        />
+          />
+        </label>
         <FilterSelect
           label={t('admin.state')}
+          icon="status"
           value={status}
           onChange={(v) => {
             setStatus(v)
@@ -76,12 +81,13 @@ export function EmployeesPage() {
       <QueryState loading={list.isLoading} error={list.error} empty={list.data?.items.length === 0} onRetry={() => void list.refetch()} />
       {!!list.data?.items.length && (
         <>
-          <div className="overflow-x-auto">
-            <table className="grid-table">
+          <div className="ox">
+            <table className="gt">
               <thead>
                 <tr>
                   <th>{t('admin.emp.fullName')}</th>
                   <th>{t('admin.emp.login')}</th>
+                  <th>{t('admin.emp.pinfl')}</th>
                   <th>{t('admin.emp.unit')}</th>
                   <th>{t('admin.emp.position')}</th>
                   <th>{t('admin.state')}</th>
@@ -89,9 +95,10 @@ export function EmployeesPage() {
               </thead>
               <tbody>
                 {list.data.items.map((e) => (
-                  <tr key={e.id} className="clickable" tabIndex={0} onClick={() => void navigate(`/admin/employees/${e.id}`)} onKeyDown={(ev) => ev.key === 'Enter' && void navigate(`/admin/employees/${e.id}`)}>
-                    <td className="font-medium text-accent">{e.fullName}</td>
+                  <tr key={e.id} className="click" tabIndex={0} onClick={() => void navigate(`/admin/employees/${e.id}`)} onKeyDown={(ev) => ev.key === 'Enter' && void navigate(`/admin/employees/${e.id}`)}>
+                    <td className="t-acc font-medium">{e.fullName}</td>
                     <td>{e.login}</td>
+                    <td className="num">{e.pinfl}</td>
                     <td>{e.unitName}</td>
                     <td>{e.positionName}</td>
                     <td>
@@ -134,20 +141,15 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee?: Employee; onC
       onSaved(e)
     },
   })
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    save.mutate()
-  }
   const input = (key: keyof typeof f, label: string, props: Record<string, unknown> = {}) => (
     <Field label={label}>
       <input className={inputClass} value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} {...props} />
     </Field>
   )
   return (
-    <Modal title={employee ? employee.fullName : `${t('admin.section.employees')} — ${t('admin.add')}`} onClose={onClose}>
-      <form onSubmit={submit} className="flex flex-col gap-3">
+    <FormModal title={employee ? employee.fullName : `${t('admin.section.employees')} — ${t('admin.add')}`} onClose={onClose} onSubmit={() => save.mutate()} pending={save.isPending} error={save.error}>
         {input('fullName', t('admin.emp.fullName'), { required: true })}
-        <div className="grid gap-2 md:grid-cols-2">
+        <div className="grid grid-cols-2 gap-2">
           {input('login', t('admin.emp.login'), { required: true, disabled: !!employee })}
           {input('pinfl', t('admin.emp.pinfl'), { inputMode: 'numeric', maxLength: 14 })}
           {input('email', t('admin.emp.email'), { type: 'email' })}
@@ -163,15 +165,7 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee?: Employee; onC
           </Field>
           {!employee && input('password', t('admin.emp.password'), { type: 'password', autoComplete: 'new-password' })}
         </div>
-        <ErrorNote error={save.error} />
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>{t('app.cancel')}</Button>
-          <Button type="submit" variant="primary" disabled={save.isPending}>
-            {t('app.save')}
-          </Button>
-        </div>
-      </form>
-    </Modal>
+    </FormModal>
   )
 }
 
@@ -183,7 +177,7 @@ function UnitSelect({ value, onChange, allowNone }: { value: number | ''; onChan
   const org = orgId ?? orgs.data?.[0]?.id
   const units = useUnits(org, i18n.language)
   return (
-    <div className="grid gap-2 md:grid-cols-2">
+    <div className="grid grid-cols-2 gap-2">
       <select className={inputClass} aria-label={t('admin.st.organization')} value={org ?? ''} onChange={(e) => (setOrgId(Number(e.target.value)), onChange(''))}>
         {orgs.data?.map((o) => (
           <option key={o.id} value={o.id}>
@@ -212,6 +206,7 @@ export function EmployeeDetailPage() {
   const qc = useQueryClient()
   const [dialog, setDialog] = useState<Dialog>(null)
   const [note, setNote] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<{ title: string; url: string } | null>(null)
   const { positions } = useOrgData(i18n.language)
 
   const key = ['admin', 'employee', id, i18n.language]
@@ -247,37 +242,20 @@ export function EmployeeDetailPage() {
   const scoped = role.role === 'GIVER' || role.role === 'HEAD' // executor and administrator take no scope
 
   const form = (title: string, body: ReactNode, onSubmit: () => void) => (
-    <Modal title={title} onClose={close}>
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(ev) => {
-          ev.preventDefault()
-          onSubmit()
-        }}
-      >
-        {body}
-        <ErrorNote error={act.error} />
-        <div className="flex justify-end gap-2">
-          <Button onClick={close}>{t('app.cancel')}</Button>
-          <Button type="submit" variant="primary" disabled={act.isPending}>
-            {t('app.save')}
-          </Button>
-        </div>
-      </form>
-    </Modal>
+    <FormModal title={title} onClose={close} onSubmit={onSubmit} pending={act.isPending} error={act.error}>
+      {body}
+    </FormModal>
   )
 
   return (
-    <div className="flex flex-col gap-4">
-      <Card>
-        <div className="flex flex-wrap items-center gap-3">
-          <Link to="/admin/employees" className="text-accent hover:underline">
-            ← {t('app.back')}
-          </Link>
-          <h1 className="text-xl font-semibold">{e.fullName}</h1>
+    <>
+      <Crumbs to="/admin/employees" label={t('admin.section.employees')} current={e.fullName} />
+      <section className="card">
+        <div className="row gap-3">
+          <h2 className="text-2xl">{e.fullName}</h2>
           <Pill tone={active ? 'ok' : 'neutral'}>{t(`admin.emp.status.${e.status}`)}</Pill>
           <Pill tone="neutral">{t(e.hasPassword ? 'admin.emp.hasPassword' : 'admin.emp.noPassword')}</Pill>
-          <div className="ml-auto flex flex-wrap gap-2">
+          <div className="row ml-auto">
             <Button onClick={() => setDialog('edit')}>{t('admin.edit')}</Button>
             {active && <Button onClick={() => (setPassword(''), setDialog('password'))}>{t('admin.emp.setPassword')}</Button>}
             {active && (
@@ -292,13 +270,13 @@ export function EmployeeDetailPage() {
             )}
           </div>
         </div>
-        {note && <p className="mt-3 rounded-control bg-chip px-3 py-2 text-nav">{note}</p>}
-        {dialog === null && (
-          <div className="mt-2 empty:hidden">
+        {note && <p className="note chip mt-3">{note}</p>}
+        {dialog === null && !!act.error && (
+          <div className="mt-3">
             <ErrorNote error={act.error} />
           </div>
         )}
-        <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 md:grid-cols-[auto_1fr_auto_1fr]">
+        <dl className="info mt-4 gap-x-6 gap-y-1.5 md:grid-cols-[auto_1fr_auto_1fr]">
           {(
             [
               [t('admin.emp.login'), e.login],
@@ -310,60 +288,64 @@ export function EmployeeDetailPage() {
             ] as const
           ).map(([label, value]) => (
             <div key={label} className="contents">
-              <dt className="text-muted">{label}</dt>
+              <dt>{label}</dt>
               <dd>{value || '—'}</dd>
             </div>
           ))}
         </dl>
-      </Card>
+      </section>
 
       <Card title={t('admin.emp.workplaces')} actions={active && <Button onClick={() => (setWp({ unitId: '', positionId: '', startDate: '', isPrimary: true }), setDialog('workplace'))}>{t('admin.emp.addWorkplace')}</Button>}>
         {e.employments.length === 0 ? (
-          <p className="text-muted">{t('app.empty')}</p>
+          <p className="muted">{t('app.empty')}</p>
         ) : (
-          <table className="grid-table">
-            <thead>
-              <tr>
-                <th>{t('admin.emp.unit')}</th>
-                <th>{t('admin.emp.position')}</th>
-                <th>{t('admin.emp.start')}</th>
-                <th>{t('admin.emp.end')}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {e.employments.map((w) => (
-                <tr key={w.id} className={w.endDate ? 'text-muted' : ''}>
-                  <td>
-                    {w.unitName} <Pill tone={w.isPrimary ? 'info' : 'neutral'}>{t(w.isPrimary ? 'admin.emp.primary' : 'admin.emp.secondary')}</Pill>
-                  </td>
-                  <td>{w.positionName}</td>
-                  <td>{formatDate(w.startDate)}</td>
-                  <td>{formatDate(w.endDate)}</td>
-                  <td>
-                    {!w.endDate && active && (
-                      <Button variant="link" disabled={act.isPending} onClick={() => act.mutate({ run: () => api.patch(`/employments/${w.id}`, {}) })}>
-                        {t('admin.emp.endNow')}
-                      </Button>
-                    )}
-                  </td>
+          <div className="ox">
+            <table className="gt">
+              <thead>
+                <tr>
+                  <th>{t('admin.emp.unit')}</th>
+                  <th>{t('admin.emp.position')}</th>
+                  <th>{t('admin.emp.start')}</th>
+                  <th>{t('admin.emp.end')}</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {e.employments.map((w) => (
+                  <tr key={w.id} className={w.endDate ? 'gone' : undefined}>
+                    <td>
+                      {w.unitName} <Pill tone={w.isPrimary ? 'info' : 'neutral'}>{t(w.isPrimary ? 'admin.emp.primary' : 'admin.emp.secondary')}</Pill>
+                    </td>
+                    <td>{w.positionName}</td>
+                    <td>{formatDate(w.startDate)}</td>
+                    <td>{formatDate(w.endDate)}</td>
+                    <td>
+                      {!w.endDate && active && (
+                        <Button variant="link" disabled={act.isPending} onClick={() => act.mutate({ run: () => api.patch(`/employments/${w.id}`, {}) })}>
+                          {t('admin.emp.endNow')}
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card title={t('admin.emp.roles')} actions={active && <Button onClick={() => (setRole({ role: 'EXECUTOR', scopeUnitId: '', validFrom: '', validTo: '' }), setDialog('role'))}>{t('admin.emp.addRole')}</Button>}>
-          {e.roles.length === 0 ? (
-            <p className="text-muted">{t('app.empty')}</p>
-          ) : (
-            <table className="grid-table">
+      <Card title={t('admin.emp.roles')} actions={active && <Button onClick={() => (setRole({ role: 'EXECUTOR', scopeUnitId: '', validFrom: '', validTo: '' }), setDialog('role'))}>{t('admin.emp.addRole')}</Button>}>
+        {e.roles.length === 0 ? (
+          <p className="muted">{t('app.empty')}</p>
+        ) : (
+          <div className="ox">
+            <table className="gt">
               <thead>
                 <tr>
                   <th>{t('task.role')}</th>
                   <th>{t('admin.emp.scope')}</th>
+                  <th>{t('admin.emp.validFrom')}</th>
+                  <th>{t('admin.emp.validTo')}</th>
                   <th />
                 </tr>
               </thead>
@@ -371,16 +353,11 @@ export function EmployeeDetailPage() {
                 {e.roles.map((r) => (
                   <tr key={r.id}>
                     <td>{t(`role.${r.role}`)}</td>
+                    <td>{r.scopeName ?? (r.role === 'GIVER' || r.role === 'HEAD' ? t('admin.emp.wholeOrg') : '')}</td>
+                    <td>{formatDate(r.validFrom)}</td>
+                    <td>{formatDate(r.validTo)}</td>
                     <td>
-                      {r.scopeName ?? (r.role === 'GIVER' || r.role === 'HEAD' ? t('admin.emp.wholeOrg') : '')}
-                      {(r.validFrom || r.validTo) && (
-                        <span className="ml-2 text-xs text-muted">
-                          {formatDate(r.validFrom)} – {formatDate(r.validTo)}
-                        </span>
-                      )}
-                    </td>
-                    <td>
-                      <Button variant="link" disabled={act.isPending} onClick={() => window.confirm(t('admin.confirmDelete')) && act.mutate({ run: () => api.del(`/role-assignments/${r.id}`) })}>
+                      <Button variant="link" disabled={act.isPending} onClick={() => setRemoving({ title: `${t(`role.${r.role}`)}${r.scopeName ? ` — ${r.scopeName}` : ''}`, url: `/role-assignments/${r.id}` })}>
                         {t('admin.delete')}
                       </Button>
                     </td>
@@ -388,14 +365,16 @@ export function EmployeeDetailPage() {
                 ))}
               </tbody>
             </table>
-          )}
-        </Card>
+          </div>
+        )}
+      </Card>
 
-        <Card title={t('admin.emp.identities')} actions={active && <Button onClick={() => (setIdentity({ providerId: '', externalSubject: e.pinfl ?? '' }), setDialog('identity'))}>{t('admin.emp.link')}</Button>}>
-          {e.identities.length === 0 ? (
-            <p className="text-muted">{t('app.empty')}</p>
-          ) : (
-            <table className="grid-table">
+      <Card title={t('admin.emp.identities')} actions={active && <Button onClick={() => (setIdentity({ providerId: '', externalSubject: e.pinfl ?? '' }), setDialog('identity'))}>{t('admin.emp.link')}</Button>}>
+        {e.identities.length === 0 ? (
+          <p className="muted">{t('app.empty')}</p>
+        ) : (
+          <div className="ox">
+            <table className="gt">
               <thead>
                 <tr>
                   <th>{t('admin.emp.provider')}</th>
@@ -409,7 +388,7 @@ export function EmployeeDetailPage() {
                     <td>{i.providerCode}</td>
                     <td className="break-all">{i.externalSubject}</td>
                     <td>
-                      <Button variant="link" disabled={act.isPending} onClick={() => window.confirm(t('admin.confirmDelete')) && act.mutate({ run: () => api.del(`/identities/${i.id}`) })}>
+                      <Button variant="link" disabled={act.isPending} onClick={() => setRemoving({ title: `${i.providerCode} — ${i.externalSubject}`, url: `/identities/${i.id}` })}>
                         {t('admin.delete')}
                       </Button>
                     </td>
@@ -417,9 +396,20 @@ export function EmployeeDetailPage() {
                 ))}
               </tbody>
             </table>
-          )}
-        </Card>
-      </div>
+          </div>
+        )}
+      </Card>
+
+      {removing && (
+        <Ask
+          danger
+          title={t('admin.confirmDelete')}
+          text={removing.title}
+          okText={t('admin.delete')}
+          onClose={() => setRemoving(null)}
+          onOk={() => act.mutate({ run: () => api.del(removing.url) })}
+        />
+      )}
 
       {dialog === 'edit' && <EmployeeForm employee={e} onClose={close} onSaved={close} />}
 
@@ -443,10 +433,7 @@ export function EmployeeDetailPage() {
             <Field label={t('admin.emp.start')}>
               <DateInput value={wp.startDate} onChange={(value) => setWp({ ...wp, startDate: value })} />
             </Field>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={wp.isPrimary} onChange={(ev) => setWp({ ...wp, isPrimary: ev.target.checked })} />
-              {t('admin.emp.primary')}
-            </label>
+            <Check label={t('admin.emp.primary')} checked={wp.isPrimary} onChange={(isPrimary) => setWp({ ...wp, isPrimary })} />
           </>,
           () =>
             act.mutate({
@@ -477,7 +464,7 @@ export function EmployeeDetailPage() {
                 <UnitSelect value={role.scopeUnitId} onChange={(scopeUnitId) => setRole({ ...role, scopeUnitId })} allowNone={t('admin.emp.wholeOrg')} />
               </Field>
             )}
-            <div className="grid gap-2 md:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2">
               <Field label={t('admin.emp.validFrom')}>
                 <DateInput value={role.validFrom} onChange={(value) => setRole({ ...role, validFrom: value })} />
               </Field>
@@ -520,31 +507,20 @@ export function EmployeeDetailPage() {
         )}
 
       {dialog === 'dismiss' && (
-        <Modal
-          title={`${t('admin.emp.dismiss')} — ${e.fullName}`}
+        <Ask
+          danger
+          title={t('admin.emp.dismissTitle')}
+          text={t('admin.emp.confirmDismiss')}
+          okText={t('admin.emp.dismiss')}
           onClose={close}
-          footer={
-            <>
-              <Button onClick={close}>{t('app.cancel')}</Button>
-              <Button
-                variant="danger"
-                disabled={act.isPending}
-                onClick={() =>
-                  act.mutate({
-                    run: () => api.post<{ tasksToReassign: number }>(`${base}/dismiss`),
-                    then: (r) => setNote(t('admin.emp.dismissed', { tasks: (r as { tasksToReassign: number }).tasksToReassign })),
-                  })
-                }
-              >
-                {t('admin.emp.dismiss')}
-              </Button>
-            </>
+          onOk={() =>
+            act.mutate({
+              run: () => api.post<{ tasksToReassign: number }>(`${base}/dismiss`),
+              then: (r) => setNote(t('admin.emp.dismissed', { tasks: (r as { tasksToReassign: number }).tasksToReassign })),
+            })
           }
-        >
-          <p>{t('admin.emp.confirmDismiss')}</p>
-          <ErrorNote error={act.error} />
-        </Modal>
+        />
       )}
-    </div>
+    </>
   )
 }

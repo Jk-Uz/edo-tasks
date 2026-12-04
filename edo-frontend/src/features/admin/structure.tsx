@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api/client'
-import { Button, Card, ErrorNote, Field, Modal, Pill, QueryState, inputClass } from '@/components/ui'
+import { Button, Card, ErrorNote, Field, Pill, QueryState, inputClass } from '@/components/ui'
 
-import { ActivePill, Check, NameFields, type Names, Tabs, cleanNames } from './common'
+import { ActivePill, Ask, Check, FormModal, NameFields, type Names, Tabs, cleanNames } from './common'
 import { StructureImportCard } from './structure-import'
 
 type RefItem = { id: number; label: string }
@@ -78,18 +78,6 @@ function useRefs(list: string, lang: string) {
   return useQuery({ queryKey: ['admin', 'references', list, lang, 'active'], queryFn: () => api.get<RefItem[]>(`/references/${list}/`) })
 }
 
-function Footer({ onCancel, pending }: { onCancel: () => void; pending: boolean }) {
-  const { t } = useTranslation()
-  return (
-    <div className="flex justify-end gap-2">
-      <Button onClick={onCancel}>{t('app.cancel')}</Button>
-      <Button type="submit" variant="primary" disabled={pending}>
-        {t('app.save')}
-      </Button>
-    </div>
-  )
-}
-
 // ---------- units ----------
 
 type UnitDraft = { id?: number; parentId: number | null; name: Names; typeId: number | ''; headPositionId: number | ''; staffCount: string; sortOrder: number; active: boolean }
@@ -132,14 +120,10 @@ function Units() {
   }, [moving, units.data])
 
   const blank = (parentId: number | null): UnitDraft => ({ parentId, name: {}, typeId: '', headPositionId: '', staffCount: '', sortOrder: 0, active: true })
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (editing) save.mutate(editing)
-  }
 
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="row mb-3">
         <select className={inputClass + ' max-w-sm'} aria-label={t('admin.st.organization')} value={org ?? ''} onChange={(e) => setOrgId(Number(e.target.value))}>
           {orgs.data?.map((o) => (
             <option key={o.id} value={o.id}>
@@ -153,8 +137,8 @@ function Units() {
       </div>
       <QueryState loading={orgs.isLoading || units.isLoading} error={orgs.error ?? units.error} empty={units.data?.length === 0 || orgs.data?.length === 0} />
       {!!units.data?.length && (
-        <div className="overflow-x-auto">
-          <table className="grid-table">
+        <div className="ox">
+          <table className="gt">
             <thead>
               <tr>
                 <th>{t('admin.name')}</th>
@@ -167,26 +151,26 @@ function Units() {
             <tbody>
               {units.data.map((u) => (
                 <tr key={u.id}>
-                  <td>
+                  <td className="whitespace-pre">
                     {indent(u.depth)}
-                    {u.depth > 0 && <span className="text-muted">└ </span>}
                     {u.label}
                   </td>
-                  <td>{u.staffCount}</td>
-                  <td>
+                  <td className="num">{u.staffCount}</td>
+                  <td className="num">
                     {u.actualCount}
                     {/* Above the planned number is a warning, not an error (BR-081). */}
                     {u.staffCount !== null && u.actualCount > u.staffCount && (
-                      <span className="ml-2">
+                      <>
+                        {' '}
                         <Pill tone="warn">{t('admin.st.overStaff')}</Pill>
-                      </span>
+                      </>
                     )}
                   </td>
                   <td>
                     <ActivePill active={u.active} />
                   </td>
                   <td>
-                    <div className="flex flex-wrap gap-3">
+                    <div className="row gap-3">
                       <Button variant="link" onClick={() => setEditing(blank(u.id))}>
                         + {t('admin.add')}
                       </Button>
@@ -206,15 +190,20 @@ function Units() {
       )}
 
       {editing && (
-        <Modal title={`${t('admin.st.units')} — ${editing.id ? t('admin.edit') : t('admin.add')}`} onClose={() => setEditing(null)}>
-          <form onSubmit={submit} className="flex flex-col gap-3">
+        <FormModal
+          title={`${t('admin.st.units')} — ${editing.id ? t('admin.edit') : t('admin.add')}`}
+          onClose={() => setEditing(null)}
+          onSubmit={() => save.mutate(editing)}
+          pending={save.isPending}
+          error={save.error}
+        >
             {!editing.id && (
               <Field label={t('admin.st.parent')}>
                 <input className={inputClass} readOnly value={units.data?.find((u) => u.id === editing.parentId)?.label ?? t('admin.st.top')} />
               </Field>
             )}
             <NameFields label={t('admin.name')} value={editing.name} onChange={(name) => setEditing({ ...editing, name })} />
-            <div className="grid gap-2 md:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2">
               <Field label={t('admin.st.type')}>
                 <select className={inputClass} required value={editing.typeId} onChange={(e) => setEditing({ ...editing, typeId: Number(e.target.value) })}>
                   <option value="">{t('new.choose')}</option>
@@ -243,24 +232,17 @@ function Units() {
               </Field>
             </div>
             {editing.id && <Check label={t('admin.active')} checked={editing.active} onChange={(active) => setEditing({ ...editing, active })} />}
-            <ErrorNote error={save.error} />
-            <Footer onCancel={() => setEditing(null)} pending={save.isPending} />
-          </form>
-        </Modal>
+        </FormModal>
       )}
 
       {moving && (
-        <Modal
+        <FormModal
           title={`${t('admin.st.move')} — ${moving.unit.label}`}
           onClose={() => setMoving(null)}
-          footer={
-            <>
-              <Button onClick={() => setMoving(null)}>{t('app.cancel')}</Button>
-              <Button variant="primary" disabled={move.isPending} onClick={() => move.mutate(moving)}>
-                {t('app.confirm')}
-              </Button>
-            </>
-          }
+          onSubmit={() => move.mutate(moving)}
+          pending={move.isPending}
+          error={move.error}
+          submitLabel={t('app.confirm')}
         >
           <Field label={t('admin.st.moveTo')}>
             <select className={inputClass} value={moving.parentId ?? ''} onChange={(e) => setMoving({ ...moving, parentId: e.target.value ? Number(e.target.value) : null })}>
@@ -273,8 +255,7 @@ function Units() {
               ))}
             </select>
           </Field>
-          <ErrorNote error={move.error} />
-        </Modal>
+        </FormModal>
       )}
     </>
   )
@@ -303,15 +284,11 @@ function Organizations() {
       setEditing(null)
     },
   })
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (editing) save.mutate(editing)
-  }
   const isRoot = (d: OrgDraft) => (d.id ? d.id === root?.id : !root)
 
   return (
     <>
-      <div className="mb-3">
+      <div className="row mb-3">
         {/* The first organisation is the main one; every later one is subordinate to it. */}
         <Button variant="primary" onClick={() => setEditing({ code: '', name: {}, typeId: '', parentId: root?.id ?? null, curatorUnitId: '', inStaff: !root, active: true })}>
           {t('admin.add')}
@@ -319,7 +296,8 @@ function Organizations() {
       </div>
       <QueryState loading={orgs.isLoading} error={orgs.error} empty={orgs.data?.length === 0} />
       {!!orgs.data?.length && (
-        <table className="grid-table">
+        <div className="ox">
+        <table className="gt">
           <thead>
             <tr>
               <th>{t('admin.code')}</th>
@@ -332,14 +310,16 @@ function Organizations() {
           <tbody>
             {orgs.data.map((o) => (
               <tr key={o.id}>
-                <td className="font-medium">{o.code}</td>
+                <td>{o.code}</td>
                 <td>
                   {o.label}
                   {o.parentId === null && (
-                    <span className="ml-2">
+                    <>
+                      {' '}
                       <Pill tone="info">{t('admin.st.main')}</Pill>
-                    </span>
+                    </>
                   )}
+                  {!o.inStaff && <span className="small muted"> ({t('admin.st.notInStaff')})</span>}
                 </td>
                 <td>{rootUnits.data?.find((u) => u.id === o.curatorUnitId)?.label}</td>
                 <td>
@@ -354,12 +334,18 @@ function Organizations() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
 
       {editing && (
-        <Modal title={`${t('admin.st.organizations')} — ${editing.id ? editing.code : t('admin.add')}`} onClose={() => setEditing(null)}>
-          <form onSubmit={submit} className="flex flex-col gap-3">
-            <div className="grid gap-2 md:grid-cols-2">
+        <FormModal
+          title={`${t('admin.st.organizations')} — ${editing.id ? editing.code : t('admin.add')}`}
+          onClose={() => setEditing(null)}
+          onSubmit={() => save.mutate(editing)}
+          pending={save.isPending}
+          error={save.error}
+        >
+            <div className="grid grid-cols-2 gap-2">
               <Field label={t('admin.code')}>
                 <input className={inputClass} value={editing.code} disabled={!!editing.id} required onChange={(e) => setEditing({ ...editing, code: e.target.value })} />
               </Field>
@@ -390,10 +376,7 @@ function Organizations() {
             )}
             <Check label={t('admin.st.inStaff')} checked={editing.inStaff} onChange={(inStaff) => setEditing({ ...editing, inStaff })} />
             {editing.id && !isRoot(editing) && <Check label={t('admin.active')} checked={editing.active} onChange={(active) => setEditing({ ...editing, active })} />}
-            <ErrorNote error={save.error} />
-            <Footer onCancel={() => setEditing(null)} pending={save.isPending} />
-          </form>
-        </Modal>
+        </FormModal>
       )}
     </>
   )
@@ -408,6 +391,7 @@ function Positions() {
   const qc = useQueryClient()
   const { positions } = useOrgData(i18n.language)
   const [editing, setEditing] = useState<PositionDraft | null>(null)
+  const [deleting, setDeleting] = useState<Position | null>(null)
   const refresh = () => void qc.invalidateQueries({ queryKey: ['admin', 'positions'] })
   const save = useMutation({
     mutationFn: (d: PositionDraft) => {
@@ -420,14 +404,10 @@ function Positions() {
     },
   })
   const remove = useMutation({ mutationFn: (id: number) => api.del(`/positions/${id}`), onSuccess: refresh })
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (editing) save.mutate(editing)
-  }
 
   return (
     <>
-      <div className="mb-3">
+      <div className="row mb-3">
         <Button variant="primary" onClick={() => setEditing({ code: '', name: {}, category: 'SPECIALIST', rank: 5, defaultRole: 'EXECUTOR', active: true })}>
           {t('admin.add')}
         </Button>
@@ -435,12 +415,14 @@ function Positions() {
       <QueryState loading={positions.isLoading} error={positions.error} empty={positions.data?.length === 0} />
       <ErrorNote error={remove.error} />
       {!!positions.data?.length && (
-        <table className="grid-table">
+        <div className="ox">
+        <table className="gt">
           <thead>
             <tr>
               <th>{t('admin.code')}</th>
               <th>{t('admin.name')}</th>
               <th>{t('admin.st.category')}</th>
+              <th>{t('admin.st.rank')}</th>
               <th>{t('admin.st.defaultRole')}</th>
               <th>{t('admin.state')}</th>
               <th />
@@ -449,19 +431,20 @@ function Positions() {
           <tbody>
             {positions.data.map((p) => (
               <tr key={p.id}>
-                <td className="font-medium">{p.code}</td>
+                <td>{p.code}</td>
                 <td>{p.label}</td>
                 <td>{t(`admin.st.categories.${p.category}`)}</td>
+                <td className="num">{p.rank}</td>
                 <td>{p.defaultRole ? t(`role.${p.defaultRole}`) : ''}</td>
                 <td>
                   <ActivePill active={p.active} />
                 </td>
                 <td>
-                  <div className="flex gap-3">
+                  <div className="row gap-3">
                     <Button variant="link" onClick={() => setEditing({ ...p, defaultRole: p.defaultRole ?? '' })}>
                       {t('admin.edit')}
                     </Button>
-                    <Button variant="link" disabled={remove.isPending} onClick={() => window.confirm(t('admin.confirmDelete')) && remove.mutate(p.id)}>
+                    <Button variant="link" disabled={remove.isPending} onClick={() => setDeleting(p)}>
                       {t('admin.delete')}
                     </Button>
                   </div>
@@ -470,16 +453,33 @@ function Positions() {
             ))}
           </tbody>
         </table>
+        </div>
+      )}
+
+      {deleting && (
+        <Ask
+          danger
+          title={t('admin.confirmDelete')}
+          text={`${deleting.code} — ${deleting.label}`}
+          okText={t('admin.delete')}
+          onClose={() => setDeleting(null)}
+          onOk={() => remove.mutate(deleting.id)}
+        />
       )}
 
       {editing && (
-        <Modal title={`${t('admin.st.positions')} — ${editing.id ? editing.code : t('admin.add')}`} onClose={() => setEditing(null)}>
-          <form onSubmit={submit} className="flex flex-col gap-3">
+        <FormModal
+          title={`${t('admin.st.positions')} — ${editing.id ? editing.code : t('admin.add')}`}
+          onClose={() => setEditing(null)}
+          onSubmit={() => save.mutate(editing)}
+          pending={save.isPending}
+          error={save.error}
+        >
             <Field label={t('admin.code')}>
               <input className={inputClass} value={editing.code} disabled={!!editing.id} required onChange={(e) => setEditing({ ...editing, code: e.target.value })} />
             </Field>
             <NameFields label={t('admin.name')} value={editing.name} onChange={(name) => setEditing({ ...editing, name })} />
-            <div className="grid gap-2 md:grid-cols-3">
+            <div className="grid grid-cols-3 gap-2">
               <Field label={t('admin.st.category')}>
                 <select className={inputClass} value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value })}>
                   {['HEAD', 'SPECIALIST', 'ASSISTANT'].map((c) => (
@@ -504,10 +504,7 @@ function Positions() {
               </Field>
             </div>
             {editing.id && <Check label={t('admin.active')} checked={editing.active} onChange={(active) => setEditing({ ...editing, active })} />}
-            <ErrorNote error={save.error} />
-            <Footer onCancel={() => setEditing(null)} pending={save.isPending} />
-          </form>
-        </Modal>
+        </FormModal>
       )}
     </>
   )

@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api/client'
-import { Button, Card, ErrorNote, Field, Modal, QueryState, inputClass, textareaClass } from '@/components/ui'
+import { Button, Card, ErrorNote, Field, Pill, QueryState, inputClass, textareaClass } from '@/components/ui'
 
-import { ActivePill, Check, NameFields, type Names, cleanNames } from './common'
+import { Ask, Check, FormModal, NameFields, type Names, cleanNames } from './common'
 
 type Provider = { id: number; code: string; type: 'LOCAL' | 'OIDC' | 'SAML2' | 'CUSTOM'; displayName: Names; config: Record<string, unknown>; enabled: boolean; sortOrder: number; callbackUrl?: string }
 type Draft = { id?: number; code: string; type: Provider['type']; displayName: Names; configText: string; enabled: boolean; sortOrder: number; callbackUrl?: string }
@@ -22,6 +22,7 @@ export function ProvidersPage() {
   const qc = useQueryClient()
   const [editing, setEditing] = useState<Draft | null>(null)
   const [jsonError, setJsonError] = useState(false)
+  const [deleting, setDeleting] = useState<Provider | null>(null)
 
   const list = useQuery({ queryKey: ['admin', 'providers'], queryFn: () => api.get<Provider[]>('/admin/auth-providers/') })
   const refresh = () => {
@@ -41,8 +42,7 @@ export function ProvidersPage() {
   })
   const remove = useMutation({ mutationFn: (id: number) => api.del(`/admin/auth-providers/${id}`), onSuccess: refresh })
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
     if (!editing) return
     if (editing.type !== 'LOCAL') {
       try {
@@ -74,8 +74,8 @@ export function ProvidersPage() {
       <QueryState loading={list.isLoading} error={list.error} onRetry={() => void list.refetch()} />
       <ErrorNote error={remove.error} />
       {!!list.data?.length && (
-        <div className="overflow-x-auto">
-          <table className="grid-table">
+        <div className="ox">
+          <table className="gt">
             <thead>
               <tr>
                 <th>{t('admin.code')}</th>
@@ -89,20 +89,20 @@ export function ProvidersPage() {
             <tbody>
               {list.data.map((p) => (
                 <tr key={p.id}>
-                  <td className="font-medium">{p.code}</td>
+                  <td>{p.code}</td>
                   <td>{p.displayName[i18n.language] ?? p.displayName.uz}</td>
                   <td>{p.type}</td>
-                  <td className="text-xs break-all text-muted">{p.callbackUrl}</td>
+                  <td className="small break-all">{p.callbackUrl}</td>
                   <td>
-                    <ActivePill active={p.enabled} />
+                    <Pill tone={p.enabled ? 'ok' : 'neutral'}>{t(p.enabled ? 'admin.prov.enabled' : 'admin.prov.disabled')}</Pill>
                   </td>
                   <td>
-                    <div className="flex gap-3">
+                    <div className="row gap-3">
                       <Button variant="link" onClick={() => open({ ...p, configText: pretty(p.config) })}>
                         {t('admin.edit')}
                       </Button>
                       {p.type !== 'LOCAL' && (
-                        <Button variant="link" disabled={remove.isPending} onClick={() => window.confirm(t('admin.confirmDelete')) && remove.mutate(p.id)}>
+                        <Button variant="link" disabled={remove.isPending} onClick={() => setDeleting(p)}>
                           {t('admin.delete')}
                         </Button>
                       )}
@@ -115,10 +115,26 @@ export function ProvidersPage() {
         </div>
       )}
 
+      {deleting && (
+        <Ask
+          danger
+          title={t('admin.confirmDelete')}
+          text={`${deleting.code} — ${deleting.displayName[i18n.language] ?? deleting.displayName.uz ?? ''}`}
+          okText={t('admin.delete')}
+          onClose={() => setDeleting(null)}
+          onOk={() => remove.mutate(deleting.id)}
+        />
+      )}
+
       {editing && (
-        <Modal title={`${t('admin.section.providers')} — ${editing.id ? editing.code : t('admin.add')}`} onClose={() => setEditing(null)}>
-          <form onSubmit={submit} className="flex flex-col gap-3">
-            <div className="grid gap-2 md:grid-cols-2">
+        <FormModal
+          title={`${t('admin.section.providers')} — ${editing.id ? editing.code : t('admin.add')}`}
+          onClose={() => setEditing(null)}
+          onSubmit={submit}
+          pending={save.isPending}
+          error={save.error}
+        >
+            <div className="grid grid-cols-2 gap-2">
               <Field label={t('admin.code')}>
                 <input className={inputClass} value={editing.code} disabled={!!editing.id} required pattern="[a-z][a-z0-9-]+" onChange={(e) => setEditing({ ...editing, code: e.target.value })} />
               </Field>
@@ -140,8 +156,8 @@ export function ProvidersPage() {
             <NameFields label={t('admin.prov.displayName')} value={editing.displayName} onChange={(displayName) => setEditing({ ...editing, displayName })} />
             {editing.type !== 'LOCAL' && (
               <Field label={t('admin.prov.config')}>
-                <textarea className={textareaClass + ' min-h-52 font-mono text-xs'} spellCheck={false} value={editing.configText} onChange={(e) => setEditing({ ...editing, configText: e.target.value })} />
-                <span className="text-xs text-muted">{t('admin.prov.secretHint')}</span>
+                <textarea className={textareaClass + ' font-mono'} spellCheck={false} value={editing.configText} onChange={(e) => setEditing({ ...editing, configText: e.target.value })} />
+                <span className="small muted">{t('admin.prov.secretHint')}</span>
               </Field>
             )}
             {editing.callbackUrl && (
@@ -150,16 +166,8 @@ export function ProvidersPage() {
               </Field>
             )}
             <Check label={t('admin.prov.enabled')} checked={editing.enabled} onChange={(enabled) => setEditing({ ...editing, enabled })} />
-            {jsonError && <p className="rounded-control bg-bad-bg px-3 py-2 text-sm text-bad">{t('admin.prov.badJson')}</p>}
-            <ErrorNote error={save.error} />
-            <div className="flex justify-end gap-2">
-              <Button onClick={() => setEditing(null)}>{t('app.cancel')}</Button>
-              <Button type="submit" variant="primary" disabled={save.isPending}>
-                {t('app.save')}
-              </Button>
-            </div>
-          </form>
-        </Modal>
+            {jsonError && <p className="note bad">{t('admin.prov.badJson')}</p>}
+        </FormModal>
       )}
     </Card>
   )
