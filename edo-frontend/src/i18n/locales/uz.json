@@ -18,7 +18,16 @@
     "page": "{{page}} / {{pages}}",
     "no": "Yo'q",
     "datePlaceholder": "kk.oo.yyyy",
-    "pickDate": "Kalendardan tanlash"
+    "pickDate": "Kalendardan tanlash",
+    "subtitle": "Elektron hujjat aylanishi",
+    "searchPlaceholder": "Qidirishni boshlang",
+    "searchLabel": "Topshiriq raqami yoki matni bo'yicha qidirish",
+    "language": "Til",
+    "userMenu": "Foydalanuvchi menyusi",
+    "breadcrumbs": "Navigatsiya",
+    "clear": "Tozalash",
+    "perPage": "Sahifada",
+    "pages": "Sahifalar"
   },
   "nav": {
     "tasks": "Topshiriqlar",
@@ -26,7 +35,7 @@
     "notifications": "Bildirishnomalar",
     "logout": "Chiqish",
     "dashboard": "Asosiy oyna",
-    "svod": "Svod hisobot",
+    "svod": "Hisobotlar",
     "series": "Davriy topshiriqlar",
     "profile": "Profil"
   },
@@ -256,7 +265,9 @@
     "title": "Bildirishnomalar",
     "unreadOnly": "Faqat o'qilmaganlar",
     "readAll": "Barchasini o'qilgan deb belgilash",
-    "open": "Topshiriqni ochish"
+    "open": "Topshiriqni ochish",
+    "all": "Barcha bildirishnomalar",
+    "noneNew": "Yangi bildirishnomalar yo'q"
   },
   "admin": {
     "nav": "Boshqaruv",

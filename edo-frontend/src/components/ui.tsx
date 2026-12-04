@@ -1,9 +1,17 @@
-// Small building blocks shared by every screen.
+// Small building blocks shared by every screen. They draw the prototype's design system
+// (styles/urban.css): the class names here are the prototype's own.
 import clsx from 'clsx'
 import { type ButtonHTMLAttributes, type ReactNode, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 
 import { ApiError } from '@/api/client'
+import headHome from '@/assets/urban/head-img-home.svg'
+import headList from '@/assets/urban/head-img-list.svg'
+import headTask from '@/assets/urban/head-img-task.svg'
+
+import { Arrow, Icon, type IconName } from './icons'
 
 export function Button({
   variant = 'default',
@@ -14,66 +22,110 @@ export function Button({
     <button
       type="button"
       {...props}
-      className={clsx(
-        'inline-flex h-8 items-center justify-center gap-1 rounded-control px-3 text-sm whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-        variant === 'default' && 'border border-line bg-white hover:border-primary hover:text-primary',
-        variant === 'primary' && 'bg-primary-dark text-white hover:bg-primary',
-        variant === 'danger' && 'border border-bad bg-white text-bad hover:bg-bad-bg',
-        variant === 'link' && 'h-auto px-0 text-accent hover:underline',
-        className,
-      )}
+      className={clsx(variant === 'link' ? 'lnk' : ['btn', variant === 'primary' && 'primary', variant === 'danger' && 'danger'], className)}
     />
   )
 }
 
 export function Card({ title, actions, children, className }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={clsx('rounded-card bg-white p-4', className)}>
+    <section className={clsx('card', className)}>
       {(title || actions) && (
-        <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold">{title}</h2>
-          <div className="flex flex-wrap gap-2">{actions}</div>
-        </header>
+        <div className="hd">
+          <h2>{title}</h2>
+          <div className="acts">{actions}</div>
+        </div>
       )}
       {children}
     </section>
   )
 }
 
-const tones = {
-  neutral: 'bg-th-grey text-nav',
-  info: 'bg-chip text-accent',
-  ok: 'bg-ok-bg text-ok',
-  warn: 'bg-warn-bg text-warn',
-  bad: 'bg-bad-bg text-bad',
-} as const
+const HEAD_IMG = { home: headHome, list: headList, task: headTask } as const
+
+/** The heading of a page: blue bar, picture, title and a line under it; actions on the right. */
+export function PageHead({
+  title,
+  sub,
+  img = 'list',
+  actions,
+  tags,
+}: {
+  title: ReactNode
+  sub?: ReactNode
+  img?: keyof typeof HEAD_IMG
+  actions?: ReactNode
+  tags?: ReactNode
+}) {
+  return (
+    <header className="ph">
+      <div className="ph-l">
+        <span className="ph-bar" aria-hidden="true" />
+        <span className="ph-ic">
+          <img src={HEAD_IMG[img]} alt="" aria-hidden="true" />
+        </span>
+        <div className="ph-t">
+          <div className="ph-h">
+            <h1>{title}</h1>
+            {tags}
+          </div>
+          {sub && <p>{sub}</p>}
+        </div>
+      </div>
+      {actions && <div className="ph-acts">{actions}</div>}
+    </header>
+  )
+}
+
+/** «Назад» and the trail back to a list: Поручения → IF-2026-0012. */
+export function Crumbs({ to, label, current }: { to: string; label: ReactNode; current: ReactNode }) {
+  const { t } = useTranslation()
+  return (
+    <div className="crumbs">
+      <Link to={to} className="back">
+        <Arrow dir="l" />
+        <span>{t('app.back')}</span>
+      </Link>
+      <nav aria-label={t('app.breadcrumbs')}>
+        <Link to={to}>{label}</Link>
+        <Arrow dir="r" />
+        <span aria-current="page">{current}</span>
+      </nav>
+    </div>
+  )
+}
+
+const tones = { neutral: '', info: 'info', ok: 'ok', warn: 'warn', bad: 'bad' } as const
 
 export function Pill({ tone = 'neutral', children }: { tone?: keyof typeof tones; children: ReactNode }) {
-  return <span className={clsx('inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap', tones[tone])}>{children}</span>
+  return <span className={clsx('pill', tones[tone])}>{children}</span>
 }
 
 export function Field({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <label className={clsx('flex flex-col gap-1 text-sm', className)}>
-      <span className="text-muted">{label}</span>
+    <label className={clsx('field', className)}>
+      <span>{label}</span>
       {children}
     </label>
   )
 }
 
-export const inputClass =
-  'h-8 w-full rounded-control border border-line bg-white px-2 text-sm outline-none focus:border-primary disabled:bg-th-grey'
-export const textareaClass =
-  'min-h-24 w-full rounded-control border border-line bg-white p-2 text-sm outline-none focus:border-primary'
+export const inputClass = 'inp'
+export const textareaClass = 'inp'
 
-/** A filter whose caption stays in front of the choice, so a picked value still says what
- *  it filters. The first choice, "all", is the empty value unless `all` is false. */
+/** The icon a filter carries, by what it filters (as in the prototype). */
+export type FilterIcon = IconName
+
+/** A filter in the prototype's dropdown: icon on the left; empty, it shows its name in grey;
+ *  chosen, the value in blue and a «×» that clears it. With `all` false there is no empty
+ *  choice, and each option reads «Name: value». */
 export function FilterSelect({
   label,
   value,
   onChange,
   options,
   all = true,
+  icon = 'filter',
   className,
 }: {
   label: string
@@ -81,21 +133,30 @@ export function FilterSelect({
   onChange: (value: string) => void
   options: { value: string | number; label: string }[] | undefined
   all?: boolean
+  icon?: FilterIcon
   className?: string
 }) {
   const { t } = useTranslation()
+  const on = !all || value !== ''
   return (
-    <label className="flex items-center gap-1.5 text-sm">
-      <span className="whitespace-nowrap text-muted">{label}</span>
-      <select className={clsx(inputClass, 'w-auto max-w-60', className)} value={value} onChange={(e) => onChange(e.target.value)}>
-        {all && <option value="">{t('app.all')}</option>}
+    <span className={clsx('dd', on && 'on', className)}>
+      <Icon name={icon} className="dd-i" />
+      <select aria-label={label} title={label} value={value} onChange={(e) => onChange(e.target.value)}>
+        {all && <option value="">{label}</option>}
         {options?.map((o) => (
           <option key={o.value} value={o.value}>
-            {o.label}
+            {all ? o.label : `${label}: ${o.label}`}
           </option>
         ))}
       </select>
-    </label>
+      {all && value !== '' ? (
+        <button type="button" className="dd-x" aria-label={`${t('app.clear')}: ${label}`} title={`${t('app.clear')}: ${label}`} onClick={() => onChange('')}>
+          ×
+        </button>
+      ) : (
+        <Icon name="down" className="dd-c" />
+      )}
+    </span>
   )
 }
 
@@ -103,11 +164,11 @@ export function FilterSelect({
  *  missing record will not change on a retry, so it offers the way back instead. */
 export function QueryState({ loading, error, empty, onRetry }: { loading: boolean; error: unknown; empty?: boolean; onRetry?: () => void }) {
   const { t } = useTranslation()
-  if (loading) return <p className="p-4 text-muted">{t('app.loading')}</p>
+  if (loading) return <p className="muted p-4">{t('app.loading')}</p>
   if (error) {
     const final = error instanceof ApiError && error.status >= 400 && error.status < 500
     return (
-      <div className="flex flex-wrap items-center gap-3 p-4 text-bad" role="alert">
+      <div className="note bad flex flex-wrap items-center gap-3" role="alert">
         <span>{errorText(error, t('app.error'))}</span>
         {final ? (
           <Button onClick={() => (window.history.length > 1 ? window.history.back() : window.location.assign('/'))}>← {t('app.back')}</Button>
@@ -117,7 +178,7 @@ export function QueryState({ loading, error, empty, onRetry }: { loading: boolea
       </div>
     )
   }
-  if (empty) return <p className="p-4 text-muted">{t('app.empty')}</p>
+  if (empty) return <p className="muted p-4">{t('app.empty')}</p>
   return null
 }
 
@@ -130,7 +191,7 @@ export function ErrorNote({ error }: { error: unknown }) {
   const { t } = useTranslation()
   if (!error) return null
   return (
-    <p className="rounded-control bg-bad-bg px-3 py-2 text-sm text-bad" role="alert">
+    <p className="note bad" role="alert">
       {errorText(error, t('app.error'))}
     </p>
   )
@@ -160,37 +221,101 @@ export function Modal({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, large])
-  return (
-    <div className={clsx('fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4', large ? 'pt-[3vh]' : 'pt-[10vh]')} onMouseDown={large ? undefined : onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        className={clsx('w-full rounded-card shadow-xl', large ? 'max-w-6xl bg-page p-4' : ['bg-white p-5', wide ? 'max-w-3xl' : 'max-w-lg'])}
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        {title && <h3 className="mb-4 text-base font-semibold">{title}</h3>}
-        <div className="flex flex-col gap-3">{children}</div>
-        {footer && <div className="mt-5 flex justify-end gap-2">{footer}</div>}
+  useEffect(() => {
+    // The page under a dialog does not scroll.
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [])
+  if (large) {
+    return createPortal(
+      <div className="overlay">
+        <div className="bigbox" role="dialog" aria-modal="true">
+          {title && <h2 className="mb-4">{title}</h2>}
+          {children}
+          {footer && <div className="ft mt-5 flex justify-end gap-2">{footer}</div>}
+        </div>
+      </div>,
+      document.body,
+    )
+  }
+  return createPortal(
+    <div className="mdl flex" onMouseDown={onClose}>
+      <div className={clsx('box tvm', wide && 'wide')} role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
+        {title && <h3>{title}</h3>}
+        <div className="bd">{children}</div>
+        {footer && <div className="ft">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
-export function Pager({ page, size, total, onPage }: { page: number; size: number; total: number; onPage: (p: number) => void }) {
+/** Pages: «Всего», arrows and page numbers with gaps; optionally the rows-per-page choice. */
+export function Pager({
+  page,
+  size,
+  total,
+  onPage,
+  onSize,
+  lead,
+}: {
+  page: number
+  size: number
+  total: number
+  onPage: (p: number) => void
+  onSize?: (size: number) => void
+  lead?: ReactNode
+}) {
   const { t } = useTranslation()
   const pages = Math.max(1, Math.ceil(total / size))
+  const nums: (number | '…')[] = []
+  if (pages <= 7) for (let i = 0; i < pages; i++) nums.push(i)
+  else {
+    const keep = new Set([0, pages - 1, page - 1, page, page + 1])
+    if (page <= 2) [1, 2, 3].forEach((i) => keep.add(i))
+    if (page >= pages - 3) [pages - 4, pages - 3, pages - 2].forEach((i) => keep.add(i))
+    const arr = [...keep].filter((i) => i >= 0 && i < pages).sort((a, b) => a - b)
+    arr.forEach((v, i) => {
+      if (i && v - (arr[i - 1] ?? v) > 1) nums.push('…')
+      nums.push(v)
+    })
+  }
   return (
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
-      <span>{t('app.total', { count: total })}</span>
-      <div className="flex items-center gap-2">
-        <Button disabled={page <= 0} onClick={() => onPage(page - 1)}>
-          {t('app.prev')}
-        </Button>
-        <span>{t('app.page', { page: page + 1, pages })}</span>
-        <Button disabled={page + 1 >= pages} onClick={() => onPage(page + 1)}>
-          {t('app.next')}
-        </Button>
-      </div>
+    <div className="pgr">
+      {onSize && (
+        <label className="pgr-size">
+          <span>{t('app.perPage')}</span>
+          <select aria-label={t('app.perPage')} value={size} onChange={(e) => onSize(Number(e.target.value))}>
+            {[10, 20, 50, 100].map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {lead}
+      <span className="pgr-total">{t('app.total', { count: total })}</span>
+      <nav className="pgr-nav" aria-label={t('app.pages')}>
+        <button type="button" className="pgr-arr" aria-label={t('app.prev')} disabled={page <= 0} onClick={() => onPage(page - 1)}>
+          <Icon name="left" />
+        </button>
+        {nums.map((n, i) =>
+          n === '…' ? (
+            <span key={`gap${i}`} className="pgr-gap">
+              …
+            </span>
+          ) : (
+            <button key={n} type="button" className="pgr-n" aria-current={n === page ? 'page' : undefined} onClick={() => onPage(n)}>
+              {n + 1}
+            </button>
+          ),
+        )}
+        <button type="button" className="pgr-arr" aria-label={t('app.next')} disabled={page + 1 >= pages} onClick={() => onPage(page + 1)}>
+          <Icon name="right" />
+        </button>
+      </nav>
     </div>
   )
 }

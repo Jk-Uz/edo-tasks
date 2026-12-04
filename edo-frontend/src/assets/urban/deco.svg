@@ -1,0 +1,329 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="616" height="488" viewBox="0 0 616 488" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="grid" opacity="0.18" clip-path="url(#clip0_0_210)">
+<mask id="stroke0_0_210" fill="white">
+<path d="M10 0H40V40H0V10L10 0Z"/>
+</mask>
+<path id="cell" opacity="0.0340928" d="M10 0H40V40H0V10L10 0Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke0_0_210)"/>
+<mask id="stroke1_0_210" fill="white">
+<path d="M74 0H104V40H64V10L74 0Z"/>
+</mask>
+<path id="cell_2" opacity="0.153779" d="M74 0H104V40H64V10L74 0Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke1_0_210)"/>
+<mask id="stroke2_0_210" fill="white">
+<path d="M138 0H168V40H128V10L138 0Z"/>
+</mask>
+<path id="cell_3" opacity="0.273444" d="M138 0H168V40H128V10L138 0Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke2_0_210)"/>
+<mask id="stroke3_0_210" fill="white">
+<path d="M202 0H232V40H192V10L202 0Z"/>
+</mask>
+<path id="cell_4" opacity="0.393079" d="M202 0H232V40H192V10L202 0Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke3_0_210)"/>
+<mask id="stroke4_0_210" fill="white">
+<path d="M266 0H296V40H256V10L266 0Z"/>
+</mask>
+<path id="cell_5" opacity="0.512667" d="M266 0H296V40H256V10L266 0Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke4_0_210)"/>
+<mask id="stroke5_0_210" fill="white">
+<path d="M330 0H360V40H320V10L330 0Z"/>
+</mask>
+<path id="cell_6" opacity="0.632174" d="M330 0H360V40H320V10L330 0Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke5_0_210)"/>
+<mask id="stroke6_0_210" fill="white">
+<path d="M394 0H424V40H384V10L394 0Z"/>
+</mask>
+<path id="cell_7" opacity="0.751528" d="M394 0H424V40H384V10L394 0Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke6_0_210)"/>
+<mask id="stroke7_0_210" fill="white">
+<path d="M458 0H488V40H448V10L458 0Z"/>
+</mask>
+<path id="cell_8" opacity="0.870534" d="M458 0H488V40H448V10L458 0Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke7_0_210)"/>
+<mask id="stroke8_0_210" fill="white">
+<path d="M522 0H552V40H512V10L522 0Z"/>
+</mask>
+<path id="cell_9" opacity="0.988419" d="M522 0H552V40H512V10L522 0Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke8_0_210)"/>
+<mask id="stroke9_0_210" fill="white">
+<path d="M586 0H616V40H576V10L586 0Z"/>
+</mask>
+<path id="cell_10" d="M586 0H616V40H576V10L586 0Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke9_0_210)"/>
+<mask id="stroke10_0_210" fill="white">
+<path d="M10 64H40V104H0V74L10 64Z"/>
+</mask>
+<path id="cell_11" opacity="0.0236981" d="M10 64H40V104H0V74L10 64Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke10_0_210)"/>
+<mask id="stroke11_0_210" fill="white">
+<path d="M74 64H104V104H64V74L74 64Z"/>
+</mask>
+<path id="cell_12" opacity="0.142149" d="M74 64H104V104H64V74L74 64Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke11_0_210)"/>
+<mask id="stroke12_0_210" fill="white">
+<path d="M138 64H168V104H128V74L138 64Z"/>
+</mask>
+<path id="cell_13" opacity="0.260249" d="M138 64H168V104H128V74L138 64Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke12_0_210)"/>
+<mask id="stroke13_0_210" fill="white">
+<path d="M202 64H232V104H192V74L202 64Z"/>
+</mask>
+<path id="cell_14" opacity="0.377837" d="M202 64H232V104H192V74L202 64Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke13_0_210)"/>
+<mask id="stroke14_0_210" fill="white">
+<path d="M266 64H296V104H256V74L266 64Z"/>
+</mask>
+<path id="cell_15" opacity="0.494637" d="M266 64H296V104H256V74L266 64Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke14_0_210)"/>
+<mask id="stroke15_0_210" fill="white">
+<path d="M330 64H360V104H320V74L330 64Z"/>
+</mask>
+<path id="cell_16" opacity="0.610138" d="M330 64H360V104H320V74L330 64Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke15_0_210)"/>
+<mask id="stroke16_0_210" fill="white">
+<path d="M394 64H424V104H384V74L394 64Z"/>
+</mask>
+<path id="cell_17" opacity="0.723284" d="M394 64H424V104H384V74L394 64Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke16_0_210)"/>
+<mask id="stroke17_0_210" fill="white">
+<path d="M458 64H488V104H448V74L458 64Z"/>
+</mask>
+<path id="cell_18" opacity="0.831553" d="M458 64H488V104H448V74L458 64Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke17_0_210)"/>
+<mask id="stroke18_0_210" fill="white">
+<path d="M522 64H552V104H512V74L522 64Z"/>
+</mask>
+<path id="cell_19" opacity="0.927704" d="M522 64H552V104H512V74L522 64Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke18_0_210)"/>
+<mask id="stroke19_0_210" fill="white">
+<path d="M586 64H616V104H576V74L586 64Z"/>
+</mask>
+<path id="cell_20" opacity="0.988419" d="M586 64H616V104H576V74L586 64Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke19_0_210)"/>
+<mask id="stroke20_0_210" fill="white">
+<path d="M10 128H40V168H0V138L10 128Z"/>
+</mask>
+<path id="cell_21" opacity="0.01" d="M10 128H40V168H0V138L10 128Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke20_0_210)"/>
+<mask id="stroke21_0_210" fill="white">
+<path d="M74 128H104V168H64V138L74 128Z"/>
+</mask>
+<path id="cell_22" opacity="0.116677" d="M74 128H104V168H64V138L74 128Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke21_0_210)"/>
+<mask id="stroke22_0_210" fill="white">
+<path d="M138 128H168V168H128V138L138 128Z"/>
+</mask>
+<path id="cell_23" opacity="0.231496" d="M138 128H168V168H128V138L138 128Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke22_0_210)"/>
+<mask id="stroke23_0_210" fill="white">
+<path d="M202 128H232V168H192V138L202 128Z"/>
+</mask>
+<path id="cell_24" opacity="0.344874" d="M202 128H232V168H192V138L202 128Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke23_0_210)"/>
+<mask id="stroke24_0_210" fill="white">
+<path d="M266 128H296V168H256V138L266 128Z"/>
+</mask>
+<path id="cell_25" opacity="0.456103" d="M266 128H296V168H256V138L266 128Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke24_0_210)"/>
+<mask id="stroke25_0_210" fill="white">
+<path d="M330 128H360V168H320V138L330 128Z"/>
+</mask>
+<path id="cell_26" opacity="0.563959" d="M330 128H360V168H320V138L330 128Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke25_0_210)"/>
+<mask id="stroke26_0_210" fill="white">
+<path d="M394 128H424V168H384V138L394 128Z"/>
+</mask>
+<path id="cell_27" opacity="0.666182" d="M394 128H424V168H384V138L394 128Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke26_0_210)"/>
+<mask id="stroke27_0_210" fill="white">
+<path d="M458 128H488V168H448V138L458 128Z"/>
+</mask>
+<path id="cell_28" opacity="0.758336" d="M458 128H488V168H448V138L458 128Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke27_0_210)"/>
+<mask id="stroke28_0_210" fill="white">
+<path d="M522 128H552V168H512V138L522 128Z"/>
+</mask>
+<path id="cell_29" opacity="0.831553" d="M522 128H552V168H512V138L522 128Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke28_0_210)"/>
+<mask id="stroke29_0_210" fill="white">
+<path d="M586 128H616V168H576V138L586 128Z"/>
+</mask>
+<path id="cell_30" opacity="0.870534" d="M586 128H616V168H576V138L586 128Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke29_0_210)"/>
+<mask id="stroke30_0_210" fill="white">
+<path d="M10 192H40V232H0V202L10 192Z"/>
+</mask>
+<path id="cell_31" opacity="0" d="M10 192H40V232H0V202L10 192Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke30_0_210)"/>
+<mask id="stroke31_0_210" fill="white">
+<path d="M74 192H104V232H64V202L74 192Z"/>
+</mask>
+<path id="cell_32" opacity="0.0783495" d="M74 192H104V232H64V202L74 192Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke31_0_210)"/>
+<mask id="stroke32_0_210" fill="white">
+<path d="M138 192H168V232H128V202L138 192Z"/>
+</mask>
+<path id="cell_33" opacity="0.18858" d="M138 192H168V232H128V202L138 192Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke32_0_210)"/>
+<mask id="stroke33_0_210" fill="white">
+<path d="M202 192H232V232H192V202L202 192Z"/>
+</mask>
+<path id="cell_34" opacity="0.296239" d="M202 192H232V232H192V202L202 192Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke33_0_210)"/>
+<mask id="stroke34_0_210" fill="white">
+<path d="M266 192H296V232H256V202L266 192Z"/>
+</mask>
+<path id="cell_35" opacity="0.400219" d="M266 192H296V232H256V202L266 192Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke34_0_210)"/>
+<mask id="stroke35_0_210" fill="white">
+<path d="M330 192H360V232H320V202L330 192Z"/>
+</mask>
+<path id="cell_36" opacity="0.498754" d="M330 192H360V232H320V202L330 192Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke35_0_210)"/>
+<mask id="stroke36_0_210" fill="white">
+<path d="M394 192H424V232H384V202L394 192Z"/>
+</mask>
+<path id="cell_37" opacity="0.588967" d="M394 192H424V232H384V202L394 192Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke36_0_210)"/>
+<mask id="stroke37_0_210" fill="white">
+<path d="M458 192H488V232H448V202L458 192Z"/>
+</mask>
+<path id="cell_38" opacity="0.666182" d="M458 192H488V232H448V202L458 192Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke37_0_210)"/>
+<mask id="stroke38_0_210" fill="white">
+<path d="M522 192H552V232H512V202L522 192Z"/>
+</mask>
+<path id="cell_39" opacity="0.723284" d="M522 192H552V232H512V202L522 192Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke38_0_210)"/>
+<mask id="stroke39_0_210" fill="white">
+<path d="M586 192H616V232H576V202L586 192Z"/>
+</mask>
+<path id="cell_40" opacity="0.751528" d="M586 192H616V232H576V202L586 192Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke39_0_210)"/>
+<mask id="stroke40_0_210" fill="white">
+<path d="M10 256H40V296H0V266L10 256Z"/>
+</mask>
+<path id="cell_41" opacity="0" d="M10 256H40V296H0V266L10 256Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke40_0_210)"/>
+<mask id="stroke41_0_210" fill="white">
+<path d="M74 256H104V296H64V266L74 256Z"/>
+</mask>
+<path id="cell_42" opacity="0.0284837" d="M74 256H104V296H64V266L74 256Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke41_0_210)"/>
+<mask id="stroke42_0_210" fill="white">
+<path d="M138 256H168V296H128V266L138 256Z"/>
+</mask>
+<path id="cell_43" opacity="0.133293" d="M138 256H168V296H128V266L138 256Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke42_0_210)"/>
+<mask id="stroke43_0_210" fill="white">
+<path d="M202 256H232V296H192V266L202 256Z"/>
+</mask>
+<path id="cell_44" opacity="0.234429" d="M202 256H232V296H192V266L202 256Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke43_0_210)"/>
+<mask id="stroke44_0_210" fill="white">
+<path d="M266 256H296V296H256V266L266 256Z"/>
+</mask>
+<path id="cell_45" opacity="0.330527" d="M266 256H296V296H256V266L266 256Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke44_0_210)"/>
+<mask id="stroke45_0_210" fill="white">
+<path d="M330 256H360V296H320V266L330 256Z"/>
+</mask>
+<path id="cell_46" opacity="0.419599" d="M330 256H360V296H320V266L330 256Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke45_0_210)"/>
+<mask id="stroke46_0_210" fill="white">
+<path d="M394 256H424V296H384V266L394 256Z"/>
+</mask>
+<path id="cell_47" opacity="0.498754" d="M394 256H424V296H384V266L394 256Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke46_0_210)"/>
+<mask id="stroke47_0_210" fill="white">
+<path d="M458 256H488V296H448V266L458 256Z"/>
+</mask>
+<path id="cell_48" opacity="0.563959" d="M458 256H488V296H448V266L458 256Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke47_0_210)"/>
+<mask id="stroke48_0_210" fill="white">
+<path d="M522 256H552V296H512V266L522 256Z"/>
+</mask>
+<path id="cell_49" opacity="0.610138" d="M522 256H552V296H512V266L522 256Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke48_0_210)"/>
+<mask id="stroke49_0_210" fill="white">
+<path d="M586 256H616V296H576V266L586 256Z"/>
+</mask>
+<path id="cell_50" opacity="0.632174" d="M586 256H616V296H576V266L586 256Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke49_0_210)"/>
+<mask id="stroke50_0_210" fill="white">
+<path d="M10 320H40V360H0V330L10 320Z"/>
+</mask>
+<path id="cell_51" opacity="0" d="M10 320H40V360H0V330L10 320Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke50_0_210)"/>
+<mask id="stroke51_0_210" fill="white">
+<path d="M74 320H104V360H64V330L74 320Z"/>
+</mask>
+<path id="cell_52" opacity="0" d="M74 320H104V360H64V330L74 320Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke51_0_210)"/>
+<mask id="stroke52_0_210" fill="white">
+<path d="M138 320H168V360H128V330L138 320Z"/>
+</mask>
+<path id="cell_53" opacity="0.0675297" d="M138 320H168V360H128V330L138 320Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke52_0_210)"/>
+<mask id="stroke53_0_210" fill="white">
+<path d="M202 320H232V360H192V330L202 320Z"/>
+</mask>
+<path id="cell_54" opacity="0.16191" d="M202 320H232V360H192V330L202 320Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke53_0_210)"/>
+<mask id="stroke54_0_210" fill="white">
+<path d="M266 320H296V360H256V330L266 320Z"/>
+</mask>
+<path id="cell_55" opacity="0.25023" d="M266 320H296V360H256V330L266 320Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke54_0_210)"/>
+<mask id="stroke55_0_210" fill="white">
+<path d="M330 320H360V360H320V330L330 320Z"/>
+</mask>
+<path id="cell_56" opacity="0.330527" d="M330 320H360V360H320V330L330 320Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke55_0_210)"/>
+<mask id="stroke56_0_210" fill="white">
+<path d="M394 320H424V360H384V330L394 320Z"/>
+</mask>
+<path id="cell_57" opacity="0.400219" d="M394 320H424V360H384V330L394 320Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke56_0_210)"/>
+<mask id="stroke57_0_210" fill="white">
+<path d="M458 320H488V360H448V330L458 320Z"/>
+</mask>
+<path id="cell_58" opacity="0.456103" d="M458 320H488V360H448V330L458 320Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke57_0_210)"/>
+<mask id="stroke58_0_210" fill="white">
+<path d="M522 320H552V360H512V330L522 320Z"/>
+</mask>
+<path id="cell_59" opacity="0.494637" d="M522 320H552V360H512V330L522 320Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke58_0_210)"/>
+<mask id="stroke59_0_210" fill="white">
+<path d="M586 320H616V360H576V330L586 320Z"/>
+</mask>
+<path id="cell_60" opacity="0.512667" d="M586 320H616V360H576V330L586 320Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke59_0_210)"/>
+<mask id="stroke60_0_210" fill="white">
+<path d="M10 384H40V424H0V394L10 384Z"/>
+</mask>
+<path id="cell_61" opacity="0" d="M10 384H40V424H0V394L10 384Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke60_0_210)"/>
+<mask id="stroke61_0_210" fill="white">
+<path d="M74 384H104V424H64V394L74 384Z"/>
+</mask>
+<path id="cell_62" opacity="0" d="M74 384H104V424H64V394L74 384Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke61_0_210)"/>
+<mask id="stroke62_0_210" fill="white">
+<path d="M138 384H168V424H128V394L138 384Z"/>
+</mask>
+<path id="cell_63" opacity="0" d="M138 384H168V424H128V394L138 384Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke62_0_210)"/>
+<mask id="stroke63_0_210" fill="white">
+<path d="M202 384H232V424H192V394L202 384Z"/>
+</mask>
+<path id="cell_64" opacity="0.0808619" d="M202 384H232V424H192V394L202 384Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke63_0_210)"/>
+<mask id="stroke64_0_210" fill="white">
+<path d="M266 384H296V424H256V394L266 384Z"/>
+</mask>
+<path id="cell_65" opacity="0.16191" d="M266 384H296V424H256V394L266 384Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke64_0_210)"/>
+<mask id="stroke65_0_210" fill="white">
+<path d="M330 384H360V424H320V394L330 384Z"/>
+</mask>
+<path id="cell_66" opacity="0.234429" d="M330 384H360V424H320V394L330 384Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke65_0_210)"/>
+<mask id="stroke66_0_210" fill="white">
+<path d="M394 384H424V424H384V394L394 384Z"/>
+</mask>
+<path id="cell_67" opacity="0.296239" d="M394 384H424V424H384V394L394 384Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke66_0_210)"/>
+<mask id="stroke67_0_210" fill="white">
+<path d="M458 384H488V424H448V394L458 384Z"/>
+</mask>
+<path id="cell_68" opacity="0.344874" d="M458 384H488V424H448V394L458 384Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke67_0_210)"/>
+<mask id="stroke68_0_210" fill="white">
+<path d="M522 384H552V424H512V394L522 384Z"/>
+</mask>
+<path id="cell_69" opacity="0.377837" d="M522 384H552V424H512V394L522 384Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke68_0_210)"/>
+<mask id="stroke69_0_210" fill="white">
+<path d="M586 384H616V424H576V394L586 384Z"/>
+</mask>
+<path id="cell_70" opacity="0.393079" d="M586 384H616V424H576V394L586 384Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke69_0_210)"/>
+<mask id="stroke70_0_210" fill="white">
+<path d="M10 448H40V488H0V458L10 448Z"/>
+</mask>
+<path id="cell_71" opacity="0" d="M10 448H40V488H0V458L10 448Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke70_0_210)"/>
+<mask id="stroke71_0_210" fill="white">
+<path d="M74 448H104V488H64V458L74 448Z"/>
+</mask>
+<path id="cell_72" opacity="0" d="M74 448H104V488H64V458L74 448Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke71_0_210)"/>
+<mask id="stroke72_0_210" fill="white">
+<path d="M138 448H168V488H128V458L138 448Z"/>
+</mask>
+<path id="cell_73" opacity="0" d="M138 448H168V488H128V458L138 448Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke72_0_210)"/>
+<mask id="stroke73_0_210" fill="white">
+<path d="M202 448H232V488H192V458L202 448Z"/>
+</mask>
+<path id="cell_74" opacity="0" d="M202 448H232V488H192V458L202 448Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke73_0_210)"/>
+<mask id="stroke74_0_210" fill="white">
+<path d="M266 448H296V488H256V458L266 448Z"/>
+</mask>
+<path id="cell_75" opacity="0.0675297" d="M266 448H296V488H256V458L266 448Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke74_0_210)"/>
+<mask id="stroke75_0_210" fill="white">
+<path d="M330 448H360V488H320V458L330 448Z"/>
+</mask>
+<path id="cell_76" opacity="0.133293" d="M330 448H360V488H320V458L330 448Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke75_0_210)"/>
+<mask id="stroke76_0_210" fill="white">
+<path d="M394 448H424V488H384V458L394 448Z"/>
+</mask>
+<path id="cell_77" opacity="0.18858" d="M394 448H424V488H384V458L394 448Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke76_0_210)"/>
+<mask id="stroke77_0_210" fill="white">
+<path d="M458 448H488V488H448V458L458 448Z"/>
+</mask>
+<path id="cell_78" opacity="0.231496" d="M458 448H488V488H448V458L458 448Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke77_0_210)"/>
+<mask id="stroke78_0_210" fill="white">
+<path d="M522 448H552V488H512V458L522 448Z"/>
+</mask>
+<path id="cell_79" opacity="0.260249" d="M522 448H552V488H512V458L522 448Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke78_0_210)"/>
+<mask id="stroke79_0_210" fill="white">
+<path d="M586 448H616V488H576V458L586 448Z"/>
+</mask>
+<path id="cell_80" opacity="0.273444" d="M586 448H616V488H576V458L586 448Z" stroke-width="2" stroke="#1446D8" mask="url(#stroke79_0_210)"/>
+</g>
+<defs>
+<clipPath id="clip0_0_210">
+<rect width="616" height="488" fill="white"/>
+</clipPath>
+</defs>
+</svg>

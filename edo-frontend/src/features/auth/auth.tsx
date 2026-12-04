@@ -37,7 +37,7 @@ export function LanguageSwitcher() {
   return (
     <select
       aria-label="Language"
-      className="h-8 rounded-control border border-line bg-white px-2 text-sm"
+      className="inp w-auto"
       value={i18n.language}
       onChange={(e) => {
         setLanguage(e.target.value)
@@ -84,19 +84,19 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-full flex-col items-center justify-center gap-4 p-4">
-      <div className="w-full max-w-sm rounded-card bg-white p-6">
+    <div className="loginwrap">
+      <section className="card p-6">
         <div className="mb-5 flex items-start justify-between gap-3">
           <div>
             {branding.data?.logoUrl && <img src={branding.data.logoUrl} alt="" className="mb-3 h-12 max-w-48 object-contain" />}
-            <p className="text-lg font-semibold">{branding.data?.systemName ?? 'EDO'}</p>
-            <p className="text-muted">{t('login.title')}</p>
+            <p className="text-lg font-semibold text-ink">{branding.data?.systemName ?? 'EDO'}</p>
+            <p className="muted">{t('login.title')}</p>
           </div>
           <LanguageSwitcher />
         </div>
 
         {ssoError && (
-          <p className="mb-3 rounded-control bg-bad-bg px-3 py-2 text-sm text-bad" role="alert">
+          <p className="note bad mb-3" role="alert">
             {t([`login.error.${ssoError}`, 'login.error.default'])}
           </p>
         )}
@@ -116,21 +116,17 @@ export function LoginPage() {
           </form>
         )}
 
-        {local && outside.length > 0 && <p className="my-3 text-center text-muted">{t('login.or')}</p>}
+        {local && outside.length > 0 && <p className="muted my-3 text-center">{t('login.or')}</p>}
 
         <div className="flex flex-col gap-2">
           {outside.map((p) => (
             // A page navigation, not a request: the browser goes to the provider and comes back signed in.
-            <a
-              key={p.code}
-              href={`/api/v1/auth/login/${p.code}?returnTo=${encodeURIComponent(from)}`}
-              className="flex h-8 items-center justify-center rounded-control border border-line hover:border-primary hover:text-primary"
-            >
+            <a key={p.code} href={`/api/v1/auth/login/${p.code}?returnTo=${encodeURIComponent(from)}`} className="btn">
               {p.name}
             </a>
           ))}
         </div>
-      </div>
+      </section>
       <DevQuickLogin />
     </div>
   )

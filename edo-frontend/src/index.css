@@ -1,55 +1,64 @@
 @import 'tailwindcss';
 
-/* Colours and shapes follow uy-joy.urban.uz, the look chosen for the prototype. */
+/* The look comes from the prototype's design system (styles/urban.css). It sits in the
+   components layer: above Tailwind's reset, below its utilities, so a utility class on an
+   element still wins where a screen needs a local adjustment. */
+@import './styles/urban.css' layer(components);
+
+/* Tailwind colours carry the same values as the design system, so utility classes that
+   remain in components agree with it. */
 @theme {
-  --font-sans: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
-  --color-page: #f1f5f9;
-  --color-ink: #12151c;
-  --color-muted: #667085;
-  --color-nav: #344054;
-  --color-line: #d9d9d9;
+  --color-page: #f4f6fa;
+  --color-ink: #0b2545;
+  --color-body: #262f47;
+  --color-strong: #12151c;
+  --color-muted: #4f5b75;
+  --color-icon: #6b7892;
+  --color-nav: #4f5b75;
+  --color-line: #e6eaf0;
+  --color-control: #d9d9d9;
+  --color-field: #d5dbe6;
+  --color-tile: #f4f6fa;
+  --color-soft: #f3f5f9;
 
-  --color-primary: #2962ff;
-  --color-primary-dark: #325ecd;
-  --color-accent: #2f5bff;
-  --color-chip: #f6f8ff;
+  --color-primary: #1446d8;
+  --color-primary-dark: #0f3ab8;
+  --color-primary-hi: #2a5ff0;
+  --color-primary-100: #d6e0fb;
+  --color-accent: #325ecd;
+  --color-link: #325ecd;
+  --color-chip: #eef3fd;
   --color-selected: #e8eeff; /* a chosen row or item */
 
   --color-grid: #b6c8ed;
   --color-th-green: #e2efda;
-  --color-th-green-ink: #144d2e;
-  --color-th-blue: #dbe1f1;
-  --color-th-blue-ink: #1a3a5c;
-  --color-th-grey: #f2f2f2;
-  --color-th-lilac: #eee5ff;
+  --color-th-green-ink: #12151c;
+  --color-th-blue: #c2d7ec;
+  --color-th-blue-ink: #12151c;
+  --color-th-grey: #f6f6f7;
+  --color-th-lilac: #efeafb;
   --color-total: #fdf9eb;
 
-  --color-ok: #1a7f4b;
-  --color-ok-bg: #e2efda;
-  --color-warn: #a15c00;
-  --color-warn-bg: #fdf3d7;
-  --color-bad: #b42318;
-  --color-bad-bg: #fde4e1;
+  --color-ok: #147345;
+  --color-ok-bg: #e3f5ec;
+  --color-warn: #9e6605;
+  --color-warn-bg: #fff2cc;
+  --color-bad: #bf2e33;
+  --color-bad-bg: #fce6e6;
 
-  --radius-card: 10px;
+  --radius-card: 14px;
   --radius-control: 8px;
 }
 
 html,
 body,
 #root {
-  height: 100%;
+  min-height: 100%;
 }
 
-body {
-  background: var(--color-page);
-  color: var(--color-ink);
-  font-family: var(--font-sans);
-  font-size: 14px;
-}
-
-/* The data table of the reference site: full grid, tinted header cells. */
+/* The data table used by screens not yet moved to the prototype's .gt / .ov tables. */
 .grid-table {
   width: 100%;
   border-collapse: collapse;
@@ -63,26 +72,16 @@ body {
   vertical-align: top;
 }
 .grid-table th {
-  background: var(--color-th-grey);
+  background: var(--color-th-blue);
+  color: var(--color-th-blue-ink);
   font-weight: 600;
   white-space: nowrap;
 }
-.grid-table th:first-child {
-  background: var(--color-th-green);
-  color: var(--color-th-green-ink);
-}
-.grid-table th:nth-child(2) {
-  background: var(--color-th-blue);
-  color: var(--color-th-blue-ink);
-}
-.grid-table th:last-child {
-  background: var(--color-th-lilac);
-}
 .grid-table tbody tr:nth-child(even) td {
-  background: #fafbff;
+  background: var(--color-stripe, #f6f6f7);
 }
 .grid-table tbody tr.clickable:hover td {
-  background: var(--color-chip);
+  background: #f4f7fe;
   cursor: pointer;
 }
 

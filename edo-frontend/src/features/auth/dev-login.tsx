@@ -3,17 +3,29 @@
 // otherwise /auth/dev/users answers 404 and nothing here is drawn.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { NavLink, useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import { ApiError, api } from '@/api/client'
 import type { Me, Role } from '@/api/types'
+import { Icon } from '@/components/icons'
+import { usePopover } from '@/components/popover'
 import { ErrorNote } from '@/components/ui'
 
 type DevUser = { login: string; fullName: string; roles: Role[]; position?: string }
 
 const ROLE_ORDER: Role[] = ['GIVER', 'HEAD', 'EXECUTOR', 'ADMIN']
+
+/** Two letters for the round avatar: the first letters of the first two words of the name. */
+export function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase()
+}
 
 /** The people offered for development sign-in, or null when it is off. */
 function useDevUsers() {
@@ -51,35 +63,34 @@ function useDevSignIn() {
 function RoleGroups({ users, current, onPick, busy }: { users: DevUser[]; current?: string; onPick: (login: string) => void; busy: boolean }) {
   const { t } = useTranslation()
   return (
-    <div className="flex flex-col gap-3">
+    <>
       {ROLE_ORDER.map((role) => {
         const people = users.filter((u) => u.roles.includes(role))
         if (people.length === 0) return null
         return (
           <div key={role}>
-            <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">{t(`role.${role}`)}</p>
-            <ul className="flex flex-col">
-              {people.map((u) => (
-                <li key={u.login}>
-                  <button
-                    type="button"
-                    disabled={busy || u.login === current}
-                    onClick={() => onPick(u.login)}
-                    className={clsx(
-                      'flex w-full items-baseline justify-between gap-3 rounded-control px-2 py-1 text-left text-sm hover:bg-chip disabled:cursor-default',
-                      u.login === current && 'bg-chip font-medium text-accent',
-                    )}
-                  >
-                    <span>{u.fullName}</span>
-                    <span className="truncate text-xs text-muted">{u.position ?? u.login}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <p className="dg">{t(`role.${role}`)}</p>
+            {people.map((u) => {
+              const on = u.login === current
+              return (
+                <button key={u.login} type="button" className={clsx('du', on && 'on')} disabled={busy || on} onClick={() => onPick(u.login)}>
+                  <span className="du-av">{initials(u.fullName)}</span>
+                  <span className="du-t">
+                    <b>{u.fullName}</b>
+                    <small>{u.position ?? u.login}</small>
+                  </span>
+                  {on && (
+                    <svg className="du-ck" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  )}
+                </button>
+              )
+            })}
           </div>
         )
       })}
-    </div>
+    </>
   )
 }
 
@@ -90,70 +101,54 @@ export function DevQuickLogin() {
   const signIn = useDevSignIn()
   if (!users.data?.length) return null
   return (
-    <div className="w-full max-w-sm rounded-card border border-dashed border-warn bg-white p-4">
+    <section className="card devcard">
       <p className="font-semibold">{t('dev.title')}</p>
-      <p className="mb-3 text-xs text-warn">{t('dev.note')}</p>
+      <p className="devnote">{t('dev.note')}</p>
       <RoleGroups users={users.data} onPick={(login) => signIn.mutate(login)} busy={signIn.isPending} />
-      <div className="mt-2 empty:hidden">
-        <ErrorNote error={signIn.error} />
-      </div>
-    </div>
+      <ErrorNote error={signIn.error} />
+    </section>
   )
 }
 
-/** The person's name in the header. With development sign-in on, it opens a menu to switch
- *  to another person; otherwise it is the link to the profile, as always. */
+/** The person in the header: name, roles and avatar. It opens a menu with the profile and,
+ *  when development sign-in is on, switching to another person. */
 export function UserMenu({ me, roleNames }: { me: Me; roleNames: string }) {
   const { t } = useTranslation()
   const users = useDevUsers()
   const signIn = useDevSignIn()
-  const [open, setOpen] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
+  const { open, setOpen, box } = usePopover()
 
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false)
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', esc)
-    }
-  }, [open])
-
-  const name = (
-    <>
-      <p className="font-medium">{me.fullName}</p>
-      {roleNames !== me.fullName && <p className="text-xs text-muted">{roleNames}</p>}
-    </>
-  )
-  const nameClass = 'rounded-control px-2 py-1 text-right leading-tight hover:bg-chip'
-
-  if (!users.data?.length) {
-    return (
-      <NavLink to="/profile" className={nameClass} title={t('nav.profile')}>
-        {name}
-      </NavLink>
-    )
-  }
   return (
-    <div className="relative" ref={box}>
-      <button type="button" className={clsx(nameClass, open && 'bg-chip')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {name}
+    <div className="hpop" ref={box}>
+      <button type="button" className={clsx('who', open && 'on')} aria-haspopup="menu" aria-expanded={open} aria-label={t('app.userMenu')} onClick={() => setOpen(!open)}>
+        <span className="who-t">
+          <p>{me.fullName}</p>
+          {roleNames !== me.fullName && <p>{roleNames}</p>}
+        </span>
+        <span className="av" aria-hidden="true">
+          {initials(me.fullName)}
+        </span>
+        <span className="chev" aria-hidden="true" />
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 z-40 mt-1 max-h-[75vh] w-80 overflow-y-auto rounded-card border border-line bg-white p-3 shadow-xl">
-          <NavLink to="/profile" className="block rounded-control px-2 py-1.5 text-sm hover:bg-chip" onClick={() => setOpen(false)}>
-            {t('nav.profile')}
-          </NavLink>
-          <div className="my-2 border-t border-line" />
-          <p className="font-semibold">{t('dev.switch')}</p>
-          <p className="mb-3 text-xs text-warn">{t('dev.note')}</p>
-          <RoleGroups users={users.data} current={me.login} onPick={(login) => signIn.mutate(login, { onSuccess: () => setOpen(false) })} busy={signIn.isPending} />
-          <div className="mt-2 empty:hidden">
-            <ErrorNote error={signIn.error} />
-          </div>
+        <div className="umenu" role="menu">
+          <Link to="/profile" className="du" role="menuitem" onClick={() => setOpen(false)}>
+            <span className="du-av">
+              <Icon name="profile" />
+            </span>
+            <span className="du-t">
+              <b>{t('nav.profile')}</b>
+              <small>{me.login}</small>
+            </span>
+          </Link>
+          {!!users.data?.length && (
+            <>
+              <p className="dg">{t('dev.switch')}</p>
+              <p className="devnote px-2.5">{t('dev.note')}</p>
+              <RoleGroups users={users.data} current={me.login} onPick={(login) => signIn.mutate(login, { onSuccess: () => setOpen(false) })} busy={signIn.isPending} />
+              <ErrorNote error={signIn.error} />
+            </>
+          )}
         </div>
       )}
     </div>
