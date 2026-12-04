@@ -88,6 +88,8 @@ export type Entry = {
   id: number
   kind: 'RESULT' | 'ADDITION' | 'CO_COMMENT' | 'RETURN' | 'SERIES_DECISION'
   executor: string | null
+  /** The task_executor the entry belongs to, when it belongs to one. */
+  executorId: number | null
   author: { id: number; name: string }
   text: string
   stopSeries: boolean

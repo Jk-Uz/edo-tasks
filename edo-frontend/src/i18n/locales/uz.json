@@ -220,7 +220,62 @@
       "SERIES_STOP_REJECTED": "Seriyani to'xtatish rad etildi",
       "MAIN_CHANGED": "Asosiy ijrochi o'zgartirildi"
     },
-    "makeMainNote": "{{name}} asosiy ijrochi bo'ladi. Hozirgi asosiy ijrochi hamijrochi bo'lib qoladi (ishdan ketgan bo'lsa — topshiriqdan chiqariladi)."
+    "makeMainNote": "{{name}} asosiy ijrochi bo'ladi. Hozirgi asosiy ijrochi hamijrochi bo'lib qoladi (ishdan ketgan bo'lsa — topshiriqdan chiqariladi).",
+    "cardTitle": "Topshiriq kartochkasi",
+    "cardSub": "Topshiriq {{number}}",
+    "numberLabel": "Topshiriq raqami",
+    "whatToDo": "Nima qilish kerak",
+    "more": "Yana",
+    "params": "Parametrlar",
+    "textSub": "Topshiriq {{number}} · yuborilgan {{at}}",
+    "historyTitle": "Ijro tarixi",
+    "historySub": "Topshiriq № {{number}} · amallar: {{count}}",
+    "executorsCount": "Ijrochilar: {{count}}",
+    "exAction": "Amal",
+    "results": "Ijrochilar natijalari",
+    "you": "siz",
+    "returnedAlert": "Topshiriq beruvchi natijangizni qayta ishlashga qaytardi. Tuzating va qayta yuboring.",
+    "noResult": "Natija hali kiritilmagan.",
+    "noComments": "Hozircha izohlar yo'q.",
+    "chip": {
+      "awaitingDecision": "Qaror kutilmoqda",
+      "underReview": "Ko'rib chiqilmoqda",
+      "needsRework": "Qayta ishlash talab etiladi"
+    },
+    "meta": {
+      "resultAt": "Natija yuborilgan",
+      "commentAt": "Izoh qo'shilgan",
+      "notYet": "Hali yuborilmagan",
+      "control": "Nazorat holati",
+      "waiting": "Kutilmoqda"
+    },
+    "wait": {
+      "result": "Ijrochidan natija kutilmoqda",
+      "rework": "Ijrochidan qayta ishlangan natija kutilmoqda",
+      "decision": "Topshiriq beruvchining qarori kutilmoqda"
+    },
+    "steps": {
+      "title": "Ijro bosqichlari",
+      "created": "Topshiriq yaratildi",
+      "createdSub": "{{at}} · ijrochilarga taqsimlandi: {{count}}",
+      "executing": "Topshiriq ijro etilmoqda",
+      "executingDone": "yakunlandi",
+      "executingLate": "{{count}} kun kechikish",
+      "executingDue": "muddat: {{date}}",
+      "executingNoDue": "muddatsiz",
+      "submitted": "Ijrochilar nazoratdan yechishga yubordi",
+      "submittedSub": "{{done}} / {{total}} ijr.",
+      "returned": "Nazoratchi topshiriqni qaytardi",
+      "returnedSub": "qayta ishlashga qaytarildi: {{count}} ijr.",
+      "accepted": "Nazoratchi topshiriqni qabul qildi",
+      "acceptedDone": "nazoratdan yechildi",
+      "acceptedSub": "nazoratdan yechildi: {{done}} / {{total}} ijr.",
+      "result": "Ijro natijasi",
+      "resultLate": "Kechikish bilan bajarildi",
+      "resultOnTime": "Muddatida bajarildi",
+      "resultOverdue": "Muddati o'tgan",
+      "resultOpen": "Hali yakunlanmagan"
+    }
   },
   "new": {
     "title": "Yangi topshiriq",
