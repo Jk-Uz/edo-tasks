@@ -1,17 +1,18 @@
 import clsx from 'clsx'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 
 import { api, query } from '@/api/client'
 import type { Employee, ExecutorRole, FileRef, TaskCard, TaskForm } from '@/api/types'
-import { FilePicker, useUploads } from '@/components/files'
+import { FileLinks, useUploads } from '@/components/files'
+import { Icon } from '@/components/icons'
 import { TextWithImages, imagesIn } from '@/components/text-with-images'
-import { Button, Card, ErrorNote, Field, Pill, QueryState, formatDate, inputClass } from '@/components/ui'
+import { Button, Card, ErrorNote, Modal, Pill, QueryState, formatDate } from '@/components/ui'
 import { DateInput } from '@/components/date-input'
 
-import { type CustomFieldDef, CustomFieldInputs } from './custom-fields'
+import { type CustomFieldDef, CustomFieldInput, CustomFieldInputs } from './custom-fields'
 import { EmployeePicker } from './employee-picker'
 import { StructurePicker } from './structure-picker'
 
@@ -107,6 +108,14 @@ export function NewTaskForm({ draftId, onClose, onDraftCreated }: { draftId: num
   const uploads = useUploads(files, setFiles)
   const [loadedDraft, setLoadedDraft] = useState<number | null>(null)
   const [savedAt, setSavedAt] = useState<string | null>(null)
+  // After a send attempt the browser stopped, empty required fields get a red frame.
+  const [tried, setTried] = useState(false)
+  const [browse, setBrowse] = useState(false)
+  const [askDelete, setAskDelete] = useState(false)
+  const [dragOver, setDragOver] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const startPicker = useRef<HTMLInputElement>(null)
+  const endPicker = useRef<HTMLInputElement>(null)
 
   const form = useQuery({ queryKey: ['task-form', i18n.language], queryFn: () => api.get<TaskForm & { customFields: CustomFieldDef[] }>('/task-form') })
   const preview = useQuery({
@@ -154,7 +163,6 @@ export function NewTaskForm({ draftId, onClose, onDraftCreated }: { draftId: num
   const addExecutors = (people: Employee[]) =>
     setExecutors((list) => withRoles([...list, ...people.filter((p) => !list.some((e) => e.id === p.id)).map((p) => ({ ...p, role: 'EQUAL' as const }))], distribution))
   const removeExecutors = (ids: number[]) => setExecutors((list) => withRoles(list.filter((x) => !ids.includes(x.id)), distribution))
-  const [browse, setBrowse] = useState(false)
   const makeMain = (id: number) =>
     setExecutors((list) => withRoles([...list.filter((e) => e.id === id), ...list.filter((e) => e.id !== id)], distribution))
 
@@ -223,11 +231,20 @@ export function NewTaskForm({ draftId, onClose, onDraftCreated }: { draftId: num
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
+    setTried(true)
     send.mutate()
   }
-  const select = (value: string, onChange: (v: string) => void, items: { id: number; label: string }[]) => (
-    <select className={inputClass} value={value} onChange={(e) => onChange(e.target.value)} required>
-      <option value="">{t('new.choose')}</option>
+  const bad = (empty: boolean) => tried && empty && 'inv'
+  const rq = (
+    <span className="rq" aria-hidden="true">
+      *
+    </span>
+  )
+  const select = (value: string, onChange: (v: string) => void, items: { id: number; label: string }[], label: string) => (
+    <select className={clsx('inp', !value && 'ph', bad(!value))} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} required>
+      <option value="" disabled hidden>
+        {t('new.choose')}
+      </option>
       {items.map((i) => (
         <option key={i.id} value={i.id}>
           {i.label}
@@ -236,232 +253,387 @@ export function NewTaskForm({ draftId, onClose, onDraftCreated }: { draftId: num
     </select>
   )
 
+  // The approved document: with it, the text may stay empty (BR-005). Images pasted into
+  // the text are shown there, not in the list.
+  const inText = imagesIn(text)
+  const addFiles = (list: FileList | null | undefined) => void uploads.add([...(list ?? [])])
+  const docTypes = form.data.docTypes
+  const shownNumber = number.trim() || preview.data?.number
+  const numberHint = preview.data ? t('new.numberPreview', { number: preview.data.number }) : t('new.numberHintNoDoc')
+  const numberHintFull = preview.data ? t('new.numberHint', { number: preview.data.number }) : t('new.numberHintNoDoc')
+  // Priority sits next to the distribution type, the other own fields below them.
+  const priority = form.data.customFields.find((f) => f.code === 'priority' && f.type === 'SELECT')
+  const moreFields = form.data.customFields.filter((f) => f !== priority)
+  const first = periodic
+    ? firstDue(startDate ? new Date(startDate + 'T00:00:00') : today(), recurrence, Number(intervalDays), Number(weekday), Number(monthDay))
+    : null
+  const tooMany = form.data.maxExecutors !== undefined && executors.length > form.data.maxExecutors
+
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
-      <Card
-        title={
-          <span className="flex flex-wrap items-center gap-2">
-            {t('new.title')}
-            {draftId && <Pill tone="warn">{t('drafts.editing')}</Pill>}
-          </span>
-        }
-        actions={
-          <>
-            {!!drafts.data?.length && (
-              <Link to="/drafts" className="text-sm text-accent hover:underline">
-                {t('drafts.mine', { count: drafts.data.length })}
-              </Link>
-            )}
-            <button type="button" className="ml-2 text-lg leading-none text-muted hover:text-ink" aria-label={t('app.close')} title={t('app.close')} onClick={onClose}>
-              ✕
-            </button>
-          </>
-        }
-      >
-        {draftId && <p className="mb-3 rounded-control bg-chip px-3 py-2 text-sm text-nav">{t('drafts.notTask')}</p>}
-        <div className="grid gap-3 md:grid-cols-3">
-          <Field label={t('task.docType')}>{select(docTypeId, setDocTypeId, form.data.docTypes)}</Field>
-          <Field label={t('task.taskType')}>{select(taskTypeId, setTaskTypeId, form.data.taskTypes)}</Field>
-          <Field label={t('task.form')}>{select(formId, setFormId, form.data.taskForms)}</Field>
-          <Field label={t('task.content')} className="md:col-span-3">
-            {/* A pasted image (a screenshot, a scanned page) stays where it is pasted; it is
-                stored as one of the task's files. The editor is filled once per draft. */}
-            <TextWithImages
-              key={loadedDraft ?? 'new'}
-              initial={text}
-              files={files}
-              upload={uploads.add}
-              label={t('task.content')}
-              onChange={(next) => {
-                // An image deleted from the text is no longer one of the task's files.
-                const gone = imagesIn(text).filter((id) => !imagesIn(next).includes(id))
-                if (gone.length) setFiles((list) => list.filter((f) => !gone.includes(f.id)))
-                setText(next)
-              }}
-            />
-            <span className="text-xs text-muted">{t('files.pasteHint')}</span>
-          </Field>
-          {/* The approved document: with it, the text may stay empty (BR-005). */}
-          <div className="md:col-span-3">
-            <FilePicker files={files} onChange={setFiles} uploads={uploads} hidden={imagesIn(text)} />
-          </div>
-          <Field label={t('new.number')}>
-            <input className={inputClass} value={number} maxLength={50} placeholder={preview.data?.number ?? ''} onChange={(e) => setNumber(e.target.value)} />
-            <span className="text-xs text-muted">
-              {preview.data ? t('new.numberHint', { number: preview.data.number }) : t('new.numberHintNoDoc')}
+    <form onSubmit={submit} onInvalidCapture={() => setTried(true)} className="stack ndwrap">
+      <div className="mhd">
+        <h2>{t('new.title')}</h2>
+        {draftId && <Pill tone="warn">{t('drafts.editing')}</Pill>}
+        <button type="button" className="mhd-x" aria-label={t('app.close')} title={t('app.close')} onClick={onClose}>
+          <Icon name="close" />
+        </button>
+      </div>
+
+      <section className="card hdcard">
+        <div className="hdrow">
+          <h3>{t('new.general')}</h3>
+          {!!drafts.data?.length && (
+            <Link to="/drafts" className="lnk sm">
+              {t('drafts.mine', { count: drafts.data.length })}
+            </Link>
+          )}
+        </div>
+        {draftId && (
+          <p className="note chip" style={{ margin: '0 0 12px' }}>
+            {t('drafts.notTask')}
+          </p>
+        )}
+        <div className="hdgrid">
+          <div className="hf">
+            <span className="hl">
+              {t('new.number')}
+              {rq}
             </span>
-          </Field>
-          <Field label={t('new.basisNo')}>
-            <input className={inputClass} value={basisDocNo} onChange={(e) => setBasisDocNo(e.target.value)} />
-          </Field>
-          <Field label={t('new.basisDate')}>
-            <DateInput value={basisDocDate} onChange={(value) => setBasisDocDate(value)} />
-          </Field>
-        </div>
-        {form.data.customFields.length > 0 && (
-          <div className="mt-3 border-t border-line pt-3">
-            <CustomFieldInputs defs={form.data.customFields} value={custom} onChange={setCustom} />
-          </div>
-        )}
-      </Card>
-
-      <Card title={t('new.executors')}>
-        <div className="mb-3 flex flex-wrap gap-4">
-          {(['EQUAL', 'MAIN_WITH_CO'] as const).map((d) => (
-            <label key={d} className="flex items-center gap-2">
-              <input type="radio" name="distribution" checked={distribution === d} onChange={() => changeDistribution(d)} />
-              {t(`distribution.${d}`)}
-            </label>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-start gap-3">
-          <div className="w-full max-w-md">
-            <EmployeePicker exclude={executors.map((e) => e.id)} onPick={(e) => addExecutors([e])} />
-          </div>
-          <Button variant="link" className="mt-1.5" aria-expanded={browse} onClick={() => setBrowse(!browse)}>
-            {browse ? t('new.pick.hide') : t('new.pick.show')}
-          </Button>
-        </div>
-        {browse && (
-          <div className="mt-3">
-            <StructurePicker chosen={executors.map((e) => e.id)} onAdd={addExecutors} onRemove={removeExecutors} />
-          </div>
-        )}
-        {form.data?.maxExecutors !== undefined && executors.length > form.data.maxExecutors && (
-          <p className="mt-3 rounded-control bg-warn-bg px-3 py-2 text-warn">{t('new.pick.tooMany', { count: executors.length, max: form.data.maxExecutors })}</p>
-        )}
-        {executors.length === 0 ? (
-          <p className="mt-3 text-muted">{t('new.noExecutors')}</p>
-        ) : (
-          <>
-            {/* 1-tur: one main executor, picked with the radio button; the rest help (BR-008). */}
-            {distribution === 'MAIN_WITH_CO' && <p className="mt-3 text-sm text-muted">{t('new.mainHint')}</p>}
-            {/* On a narrow screen the table scrolls sideways inside the card, not the page. */}
-            <div className="mt-2 overflow-x-auto">
-              <table className="grid-table">
-              <thead>
-                <tr>
-                  {distribution === 'MAIN_WITH_CO' && <th className="w-20 text-center">{t('new.mainColumn')}</th>}
-                  <th>{t('task.field.employee')}</th>
-                  <th>{t('task.unit')}</th>
-                  <th>{t('task.role')}</th>
-                  <th className="w-12">
-                    <span className="sr-only">{t('new.remove')}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {executors.map((e) => {
-                  const main = e.role === 'MAIN'
-                  return (
-                    <tr key={e.id} className={clsx(main && 'main-row')}>
-                      {distribution === 'MAIN_WITH_CO' && (
-                        <td className="text-center">
-                          <input
-                            type="radio"
-                            name="main-executor"
-                            className="h-4 w-4 accent-primary"
-                            checked={main}
-                            aria-label={t('new.makeMain', { name: e.fullName })}
-                            onChange={() => makeMain(e.id)}
-                          />
-                        </td>
-                      )}
-                      <td className={clsx(main && 'font-medium')}>{e.fullName}</td>
-                      <td>
-                        {e.unitName}
-                        {e.organizationName && <span className="block text-xs text-muted">{e.organizationName}</span>}
-                      </td>
-                      <td>
-                        <Pill tone={main ? 'info' : 'neutral'}>{t(`exRole.${e.role}`)}</Pill>
-                      </td>
-                      <td className="text-center">
-                        <button
-                          type="button"
-                          className="grid h-7 w-7 place-items-center rounded-control text-muted hover:bg-bad-bg hover:text-bad"
-                          aria-label={`${t('new.remove')}: ${e.fullName}`}
-                          title={t('new.remove')}
-                          onClick={() => removeExecutors([e.id])}
-                        >
-                          ×
-                        </button>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </Card>
-
-      <Card title={t('new.dueSection')}>
-        <div className="grid gap-3 md:grid-cols-4">
-          <Field label={t('task.recurrence')}>
-            <select className={inputClass} value={recurrence} onChange={(e) => setRecurrence(e.target.value)}>
-              {RECURRENCES.map((r) => (
-                <option key={r} value={r}>
-                  {t(`recurrence.${r}`)}
+            <span className={clsx('nofld', bad(!docTypeId))}>
+              <select
+                className={clsx('inp', !docTypeId && 'ph')}
+                aria-label={t('task.docType')}
+                title={t('task.docType')}
+                value={docTypeId}
+                onChange={(e) => setDocTypeId(e.target.value)}
+                required
+              >
+                <option value="" disabled hidden>
+                  {docTypes.map((d) => d.code || d.label).join(' / ')}
                 </option>
-              ))}
-            </select>
-          </Field>
-          {recurrence === 'ONCE' && (
-            <Field label={t('task.due')}>
-              <DateInput value={dueDate} onChange={(value) => setDueDate(value)} required />
-            </Field>
-          )}
-          {periodic && (
-            <Field label={t('new.startDate')}>
-              <DateInput value={startDate} min={isoDate(new Date())} onChange={(value) => setStartDate(value)} />
-            </Field>
-          )}
-          {recurrence === 'EVERY_N_DAYS' && (
-            <Field label={t('new.intervalDays')}>
-              <input type="number" min={1} max={3650} className={inputClass} value={intervalDays} onChange={(e) => setIntervalDays(e.target.value)} required />
-            </Field>
-          )}
-          {recurrence === 'WEEKLY' && (
-            <Field label={t('new.weekday')}>
-              <select className={inputClass} value={weekday} onChange={(e) => setWeekday(e.target.value)} required>
-                <option value="">{t('new.choose')}</option>
-                {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-                  <option key={d} value={d}>
-                    {t(`series.wd.${d}`)}
+                {docTypes.map((d) => (
+                  <option key={d.id} value={d.id} title={d.label}>
+                    {d.code || d.label}
                   </option>
                 ))}
               </select>
-            </Field>
-          )}
-          {recurrence === 'MONTHLY' && (
-            <Field label={t('new.monthDay')}>
-              <input type="number" min={1} max={31} className={inputClass} value={monthDay} onChange={(e) => setMonthDay(e.target.value)} required />
-            </Field>
-          )}
-          {periodic && (
-            <Field label={t('new.endDate')}>
-              <DateInput value={endDate} onChange={(value) => setEndDate(value)} />
-            </Field>
-          )}
+              <input
+                className="inp"
+                value={number}
+                maxLength={50}
+                autoComplete="off"
+                aria-label={t('new.number')}
+                title={numberHintFull}
+                placeholder={preview.data?.number ?? ''}
+                onChange={(e) => setNumber(e.target.value)}
+              />
+            </span>
+            <span className="hh" title={numberHintFull}>
+              {numberHint}
+            </span>
+          </div>
+          <label className="hf">
+            <span className="hl">
+              {t('task.taskType')}
+              {rq}
+            </span>
+            {select(taskTypeId, setTaskTypeId, form.data.taskTypes, t('task.taskType'))}
+          </label>
+          <label className="hf">
+            <span className="hl">
+              {t('task.form')}
+              {rq}
+            </span>
+            {select(formId, setFormId, form.data.taskForms, t('task.form'))}
+          </label>
+          <label className="hf hf-sep">
+            <span className="hl">{t('new.basisNo')}</span>
+            <input className="inp" value={basisDocNo} aria-label={t('new.basisNo')} onChange={(e) => setBasisDocNo(e.target.value)} />
+          </label>
+          <div className="hf">
+            <span className="hl">{t('new.basisDate')}</span>
+            <DateInput value={basisDocDate} aria-label={t('new.basisDate')} onChange={(value) => setBasisDocDate(value)} />
+          </div>
         </div>
-        {periodic && (
-          <p className="mt-3 text-sm text-muted">
-            {(() => {
-              const first = firstDue(startDate ? new Date(startDate + 'T00:00:00') : today(), recurrence, Number(intervalDays), Number(weekday), Number(monthDay))
-              if (!first) return t('new.firstDueUnknown')
-              const note = recurrence === 'MONTHLY' && Number(monthDay) > 28 ? ' ' + t('new.monthEndNote') : ''
-              return t('new.firstDue', { date: formatDate(isoDate(first)) }) + note
-            })()}
-          </p>
-        )}
+      </section>
+
+      <Card className="ndcard" title={<>{t('new.item')}{shownNumber && <Pill tone="info">{shownNumber}</Pill>}</>}>
+        <div className="ndlist">
+          <section className="ndb">
+            <div className="ndb-cols">
+              <div className="ndb-p">
+                {/* A pasted image (a screenshot, a scanned page) stays where it is pasted; it is
+                    stored as one of the task's files. The editor is filled once per draft. */}
+                <TextWithImages
+                  key={loadedDraft ?? 'new'}
+                  initial={text}
+                  files={files}
+                  upload={uploads.add}
+                  label={t('task.content')}
+                  placeholder={t('new.textPlaceholder')}
+                  onChange={(next) => {
+                    // An image deleted from the text is no longer one of the task's files.
+                    const gone = imagesIn(text).filter((id) => !imagesIn(next).includes(id))
+                    if (gone.length) setFiles((list) => list.filter((f) => !gone.includes(f.id)))
+                    setText(next)
+                  }}
+                />
+                <p className="sm muted rhint">{t('files.pasteHint')}</p>
+                <div className="rrow">
+                  <select
+                    className={clsx('inp rsel', recurrence === 'PERMANENT' && 'wide')}
+                    aria-label={t('task.recurrence')}
+                    title={t('task.recurrence')}
+                    value={recurrence}
+                    onChange={(e) => setRecurrence(e.target.value)}
+                  >
+                    {RECURRENCES.map((r) => (
+                      <option key={r} value={r}>
+                        {t(`recurrence.${r}`)}
+                      </option>
+                    ))}
+                  </select>
+                  {recurrence === 'EVERY_N_DAYS' && (
+                    <span className="sfx-fld" title={t('new.intervalDays')}>
+                      <input
+                        type="number"
+                        min={1}
+                        max={3650}
+                        className={clsx('inp', bad(!intervalDays))}
+                        aria-label={t('new.intervalDays')}
+                        value={intervalDays}
+                        onChange={(e) => setIntervalDays(e.target.value)}
+                        required
+                      />
+                      <span className="sfx" aria-hidden="true">
+                        {t('new.daysSuffix')}
+                      </span>
+                    </span>
+                  )}
+                  {recurrence === 'WEEKLY' && (
+                    <select
+                      className={clsx('inp rwd', !weekday && 'ph', bad(!weekday))}
+                      aria-label={t('new.weekday')}
+                      title={t('new.weekday')}
+                      value={weekday}
+                      onChange={(e) => setWeekday(e.target.value)}
+                      required
+                    >
+                      <option value="">{t('new.weekday')}</option>
+                      {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                        <option key={d} value={d}>
+                          {t(`series.wd.${d}`)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {recurrence === 'MONTHLY' && (
+                    <span className="sfx-fld" title={t('new.monthDay')}>
+                      <input
+                        type="number"
+                        min={1}
+                        max={31}
+                        className={clsx('inp', bad(!monthDay))}
+                        aria-label={t('new.monthDay')}
+                        placeholder="1–31"
+                        value={monthDay}
+                        onChange={(e) => setMonthDay(e.target.value)}
+                        required
+                      />
+                      <span className="sfx" aria-hidden="true">
+                        {t('new.monthDaySuffix')}
+                      </span>
+                    </span>
+                  )}
+                  {recurrence === 'ONCE' && (
+                    <DateInput
+                      className={clsx(bad(!dueDate))}
+                      value={dueDate}
+                      onChange={(value) => setDueDate(value)}
+                      placeholder={t('new.duePlaceholder')}
+                      aria-label={t('task.due')}
+                      required
+                    />
+                  )}
+                  {periodic && (
+                    // Start (empty — today) and the optional end of the series, in one frame.
+                    <span className="drange" role="group" aria-label={t('new.period')} title={t('new.period')}>
+                      <DateInput
+                        bare
+                        pickerRef={startPicker}
+                        value={startDate}
+                        min={isoDate(new Date())}
+                        onChange={(value) => setStartDate(value)}
+                        placeholder={t('new.start')}
+                        aria-label={t('new.startDate')}
+                      />
+                      <span className="drange-sep">
+                        <Icon name="right" />
+                      </span>
+                      <DateInput
+                        bare
+                        pickerRef={endPicker}
+                        value={endDate}
+                        min={startDate || undefined}
+                        onChange={(value) => setEndDate(value)}
+                        placeholder={t('new.end')}
+                        aria-label={t('new.endDate')}
+                      />
+                      <button
+                        type="button"
+                        className="drange-ic"
+                        tabIndex={-1}
+                        aria-label={t('app.pickDate')}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => (startDate ? endPicker : startPicker).current?.showPicker?.()}
+                      >
+                        <Icon name="calLine" />
+                      </button>
+                    </span>
+                  )}
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    multiple
+                    hidden
+                    onChange={(e) => {
+                      addFiles(e.target.files)
+                      e.target.value = ''
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={clsx('dropz sm', recurrence === 'WEEKLY' && 'ico', !periodic && 'wide', dragOver && 'over')}
+                    aria-label={t('new.upload')}
+                    title={t('new.upload')}
+                    disabled={uploads.busy > 0}
+                    onClick={() => fileInput.current?.click()}
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      setDragOver(true)
+                    }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      setDragOver(false)
+                      addFiles(e.dataTransfer.files)
+                    }}
+                  >
+                    <span className="dz-ic">
+                      <Icon name="upload" />
+                    </span>
+                    {recurrence !== 'WEEKLY' && (
+                      <span className="dz-tx">
+                        <b>{periodic ? t('new.uploadShort') : t('new.upload')}</b>
+                      </span>
+                    )}
+                  </button>
+                </div>
+                {periodic && (
+                  <p className="sm muted rhint">
+                    {first
+                      ? t('new.firstDue', { date: formatDate(isoDate(first)) }) + (recurrence === 'MONTHLY' && Number(monthDay) > 28 ? ' ' + t('new.monthEndNote') : '')
+                      : t('new.firstDueUnknown')}
+                  </p>
+                )}
+                {uploads.busy > 0 && <p className="sm muted">{t('files.uploading')}</p>}
+                <FileLinks files={files.filter((f) => !inText.includes(f.id))} onRemove={(f) => setFiles(files.filter((x) => x.id !== f.id))} />
+                {uploads.errors.map((e) => (
+                  <p key={e} className="note bad" role="alert">
+                    {e}
+                  </p>
+                ))}
+              </div>
+
+              <div className="ndb-p">
+                <div className="dist-row">
+                  <div className="seg dseg dseg-full" role="radiogroup" aria-label={t('task.distribution')}>
+                    {(['MAIN_WITH_CO', 'EQUAL'] as const).map((d) => (
+                      <button key={d} type="button" role="radio" aria-checked={distribution === d} title={t(`distribution.${d}`)} onClick={() => changeDistribution(d)}>
+                        <span className="seg-t">{t(`new.distShort.${d}`)}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {priority && (
+                    <CustomFieldInput def={priority} value={custom[priority.code]} invalid={tried} onChange={(v) => setCustom({ ...custom, [priority.code]: v })} />
+                  )}
+                </div>
+                <CustomFieldInputs defs={moreFields} value={custom} onChange={setCustom} invalid={tried} />
+                <div className="exrow">
+                  <Button aria-pressed={browse} aria-expanded={browse} onClick={() => setBrowse(!browse)}>
+                    {browse ? t('new.pick.hide') : t('new.pick.show')}
+                  </Button>
+                  <div className={clsx('ex-in', bad(executors.length === 0 || (distribution === 'MAIN_WITH_CO' && executors.length < 2)))}>
+                    <EmployeePicker placeholder={t('new.findExecutors')} exclude={executors.map((e) => e.id)} onPick={(e) => addExecutors([e])} />
+                  </div>
+                </div>
+                {browse && <StructurePicker chosen={executors.map((e) => e.id)} onAdd={addExecutors} onRemove={removeExecutors} />}
+                {tooMany && <p className="note warn">{t('new.pick.tooMany', { count: executors.length, max: form.data.maxExecutors })}</p>}
+                {executors.length > 0 && (
+                  // On a narrow screen the table scrolls sideways inside the block, not the page.
+                  <div className="ox">
+                    <table className="gt">
+                      <thead>
+                        <tr>
+                          <th>{t('task.field.employee')}</th>
+                          <th>{t('task.unit')}</th>
+                          <th>{t('task.role')}</th>
+                          <th>
+                            <span className="sr-only">{t('new.remove')}</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {executors.map((e) => (
+                          <tr key={e.id} className={clsx(e.role === 'MAIN' && 'ex-main')}>
+                            <td>{e.fullName}</td>
+                            <td>
+                              {e.unitName}
+                              {e.organizationName && <span className="small muted block">{e.organizationName}</span>}
+                            </td>
+                            <td>{t(`exRole.${e.role}`)}</td>
+                            <td className="ex-act">
+                              <div className="ex-acts">
+                                {/* 1-tur: one main executor (BR-008); another one is made main here. */}
+                                {e.role === 'MAIN' && (
+                                  <span className="ibtn on" role="img" aria-label={t('exRole.MAIN')} title={t('exRole.MAIN')}>
+                                    <Icon name="moder" />
+                                  </span>
+                                )}
+                                {e.role === 'CO' && (
+                                  <button type="button" className="ibtn" aria-label={t('new.makeMain', { name: e.fullName })} title={t('task.action.makeMain')} onClick={() => makeMain(e.id)}>
+                                    <Icon name="moder" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="ibtn del"
+                                  aria-label={`${t('new.remove')}: ${e.fullName}`}
+                                  title={t('new.remove')}
+                                  onClick={() => removeExecutors([e.id])}
+                                >
+                                  <Icon name="trash" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
       </Card>
 
       <ErrorNote error={send.error ?? saveDraft.error ?? removeDraft.error} />
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      {/* The last row: its buttons get the prototype's icons (cancel, save, send) from urban.css. */}
+      <div className="row justify-end">
         {savedAt && !saveDraft.isPending && <Pill tone="ok">{t('drafts.saved')}</Pill>}
         {draftId && (
-          <Button variant="danger" className="mr-auto" disabled={removeDraft.isPending} onClick={() => window.confirm(t('drafts.confirmDelete')) && removeDraft.mutate()}>
+          <Button variant="danger" className="mr-auto" disabled={removeDraft.isPending} onClick={() => setAskDelete(true)}>
             {t('drafts.delete')}
           </Button>
         )}
@@ -474,6 +646,39 @@ export function NewTaskForm({ draftId, onClose, onDraftCreated }: { draftId: num
           {t('new.send')}
         </Button>
       </div>
+      {askDelete && (
+        <ConfirmDeleteDraft
+          busy={removeDraft.isPending}
+          onCancel={() => setAskDelete(false)}
+          onConfirm={() => {
+            setAskDelete(false)
+            removeDraft.mutate()
+          }}
+        />
+      )}
     </form>
+  )
+}
+
+/** «Удалить черновик?» — the prototype's confirmation, in place of the browser's own. */
+export function ConfirmDeleteDraft({ busy, onCancel, onConfirm }: { busy?: boolean; onCancel: () => void; onConfirm: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <Modal
+      title={t('drafts.confirmTitle')}
+      onClose={onCancel}
+      footer={
+        <>
+          <Button autoFocus onClick={onCancel}>
+            {t('app.cancel')}
+          </Button>
+          <Button variant="danger" disabled={busy} onClick={onConfirm}>
+            {t('admin.delete')}
+          </Button>
+        </>
+      }
+    >
+      <p>{t('drafts.confirmText')}</p>
+    </Modal>
   )
 }

@@ -90,3 +90,20 @@ body,
 .grid-table tbody tr.main-row:nth-child(even) td {
   background: var(--color-selected);
 }
+
+/* The task text editor (components/text-with-images.tsx) is a contenteditable box, not a
+   textarea: it takes the field look of .inp and grows with its text. */
+.inp.rich {
+  height: auto;
+  min-height: 110px;
+  padding: 8.5px 10.5px;
+  line-height: 20px;
+  overflow: auto;
+  white-space: pre-wrap;
+  cursor: text;
+}
+.inp.rich:empty::before {
+  content: attr(data-placeholder);
+  color: #a3abb8;
+  pointer-events: none;
+}

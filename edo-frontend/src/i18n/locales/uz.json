@@ -308,7 +308,9 @@
       "withBelow": "Quyi bo'limlar xodimlari bilan",
       "addAll": "Hammasini qo'shish ({{count}})",
       "removeAll": "Hammasini olib tashlash ({{count}})",
-      "nobodyBelow": "Bu bo'lim va uning quyi bo'limlarida xodim yo'q"
+      "nobodyBelow": "Bu bo'lim va uning quyi bo'limlarida xodim yo'q",
+      "addOne": "Qo'shish",
+      "undo": "Bekor qilish"
     },
     "startDate": "Boshlanish sanasi (bo'sh — bugun)",
     "weekday": "Hafta kuni",
@@ -321,7 +323,23 @@
     "dueSection": "Muddat va davriylik",
     "mainHint": "1-tur: asosiy ijrochini «Asosiy» ustunida belgilang — u natijani yuboradi va topshiriqni yopadi. Qolganlar hamijrochilar.",
     "mainColumn": "Asosiy",
-    "makeMain": "{{name}} — asosiy ijrochi"
+    "makeMain": "{{name}} — asosiy ijrochi",
+    "general": "Umumiy ma'lumotlar",
+    "item": "Topshiriq",
+    "daysSuffix": "kun",
+    "monthDaySuffix": "sana",
+    "duePlaceholder": "Muddat *",
+    "period": "Davr",
+    "start": "Boshlanish",
+    "end": "Tugash",
+    "upload": "Fayl yuklash",
+    "uploadShort": "Fayl",
+    "distShort": {
+      "MAIN_WITH_CO": "Hamijrochilar",
+      "EQUAL": "Teng kuchli"
+    },
+    "findExecutors": "Ijrochilar * — F.I.O., lavozim, bo'lim yoki tashkilot bo'yicha qidirish",
+    "textPlaceholder": "Topshiriq mazmuni *"
   },
   "ntf": {
     "title": "Bildirishnomalar",
@@ -686,7 +704,12 @@
     "updated": "O'zgartirilgan",
     "untitled": "(matnsiz)",
     "empty": "Qoralamalar yo'q",
-    "files": "{{count}} ta fayl"
+    "files": "{{count}} ta fayl",
+    "confirmTitle": "Qoralama o'chirilsinmi?",
+    "confirmText": "Bu amalni qaytarib bo'lmaydi.",
+    "actions": "Amallar",
+    "continue": "To'ldirishni davom ettirish",
+    "emptyHint": "Qoralamalar yo'q. «Yangi topshiriq» formasida «Qoralama sifatida saqlash» tugmasini bosing."
   },
   "series": {
     "title": "Davriy topshiriqlar",
@@ -721,7 +744,9 @@
       "7": "yakshanba"
     },
     "empty": "Davriy topshiriqlar yo'q",
-    "daily": "har kuni"
+    "daily": "har kuni",
+    "sub": "Belgilangan qoida bo'yicha muntazam yaratiladigan topshiriqlar",
+    "stopTitle": "To'xtatish"
   },
   "profile": {
     "title": "Profil",

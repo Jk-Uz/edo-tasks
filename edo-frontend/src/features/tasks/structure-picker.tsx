@@ -1,20 +1,29 @@
-import { useQuery } from '@tanstack/react-query'
-import clsx from 'clsx'
-import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { type CSSProperties, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api/client'
 import type { Employee } from '@/api/types'
-import { Button, QueryState } from '@/components/ui'
+import { Icon } from '@/components/icons'
+import { ErrorNote, QueryState } from '@/components/ui'
 import { type Org, type Unit, asTree } from '@/features/admin/structure'
 
-/** Choosing executors through the structure (FR-004): organisations as tabs, the unit tree
- *  on the left, the chosen unit's people on the right. A tick adds a person to the task and
- *  an untick takes them off, so the picker always shows the list as it is. A unit can be
- *  taken whole, with everyone below it (BR-013). */
+const depthStyle = (d: number) => ({ '--d': d }) as CSSProperties
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0] ?? '')
+    .join('')
+    .toUpperCase()
+
+/** Choosing executors through the structure (FR-004): the organisation in a select, its units
+ *  as a tree; an opened unit lists its own people, each added with «Добавить» and taken off
+ *  again from the list. A unit can be taken whole, with everyone below it (BR-013). */
 export function StructurePicker({ chosen, onAdd, onRemove }: { chosen: number[]; onAdd: (people: Employee[]) => void; onRemove: (ids: number[]) => void }) {
   const { t, i18n } = useTranslation()
   const lang = i18n.language
+  const qc = useQueryClient()
   const orgs = useQuery({ queryKey: ['orgs', lang], queryFn: () => api.get<Org[]>('/organizations') })
   const [orgPick, setOrgPick] = useState<number>()
   // The main organisation first, then the subordinate ones.
@@ -25,55 +34,15 @@ export function StructurePicker({ chosen, onAdd, onRemove }: { chosen: number[];
     queryFn: async () => asTree(await api.get<Unit[]>(`/org-units?organizationId=${orgId}`)),
     enabled: !!orgId,
   })
-  const [unitPick, setUnitPick] = useState<number | null>(null)
-  const tree = units.data ?? []
-  const unitId = unitPick !== null && tree.some((u) => u.id === unitPick) ? unitPick : (tree[0]?.id ?? null)
-
-  return (
-    <div className="overflow-hidden rounded-card border border-line bg-white">
-      {/* Organisations */}
-      <div className="flex flex-wrap gap-1 border-b border-line bg-chip px-2 py-2" role="tablist" aria-label={t('tasks.f.org')}>
-        {orgList.map((o) => (
-          <button
-            key={o.id}
-            type="button"
-            role="tab"
-            aria-selected={o.id === orgId}
-            title={o.label}
-            className={clsx('rounded-full px-3 py-1 text-sm', o.id === orgId ? 'bg-primary text-white' : 'text-nav hover:bg-white')}
-            onClick={() => {
-              setOrgPick(o.id)
-              setUnitPick(null)
-            }}
-          >
-            {o.shortLabel || o.label}
-          </button>
-        ))}
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <UnitTree units={tree} loading={units.isLoading} selected={unitId} onSelect={setUnitPick} />
-        <div className="border-t border-line md:border-t-0 md:border-l">
-          {unitId !== null ? (
-            <UnitPeople key={unitId} unit={tree.find((u) => u.id === unitId)!} hasBelow={tree.some((u) => u.parentId === unitId)} chosen={chosen} onAdd={onAdd} onRemove={onRemove} />
-          ) : (
-            <p className="p-4 text-sm text-muted">{t('app.empty')}</p>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/** The units of one organisation as a tree; each shows how many people it has, sub-units included. */
-function UnitTree({ units, loading, selected, onSelect }: { units: Unit[]; loading: boolean; selected: number | null; onSelect: (id: number) => void }) {
-  const { t } = useTranslation()
-  // The top two levels start open; deeper ones open on demand.
+  // The top level starts open; deeper ones open on demand.
   const [closed, setClosed] = useState<Set<number>>(() => new Set())
   const [opened, setOpened] = useState<Set<number>>(() => new Set())
-  if (loading) return <QueryState loading error={null} />
+  const [note, setNote] = useState<{ text: string; added: number[] } | null>(null)
+  const [addError, setAddError] = useState<unknown>(null)
 
+  const tree = units.data ?? []
   const children = new Map<number, Unit[]>()
-  for (const u of units) if (u.parentId !== null) children.set(u.parentId, [...(children.get(u.parentId) ?? []), u])
+  for (const u of tree) if (u.parentId !== null) children.set(u.parentId, [...(children.get(u.parentId) ?? []), u])
   const total = new Map<number, number>()
   const count = (u: Unit): number => {
     const known = total.get(u.id)
@@ -94,8 +63,8 @@ function UnitTree({ units, loading, selected, onSelect }: { units: Unit[]; loadi
     else setOpened(flip)
   }
   // Shown: units whose every ancestor is open.
-  const byId = new Map(units.map((u) => [u.id, u]))
-  const visible = units.filter((u) => {
+  const byId = new Map(tree.map((u) => [u.id, u]))
+  const visible = tree.filter((u) => {
     for (let p = u.parentId; p !== null; p = byId.get(p)?.parentId ?? null) {
       const parent = byId.get(p)
       if (parent && !isOpen(parent)) return false
@@ -103,103 +72,194 @@ function UnitTree({ units, loading, selected, onSelect }: { units: Unit[]; loadi
     return true
   })
 
+  // The whole unit with its sub-units: everyone not yet in the list is added.
+  const addUnit = async (u: Unit) => {
+    setAddError(null)
+    try {
+      const people = await qc.fetchQuery({
+        queryKey: ['unit-people', u.id, true, lang],
+        queryFn: () => api.get<Employee[]>(`/org-units/${u.id}/employees?recursive=true`),
+        staleTime: 60_000,
+      })
+      const fresh = people.filter((p) => !chosen.includes(p.id))
+      onAdd(fresh)
+      setNote({ text: t('new.pick.added', { unit: u.label, count: fresh.length, already: people.length - fresh.length }), added: fresh.map((p) => p.id) })
+    } catch (e) {
+      setAddError(e)
+    }
+  }
+
   return (
-    <ul className="max-h-[26rem] overflow-y-auto py-1 text-sm" role="tree" aria-label={t('new.pick.units')}>
-      {visible.map((u) => {
-        const kids = children.has(u.id)
-        const on = u.id === selected
-        return (
-          <li key={u.id} role="treeitem" aria-selected={on} aria-expanded={kids ? isOpen(u) : undefined}>
-            <div className={clsx('flex items-center gap-1 pr-3', on ? 'bg-selected' : 'hover:bg-chip')} style={{ paddingLeft: `${0.5 + u.depth * 1.1}rem` }}>
-              <button
-                type="button"
-                className={clsx('grid h-7 w-6 shrink-0 place-items-center text-muted', !kids && 'invisible')}
-                aria-label={isOpen(u) ? t('new.pick.collapse') : t('new.pick.expand')}
-                onClick={() => toggle(u)}
-              >
-                <svg width="10" height="10" viewBox="0 0 10 10" className={clsx('transition-transform', isOpen(u) && 'rotate-90')} aria-hidden>
-                  <path d="M3 1.5 7 5 3 8.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                </svg>
-              </button>
-              <button type="button" className={clsx('min-w-0 flex-1 truncate py-1.5 text-left', on ? 'font-medium text-primary' : 'text-ink')} title={u.label} onClick={() => onSelect(u.id)}>
-                {u.label}
-              </button>
-              <span className={clsx('shrink-0 rounded-full px-1.5 text-xs tabular-nums', on ? 'bg-primary text-white' : 'bg-th-grey text-muted')}>{count(u)}</span>
-            </div>
-          </li>
-        )
-      })}
-    </ul>
+    <div className="spk">
+      <select
+        className="inp"
+        aria-label={t('tasks.f.org')}
+        title={t('tasks.f.org')}
+        value={orgId ?? ''}
+        onChange={(e) => {
+          setOrgPick(Number(e.target.value))
+          setClosed(new Set())
+          setOpened(new Set())
+          setNote(null)
+        }}
+      >
+        {orgList.map((o, i) => (
+          <option key={o.id} value={o.id}>
+            {i + 1}. {o.label}
+          </option>
+        ))}
+      </select>
+      <QueryState loading={orgs.isLoading || units.isLoading} error={orgs.error ?? units.error} />
+      {units.data && (
+        <ul className="stree" aria-label={t('new.pick.units')}>
+          {visible.map((u) => (
+            <UnitRow
+              key={u.id}
+              unit={u}
+              open={isOpen(u)}
+              hasKids={children.has(u.id)}
+              count={count(u)}
+              chosen={chosen}
+              onToggle={() => toggle(u)}
+              onAddUnit={() => void addUnit(u)}
+              onAdd={onAdd}
+              onRemove={onRemove}
+            />
+          ))}
+        </ul>
+      )}
+      {note && (
+        <p className="spk-note" role="status">
+          <Icon name="check" />
+          <span>{note.text}</span>
+          {note.added.length > 0 && (
+            <button
+              type="button"
+              className="lnk sm ml-auto"
+              onClick={() => {
+                onRemove(note.added)
+                setNote(null)
+              }}
+            >
+              {t('new.pick.undo')}
+            </button>
+          )}
+        </p>
+      )}
+      <ErrorNote error={addError} />
+    </div>
   )
 }
 
-/** The chosen unit's people, each with a tick; optionally everyone in its sub-units too. */
-function UnitPeople({
+/** One unit of the tree; opened, it lists the unit's own people. */
+function UnitRow({
   unit,
-  hasBelow,
+  open,
+  hasKids,
+  count,
   chosen,
+  onToggle,
+  onAddUnit,
   onAdd,
   onRemove,
 }: {
   unit: Unit
-  hasBelow: boolean
+  open: boolean
+  hasKids: boolean
+  count: number
   chosen: number[]
+  onToggle: () => void
+  onAddUnit: () => void
   onAdd: (people: Employee[]) => void
   onRemove: (ids: number[]) => void
 }) {
   const { t, i18n } = useTranslation()
-  const [below, setBelow] = useState(false)
-  const list = useQuery({
-    queryKey: ['unit-people', unit.id, below, i18n.language],
-    queryFn: () => api.get<Employee[]>(`/org-units/${unit.id}/employees?recursive=${below}`),
+  const people = useQuery({
+    queryKey: ['unit-people', unit.id, false, i18n.language],
+    queryFn: () => api.get<Employee[]>(`/org-units/${unit.id}/employees?recursive=false`),
+    enabled: open,
     staleTime: 60_000,
   })
-  const people = list.data ?? []
-  const fresh = people.filter((p) => !chosen.includes(p.id))
-  const allIn = people.length > 0 && fresh.length === 0
+  const toggles = hasKids || unit.actualCount > 0
+  const d = unit.depth
+  const inner = (
+    <>
+      <span className="st-ic">
+        <Icon name="unit" />
+      </span>
+      <span className="st-n" title={unit.label}>
+        {unit.label}
+      </span>
+      {count > 0 && <span className="st-cnt">{count}</span>}
+    </>
+  )
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-3 py-2">
-        {/* On a narrow screen the button moves below the unit's name. */}
-        <div className="min-w-48 flex-1">
-          <p className="truncate font-medium" title={unit.label}>
-            {unit.label}
-          </p>
-          {hasBelow && (
-            <label className="flex items-center gap-1.5 text-xs text-muted">
-              <input type="checkbox" checked={below} onChange={(e) => setBelow(e.target.checked)} />
-              {t('new.pick.withBelow')}
-            </label>
-          )}
-        </div>
-        {people.length > 0 &&
-          (allIn ? (
-            <Button onClick={() => onRemove(people.map((p) => p.id))}>{t('new.pick.removeAll', { count: people.length })}</Button>
-          ) : (
-            <Button variant="primary" onClick={() => onAdd(fresh)}>
-              {t('new.pick.addAll', { count: fresh.length })}
-            </Button>
-          ))}
+    <li>
+      <div className="st-u" style={depthStyle(d)}>
+        {toggles ? (
+          <button type="button" className="st-tg" aria-expanded={open} onClick={onToggle}>
+            <Icon name="down" className="st-chev" />
+            {inner}
+          </button>
+        ) : (
+          <span className="st-tg st-leaf">
+            <span className="st-sp" />
+            {inner}
+          </span>
+        )}
+        {count > 0 && (
+          <button type="button" className="st-all" aria-label={`${t('new.pick.addUnit')}: ${unit.label}`} onClick={onAddUnit}>
+            {t('new.pick.addUnit')}
+          </button>
+        )}
       </div>
-      <QueryState loading={list.isLoading} error={list.error} />
-      {list.data && people.length === 0 && <p className="p-4 text-sm text-muted">{below ? t('new.pick.nobodyBelow') : t('new.pick.nobody')}</p>}
-      <ul className="max-h-[22rem] overflow-y-auto">
-        {people.map((p) => {
+      {open && people.isLoading && (
+        <p className="st-empty" style={depthStyle(d + 1)}>
+          {t('app.loading')}
+        </p>
+      )}
+      {open && people.error && (
+        <div style={{ paddingLeft: `${(d + 1) * 22}px` }}>
+          <ErrorNote error={people.error} />
+        </div>
+      )}
+      {open &&
+        people.data?.map((p) => {
           const on = chosen.includes(p.id)
           return (
-            <li key={p.id}>
-              <label className={clsx('flex cursor-pointer items-start gap-2.5 border-b border-line px-3 py-2 last:border-0', on ? 'bg-selected' : 'hover:bg-chip')}>
-                <input type="checkbox" className="mt-1" checked={on} onChange={(e) => (e.target.checked ? onAdd([p]) : onRemove([p.id]))} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm">{p.fullName}</span>
-                  <span className="block truncate text-xs text-muted">{[p.positionName, below && p.unitName !== unit.label ? p.unitName : null].filter(Boolean).join(' · ')}</span>
-                </span>
-              </label>
-            </li>
+            <div key={p.id} className="st-p" style={depthStyle(d + 1)}>
+              <span className="st-av" aria-hidden="true">
+                {initials(p.fullName)}
+              </span>
+              <span className="st-pn">
+                <span>{p.fullName}</span>
+                {p.positionName && <small>{p.positionName}</small>}
+              </span>
+              {on ? (
+                <>
+                  <span className="st-ok">
+                    <Icon name="check" />
+                    <span>{t('new.pick.inList')}</span>
+                  </span>
+                  <button type="button" className="ibtn del" aria-label={`${t('new.remove')}: ${p.fullName}`} title={t('new.remove')} onClick={() => onRemove([p.id])}>
+                    <Icon name="close" />
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="st-add" aria-label={`${t('new.pick.addOne')}: ${p.fullName}`} onClick={() => onAdd([p])}>
+                  <span>{t('new.pick.addOne')}</span>
+                  <Icon name="plus" />
+                </button>
+              )}
+            </div>
           )
         })}
-      </ul>
-    </div>
+      {open && people.data?.length === 0 && !hasKids && (
+        <p className="st-empty" style={depthStyle(d + 1)}>
+          {t('new.pick.nobody')}
+        </p>
+      )}
+    </li>
   )
 }

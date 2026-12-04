@@ -1,3 +1,4 @@
+import clsx from 'clsx'
 import { type ClipboardEvent, Fragment, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -96,12 +97,19 @@ export function TextWithImages({
   onChange,
   upload,
   label,
+  placeholder,
+  invalid,
+  className,
 }: {
   initial: string
   files: FileRef[]
   onChange: (text: string) => void
   upload: (images: File[]) => Promise<FileRef[]>
   label: string
+  placeholder?: string
+  /** Shows the red frame of a required field left empty. */
+  invalid?: boolean
+  className?: string
 }) {
   const { t } = useTranslation()
   const box = useRef<HTMLDivElement>(null)
@@ -153,7 +161,9 @@ export function TextWithImages({
       aria-label={label}
       contentEditable
       suppressContentEditableWarning
-      className="min-h-24 w-full overflow-auto rounded-control border border-line bg-white p-2 text-sm whitespace-pre-wrap outline-none focus:border-primary"
+      data-placeholder={placeholder}
+      aria-invalid={invalid || undefined}
+      className={clsx('inp rich', invalid && 'inv', className)}
       onInput={changed}
       onPaste={(e) => void onPaste(e)}
     />
