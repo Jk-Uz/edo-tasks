@@ -4,9 +4,7 @@
 # Group CI/CD variables already defined for the urban group:
 #   DOCKER_IMAGE, DOCKER_REGISTRY, HARBOR_URL, HARBOR_USERNAME, HARBOR_PASSWORD, SSH_PRIVATE_KEY
 # Variables for this project (Settings > CI/CD > Variables, Masked):
-#   EDO_STG_DB_PASSWORD     — password of council_applications_user (council_applications_db)  [required]
-#   EDO_STG_ADMIN_LOGIN     — first administrator, created while none exists                     [first deploy]
-#   EDO_STG_ADMIN_PASSWORD  — its password                                                       [first deploy]
+#   (the database and first-administrator logins are defaults in configs/application-Staging.yml)
 #   EDO_STG_SECRET_KEY      — openssl rand -base64 32; needed only for SSO / Telegram tokens      [optional]
 #   EDO_STG_PUBLIC_URL      — address users open, needed for SSO callbacks                       [optional]
 #   EDO_STG_PORT            — host port on the staging server, default 10021                     [optional]
@@ -55,7 +53,6 @@ edo-backend-build:
 edo-backend-deploy-staging:
   stage: STAGING
   script:
-    - test -n "${EDO_STG_DB_PASSWORD:-}" || { echo "EDO_STG_DB_PASSWORD is not set (Settings > CI/CD > Variables)"; exit 1; }
     - /bin/bash .gitlab/scripts/service-deploy.sh $STAGING_SERVER "$SSH_PRIVATE_KEY" $STAGING_USER $STAGING_ENV $IMAGETAG $REGISTRY $PROJECT_NAME
   when: on_success
   only:

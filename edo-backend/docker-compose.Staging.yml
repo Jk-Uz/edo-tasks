@@ -5,11 +5,9 @@ services:
       - TZ=Asia/Tashkent
       - APP_PROFILE=Staging
       - SERVER_PORT=8080
-      # GitLab CI/CD variables (Masked), passed by .gitlab/scripts/service-deploy.sh
-      - DB_PASSWORD=${DB_PASSWORD}
+      # Database and administrator logins: defaults in configs/application-Staging.yml.
+      # Optional GitLab CI/CD variables, passed by .gitlab/scripts/service-deploy.sh:
       - EDO_SECRET_KEY=${EDO_SECRET_KEY:-}
-      - EDO_ADMIN_LOGIN=${EDO_ADMIN_LOGIN:-}
-      - EDO_ADMIN_PASSWORD=${EDO_ADMIN_PASSWORD:-}
       - EDO_PUBLIC_URL=${EDO_PUBLIC_URL:-}
     ports:
       - "${EDO_STG_PORT:-10021}:8080"

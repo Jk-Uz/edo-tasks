@@ -23,10 +23,7 @@ ssh-add <(echo "$2")
 ssh -oStrictHostKeyChecking=no $3@$1 mkdir $FOLDER -p
 scp -oStrictHostKeyChecking=no docker-compose.$4.yml $3@$1:$FOLDER/
 ssh -oStrictHostKeyChecking=no $3@$1 env IMAGE=$IMAGE_NAME env IMAGETAG=$5 \
-  env DB_PASSWORD="'${EDO_STG_DB_PASSWORD:-}'" \
   env EDO_SECRET_KEY="'${EDO_STG_SECRET_KEY:-}'" \
-  env EDO_ADMIN_LOGIN="'${EDO_STG_ADMIN_LOGIN:-}'" \
-  env EDO_ADMIN_PASSWORD="'${EDO_STG_ADMIN_PASSWORD:-}'" \
   env EDO_PUBLIC_URL="'${EDO_STG_PUBLIC_URL:-}'" \
   env EDO_STG_PORT="'${EDO_STG_PORT:-10021}'" \
   docker stack deploy -c $FOLDER/docker-compose.$4.yml $FOLDER

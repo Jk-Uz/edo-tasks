@@ -1,5 +1,5 @@
-# Staging (APP_PROFILE=Staging), laid over application.yml. Secrets are not kept here: they come
-# from GitLab CI/CD variables through docker-compose.Staging.yml (see .gitlab-ci.yml).
+# Staging (APP_PROFILE=Staging), laid over application.yml. The staging logins are kept here as
+# defaults, as urban-concil-application-api does; an environment variable still wins.
 
 log:
   format: json
@@ -13,7 +13,7 @@ datasource:
   port: ${DB_PORT:5432} # direct: pgbouncer 6432 does not know council_applications_user
   database: ${DB_NAME:council_applications_db}
   username: ${DB_USER:council_applications_user}
-  password: ${DB_PASSWORD:}
+  password: '${DB_PASSWORD:rRSyRy3wajhCQnqdTXXV}' # council_applications_user (OpenBao secret/urban-concil-application-api, app-datasource.password)
   schema: ${DB_SCHEMA:edo}
   max-conns: ${DB_MAX_CONNS:5}
   application-name: edo-backend-stg
@@ -25,6 +25,11 @@ auth:
     # https gateway; set AUTH_COOKIE_SECURE=true then.
     secure: ${AUTH_COOKIE_SECURE:false}
   dev-login: false
+  # First administrator of the staging stand, created while it has no active administrator.
+  bootstrap-admin:
+    login: ${EDO_ADMIN_LOGIN:admin}
+    password: '${EDO_ADMIN_PASSWORD:LZ94PCorfu1DK1n4s7YN}'
+    full-name: ${EDO_ADMIN_NAME:Administrator}
 
 files:
   storage: filesystem
