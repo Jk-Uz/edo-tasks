@@ -54,6 +54,8 @@ type env struct {
 
 	devLogin bool // development sign-in without a password
 
+	urbanSSO config.UrbanSSO // urban.uz sign-in, when a test turns it on
+
 	// files
 	store   file.Storage // default: a directory of the test's own
 	scanner file.Scanner // default: none
@@ -123,6 +125,7 @@ func setup(t *testing.T, opts ...func(*env)) *env {
 		Session:        config.Session{CookieName: "edo_session", Secure: true, TTL: time.Hour},
 		Local:          config.Local{MaxFailedLogins: 3, LockDuration: 10 * time.Minute},
 		BootstrapAdmin: config.BootstrapAdmin{Login: e.login, Password: e.password, FullName: "Test Admin"},
+		UrbanSSO:       e.urbanSSO,
 	}
 	audit := history.NewAudit(pool)
 	svc, err := auth.NewService(pool, e.authCfg, audit, e.box, e.providerHTTP)

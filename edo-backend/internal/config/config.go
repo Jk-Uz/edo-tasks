@@ -127,6 +127,34 @@ type Auth struct {
 	// DevLogin turns on development sign-in: anyone who opens the site can sign in as any
 	// person without a password. Only for a local or test stand, never with real people.
 	DevLogin bool `yaml:"dev-login"`
+	// UrbanSSO: the urban.uz sign-in shared with urban-operator-api and the other urban
+	// services (user-api). Its access token is accepted from the urban_at cookie or an
+	// Authorization: Bearer header.
+	UrbanSSO UrbanSSO `yaml:"urban-sso"`
+}
+
+type UrbanSSO struct {
+	Enabled            bool   `yaml:"enabled"`
+	AuthorizeURI       string `yaml:"authorize-uri"` // opened in the browser
+	TokenURI           string `yaml:"token-uri"`
+	AccountURI         string `yaml:"account-uri"`
+	LogoutURI          string `yaml:"logout-uri"`
+	ClientID           string `yaml:"client-id"`
+	ClientSecret       string `yaml:"client-secret"`
+	ClientIDHeaderName string `yaml:"client-id-header-name"`
+	// RedirectURI: where the SSO sends the browser back with ?code. Empty: <public-url>/api/v1/auth/callback/urban.
+	RedirectURI string        `yaml:"redirect-uri"`
+	Timeout     time.Duration `yaml:"timeout"`
+	// CacheTTL: how long a checked token is trusted before user-api is asked again.
+	CacheTTL          time.Duration `yaml:"cache-ttl"`
+	Cookie            UrbanCookie   `yaml:"cookie"`
+	AllowBearerHeader bool          `yaml:"allow-bearer-header"`
+}
+
+type UrbanCookie struct {
+	Name       string        `yaml:"name"`
+	Secure     bool          `yaml:"secure"`
+	Expiration time.Duration `yaml:"expiration"`
 }
 
 type Session struct {

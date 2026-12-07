@@ -1,7 +1,9 @@
 package auth
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -28,6 +30,8 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/auth/providers", h.providers)
 	r.Post("/auth/login", h.login)
 	r.Post("/auth/logout", h.logout)
+	r.Get("/auth/logout", h.logout) // as in the other urban services
+	r.Get("/auth/ticket/{code}", h.urbanTicket)
 	r.Get("/auth/login/{provider}", h.ssoLogin)
 	r.Get("/auth/callback/{provider}", h.ssoCallback)
 	r.Post("/auth/callback/{provider}", h.ssoCallback)
@@ -72,6 +76,16 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setCookie(w, "", -1)
+	if h.svc.UrbanEnabled() {
+		if token, _ := h.urbanToken(r); token != "" {
+			var who *int64
+			if p := PrincipalFrom(r.Context()); p != nil {
+				who = &p.EmployeeID
+			}
+			h.svc.UrbanLogout(r.Context(), token, who, clientIP(r))
+			h.setUrbanCookie(w, "", -1)
+		}
+	}
 	response.OK(w, r, true)
 }
 
@@ -112,7 +126,7 @@ func (h *Handler) Authenticate(next http.Handler) http.Handler {
 			lang, explicit = i18n.Parse(r.Header.Get("Accept-Language"))
 		}
 
-		if token := h.readCookie(r); token != "" {
+		if token := h.readCookie(r); token != "" && !h.bearerWins(r) {
 			p, err := h.svc.Resolve(ctx, token)
 			switch {
 			case err != nil:
@@ -128,15 +142,49 @@ func (h *Handler) Authenticate(next http.Handler) http.Handler {
 				}
 			}
 		}
+		// No session of our own: the urban.uz token (Bearer header, then urban_at cookie).
+		if PrincipalFrom(ctx) == nil && h.svc.UrbanEnabled() {
+			if token, fromCookie := h.urbanToken(r); token != "" {
+				p, err := h.svc.ResolveUrban(ctx, token)
+				switch {
+				case err == nil:
+					ctx = WithPrincipal(ctx, p)
+					if !explicit {
+						lang = p.Locale
+					}
+				case errors.Is(err, errUrbanInvalidToken) && fromCookie:
+					h.setUrbanCookie(w, "", -1) // expired: drop it, continue anonymous
+				case errors.Is(err, errUrbanInvalidToken):
+					ctx = withFailure(ctx, response.Unauthorized(i18n.CodeNoSession))
+				default:
+					ctx = withFailure(ctx, err) // not registered here, or the SSO is down
+				}
+			}
+		}
 		next.ServeHTTP(w, r.WithContext(i18n.WithLang(ctx, lang)))
 	})
+}
+
+type failureKey struct{}
+
+// withFailure remembers why the caller could not be identified; RequireAuth answers with it.
+func withFailure(ctx context.Context, err error) context.Context {
+	return context.WithValue(ctx, failureKey{}, err)
+}
+
+// noPrincipal is the answer to a request that needs a signed-in person and has none.
+func noPrincipal(ctx context.Context) error {
+	if err, _ := ctx.Value(failureKey{}).(error); err != nil {
+		return err
+	}
+	return response.Unauthorized(i18n.CodeNoSession)
 }
 
 // RequireAuth rejects requests without a session.
 func RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if PrincipalFrom(r.Context()) == nil {
-			response.Error(w, r, response.Unauthorized(i18n.CodeNoSession))
+			response.Error(w, r, noPrincipal(r.Context()))
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -150,7 +198,7 @@ func RequireRole(roles ...string) func(http.Handler) http.Handler {
 			p := PrincipalFrom(r.Context())
 			switch {
 			case p == nil:
-				response.Error(w, r, response.Unauthorized(i18n.CodeNoSession))
+				response.Error(w, r, noPrincipal(r.Context()))
 			case !p.HasRole(roles...):
 				response.Error(w, r, response.Forbidden(i18n.CodeForbidden))
 			default:

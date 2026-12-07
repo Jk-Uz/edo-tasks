@@ -41,6 +41,8 @@ type Service struct {
 	httpClient *http.Client // calls to providers
 	mu         sync.Mutex
 	built      map[int64]builtProvider // providers by auth_provider.id, rebuilt when the row changes
+
+	urban *urbanSSO // nil when the urban.uz sign-in is off
 }
 
 // NewService creates the service. box may be nil (no SSO). httpClient nil means a default
@@ -53,8 +55,15 @@ func NewService(pool *pgxpool.Pool, cfg config.Auth, audit *history.Audit, box *
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 10 * time.Second}
 	}
-	return &Service{pool: pool, cfg: cfg, audit: audit, dummyHash: dummy,
-		box: box, httpClient: httpClient, built: map[int64]builtProvider{}}, nil
+	s := &Service{pool: pool, cfg: cfg, audit: audit, dummyHash: dummy,
+		box: box, httpClient: httpClient, built: map[int64]builtProvider{}}
+	if u := cfg.UrbanSSO; u.Enabled {
+		if u.AccountURI == "" || u.ClientID == "" {
+			return nil, errors.New("auth.urban-sso: account-uri and client-id are required when it is enabled")
+		}
+		s.urban = newUrbanSSO(u, httpClient)
+	}
+	return s, nil
 }
 
 // Provider is a sign-in method offered on the login page.
@@ -72,10 +81,15 @@ func (s *Service) Providers(ctx context.Context, lang string) ([]Provider, error
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Provider, error) {
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Provider, error) {
 		var p Provider
 		return p, row.Scan(&p.Code, &p.Type, &p.Name)
 	})
+	if err != nil || s.urban == nil {
+		return list, err
+	}
+	// Opened as /auth/login/urban, like any outside provider.
+	return append(list, Provider{Code: UrbanProviderCode, Type: "URBAN_SSO", Name: i18n.T(lang, "AUTH-URBAN-SSO", nil)}), nil
 }
 
 // Login checks login and password and opens a session. It returns the cookie token.
@@ -191,25 +205,8 @@ func (s *Service) Resolve(ctx context.Context, token string) (*Principal, error)
 		return nil, err
 	}
 
-	rows, err := s.pool.Query(ctx,
-		`select role, scope_unit_id
-		   from role_assignment
-		  where employee_id = $1
-		    and (valid_from is null or valid_from <= edo_today())
-		    and (valid_to is null or valid_to >= edo_today())
-		  order by role, scope_unit_id nulls first`, p.EmployeeID)
-	if err != nil {
+	if p.Roles, err = s.roles(ctx, p.EmployeeID); err != nil {
 		return nil, err
-	}
-	p.Roles, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Role, error) {
-		var r Role
-		return r, row.Scan(&r.Role, &r.ScopeUnitID)
-	})
-	if err != nil {
-		return nil, err
-	}
-	if p.Roles == nil {
-		p.Roles = []Role{}
 	}
 
 	if stale {
@@ -218,6 +215,28 @@ func (s *Service) Resolve(ctx context.Context, token string) (*Principal, error)
 		}
 	}
 	return p, nil
+}
+
+// roles returns the person's roles valid today.
+func (s *Service) roles(ctx context.Context, employeeID int64) ([]Role, error) {
+	rows, err := s.pool.Query(ctx,
+		`select role, scope_unit_id
+		   from role_assignment
+		  where employee_id = $1
+		    and (valid_from is null or valid_from <= edo_today())
+		    and (valid_to is null or valid_to >= edo_today())
+		  order by role, scope_unit_id nulls first`, employeeID)
+	if err != nil {
+		return nil, err
+	}
+	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Role, error) {
+		var r Role
+		return r, row.Scan(&r.Role, &r.ScopeUnitID)
+	})
+	if list == nil {
+		list = []Role{}
+	}
+	return list, err
 }
 
 // execer is satisfied by both the pool and a transaction.

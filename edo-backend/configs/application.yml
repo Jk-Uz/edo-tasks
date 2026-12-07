@@ -52,6 +52,27 @@ auth:
   # while testing). Anyone who can open the site could then act as anyone. Never on a real
   # installation.
   dev-login: ${EDO_DEV_LOGIN:false}
+  # urban.uz sign-in (user-api), the same as urban-operator-api and urban-concil-application-api:
+  # the SSO access token comes in the urban_at cookie (shared by the urban services on one
+  # host) or in Authorization: Bearer, is checked at account-uri and matched to an employee
+  # by PINFL (JShShIR). People must be registered here with their PINFL first.
+  urban-sso:
+    enabled: ${AUTH_URBAN_SSO_ENABLED:false}
+    authorize-uri: ${AUTH_URBAN_SSO_AUTHORIZE_URI:https://stg-auth.urban.uz/api/user-api/v1/oauth/authorize}
+    token-uri: ${AUTH_URBAN_SSO_TOKEN_URI:https://stg-auth.urban.uz/api/user-api/v1/oauth/token}
+    account-uri: ${AUTH_URBAN_SSO_ACCOUNT_URI:https://stg-auth.urban.uz/api/user-api/oauth/account}
+    logout-uri: ${AUTH_URBAN_SSO_LOGOUT_URI:https://stg-auth.urban.uz/api/user-api/logout-application}
+    client-id: ${AUTH_URBAN_SSO_CLIENT_ID:}
+    client-secret: ${AUTH_URBAN_SSO_CLIENT_SECRET:}
+    client-id-header-name: App-Client-Id
+    redirect-uri: ${AUTH_URBAN_SSO_REDIRECT_URI:}
+    timeout: 10s
+    cache-ttl: 30s
+    cookie:
+      name: urban_at
+      secure: ${URBAN_AUTH_COOKIE_SECURE:true} # false only on a local http stand
+      expiration: 6h
+    allow-bearer-header: ${URBAN_AUTH_ALLOW_BEARER_HEADER:true}
 
 jobs:
   # Overdue marks, deadline reminders, Telegram delivery. Turn off on an instance that

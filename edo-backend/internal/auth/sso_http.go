@@ -21,6 +21,10 @@ const (
 // ssoLogin sends the browser to the provider's sign-in page.
 // GET /auth/login/{provider}?returnTo=/tasks/15
 func (h *Handler) ssoLogin(w http.ResponseWriter, r *http.Request) {
+	if chi.URLParam(r, "provider") == UrbanProviderCode && h.svc.UrbanEnabled() {
+		h.urbanLogin(w, r)
+		return
+	}
 	redirectURL, flow, err := h.svc.BeginSSO(r.Context(), chi.URLParam(r, "provider"), r.URL.Query().Get("returnTo"))
 	if err != nil {
 		h.failToLoginPage(w, r, err)
@@ -34,6 +38,10 @@ func (h *Handler) ssoLogin(w http.ResponseWriter, r *http.Request) {
 // redirect — to the page the person wanted, or to the login page with an error code —
 // because this is a page navigation, not an API call.
 func (h *Handler) ssoCallback(w http.ResponseWriter, r *http.Request) {
+	if chi.URLParam(r, "provider") == UrbanProviderCode && h.svc.UrbanEnabled() {
+		h.urbanCallback(w, r)
+		return
+	}
 	flow := ""
 	if c, err := r.Cookie(flowCookieName); err == nil {
 		flow = c.Value
