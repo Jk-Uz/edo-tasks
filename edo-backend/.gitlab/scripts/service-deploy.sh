@@ -24,6 +24,6 @@ ssh -oStrictHostKeyChecking=no $3@$1 mkdir $FOLDER -p
 scp -oStrictHostKeyChecking=no docker-compose.$4.yml $3@$1:$FOLDER/
 ssh -oStrictHostKeyChecking=no $3@$1 env IMAGE=$IMAGE_NAME env IMAGETAG=$5 \
   env EDO_SECRET_KEY="'${EDO_STG_SECRET_KEY:-}'" \
-  env EDO_PUBLIC_URL="'${EDO_STG_PUBLIC_URL:-}'" \
+  env EDO_PUBLIC_URL="'${EDO_STG_PUBLIC_URL:-}'"   env AUTH_URBAN_SSO_CLIENT_SECRET="'${EDO_STG_URBAN_SSO_CLIENT_SECRET:-}'" \
   env EDO_STG_PORT="'${EDO_STG_PORT:-10021}'" \
   docker stack deploy -c $FOLDER/docker-compose.$4.yml $FOLDER
