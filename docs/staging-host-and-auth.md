@@ -141,7 +141,7 @@ The `auth.urban-sso` block is in `configs/application.yml`; staging values are i
 | `account-uri` | `AUTH_URBAN_SSO_ACCOUNT_URI` | `http://172.24.60.33:31091/user-api/oauth/account` |
 | `logout-uri` | `AUTH_URBAN_SSO_LOGOUT_URI` | `http://172.24.60.33:31091/user-api/logout-application` |
 | `client-id` | `AUTH_URBAN_SSO_CLIENT_ID` | `2865` (the urban services' client) |
-| `client-secret` | `AUTH_URBAN_SSO_CLIENT_SECRET` | **not set**: CI/CD variable `EDO_STG_URBAN_SSO_CLIENT_SECRET` |
+| `client-secret` | `AUTH_URBAN_SSO_CLIENT_SECRET` | in `application-Staging.yml`, the same value as problem-buildings-api and urban-planning-api |
 | `client-id-header-name` | — | `App-Client-Id` |
 | `redirect-uri` | `AUTH_URBAN_SSO_REDIRECT_URI` | `https://stg-operator.urban.uz/api/edo-api/api/v1/auth/callback/urban` |
 | `timeout` / `cache-ttl` | — | `10s` / `30s` |
@@ -149,13 +149,12 @@ The `auth.urban-sso` block is in `configs/application.yml`; staging values are i
 | `cookie.secure` | `URBAN_AUTH_COOKIE_SECURE` | `true` (`false` only on a local http stand) |
 | `allow-bearer-header` | `URBAN_AUTH_ALLOW_BEARER_HEADER` | `true` |
 
-`EDO_STG_URBAN_SSO_CLIENT_SECRET` is passed to the container by `.gitlab/scripts/service-deploy.sh` → `docker-compose.Staging.yml`.
+An empty environment variable still overrides a yml value. So the deploy passes no `AUTH_URBAN_SSO_CLIENT_SECRET`.
 
 ## 6. Before people can sign in through urban.uz
 
 1. **PINFL.** Fill in each person's **JShShIR** in Boshqaruv → Xodimlar. Without it, they get `AUTH-NOT-REGISTERED`.
-2. **Client secret.** Add the masked CI/CD variable **`EDO_STG_URBAN_SSO_CLIENT_SECRET`** in urbanlab-edo: the secret of client 2865, the same one operator and concil use. It is needed only for the code exchange (`/auth/ticket`, `/auth/callback/urban`). The shared cookie and Bearer token work without it.
-3. **Redirect address.** Make sure user-api allows `https://stg-operator.urban.uz/api/edo-api/api/v1/auth/callback/urban` as a redirect address for client 2865. This is needed only for the server-run redirect.
+2. **Redirect address.** Make sure user-api allows `https://stg-operator.urban.uz/api/edo-api/api/v1/auth/callback/urban` as a redirect address for client 2865. This is needed only for the server-run redirect.
 
 ## 7. Code
 

@@ -8,8 +8,6 @@
 #   EDO_STG_SECRET_KEY      — openssl rand -base64 32; needed only for SSO / Telegram tokens      [optional]
 #   EDO_STG_PUBLIC_URL      — address users open, needed for SSO callbacks                       [optional]
 #   EDO_STG_PORT            — host port on the staging server, default 10021                     [optional]
-#   EDO_STG_URBAN_SSO_CLIENT_SECRET — secret of user-api client 2865 (as in the other urban services);
-#                             needed only to exchange a sign-in code, the shared urban_at cookie works without it
 # Optional overrides when Docker Hub / proxy.golang.org are not reachable from the runner:
 #   GO_IMAGE, RUNTIME_IMAGE, GOPROXY
 image: $DOCKER_IMAGE

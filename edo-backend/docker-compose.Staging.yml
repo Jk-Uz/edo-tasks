@@ -9,7 +9,6 @@ services:
       # Optional GitLab CI/CD variables, passed by .gitlab/scripts/service-deploy.sh:
       - EDO_SECRET_KEY=${EDO_SECRET_KEY:-}
       - EDO_PUBLIC_URL=${EDO_PUBLIC_URL:-}
-      - AUTH_URBAN_SSO_CLIENT_SECRET=${AUTH_URBAN_SSO_CLIENT_SECRET:-}
     ports:
       - "${EDO_STG_PORT:-10021}:8080"
     volumes:

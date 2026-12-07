@@ -36,7 +36,7 @@ auth:
     account-uri: ${AUTH_URBAN_SSO_ACCOUNT_URI:http://172.24.60.33:31091/user-api/oauth/account}
     logout-uri: ${AUTH_URBAN_SSO_LOGOUT_URI:http://172.24.60.33:31091/user-api/logout-application}
     client-id: ${AUTH_URBAN_SSO_CLIENT_ID:2865}
-    client-secret: '${AUTH_URBAN_SSO_CLIENT_SECRET:}'
+    client-secret: '${AUTH_URBAN_SSO_CLIENT_SECRET:123$}' # user-api client 2865, as in problem-buildings-api / urban-planning-api
     redirect-uri: ${AUTH_URBAN_SSO_REDIRECT_URI:https://stg-operator.urban.uz/api/edo-api/api/v1/auth/callback/urban}
     cookie:
       secure: ${URBAN_AUTH_COOKIE_SECURE:true} # false only on a local http stand
