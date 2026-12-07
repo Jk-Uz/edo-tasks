@@ -1,0 +1,31 @@
+# Staging (APP_PROFILE=Staging), laid over application.yml. Secrets are not kept here: they come
+# from GitLab CI/CD variables through docker-compose.Staging.yml (see .gitlab-ci.yml).
+
+log:
+  format: json
+
+# The tables live in the council application database (the one urban-concil-application-api
+# uses), in their own schema "edo": its tables are in "public" with their goose history in
+# public.goose_db_version, ours in edo.goose_db_version, so the two services never touch each
+# other's tables. The schema is created on the first start (the user needs CREATE on the DB).
+datasource:
+  host: ${DB_HOST:172.24.61.11}
+  port: ${DB_PORT:5432} # direct: pgbouncer 6432 does not know council_applications_user
+  database: ${DB_NAME:council_applications_db}
+  username: ${DB_USER:council_applications_user}
+  password: ${DB_PASSWORD:}
+  schema: ${DB_SCHEMA:edo}
+  max-conns: ${DB_MAX_CONNS:5}
+  application-name: edo-backend-stg
+
+auth:
+  public-url: ${EDO_PUBLIC_URL:}
+  session:
+    # The stand is opened over plain http (server address and port) until it sits behind the
+    # https gateway; set AUTH_COOKIE_SECURE=true then.
+    secure: ${AUTH_COOKIE_SECURE:false}
+  dev-login: false
+
+files:
+  storage: filesystem
+  path: /app/data/files # the edo-files volume in docker-compose.Staging.yml
