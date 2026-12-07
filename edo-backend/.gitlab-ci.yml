@@ -1,5 +1,5 @@
 # edo-backend (urbanlab-edo) — same pipeline as urban-concil-application-api:
-#   BUILD (main) -> STAGING (main, auto); STOP manual. No production stage yet.
+#   BUILD (master) -> STAGING (master, auto); STOP manual. No production stage yet.
 #
 # Group CI/CD variables already defined for the urban group:
 #   DOCKER_IMAGE, DOCKER_REGISTRY, HARBOR_URL, HARBOR_USERNAME, HARBOR_PASSWORD, SSH_PRIVATE_KEY
@@ -46,7 +46,7 @@ edo-backend-build:
     - /bin/bash .gitlab/scripts/push-image.sh $REGISTRY $IMAGETAG $PROJECT_NAME
   only:
     refs:
-      - main
+      - master
   except:
     - schedules
 
@@ -57,7 +57,7 @@ edo-backend-deploy-staging:
   when: on_success
   only:
     refs:
-      - main
+      - master
   except:
     - schedules
   needs:
@@ -70,6 +70,6 @@ edo-backend-stop-staging:
   when: manual
   only:
     refs:
-      - main
+      - master
   except:
     - schedules
