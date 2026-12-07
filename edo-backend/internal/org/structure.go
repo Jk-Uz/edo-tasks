@@ -97,17 +97,6 @@ type Organization struct {
 	Active        bool      `json:"active"`
 }
 
-type OrganizationInput struct {
-	Code          *string   `json:"code"`
-	Name          i18n.Text `json:"name"`
-	ShortName     i18n.Text `json:"shortName"`
-	TypeID        *int64    `json:"typeId"`
-	ParentID      *int64    `json:"parentId"`
-	CuratorUnitID *int64    `json:"curatorUnitId"`
-	InStaff       *bool     `json:"inStaff"`
-	Active        *bool     `json:"active"`
-}
-
 const orgColumns = `id, code, name, short_name, type_id, parent_id, curator_unit_id, in_staff, active`
 
 func scanOrg(row pgx.Row, lang string) (*Organization, error) {
@@ -131,295 +120,17 @@ func (s *Service) Organizations(ctx context.Context, lang string) ([]*Organizati
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Organization, error) { return scanOrg(r, lang) })
 }
 
-// checkCurator: a subordinate organisation is attached to one unit of the main
-// organisation; its staff's tasks are visible in that unit's vertical (BR-078).
-func checkCurator(ctx context.Context, tx pgx.Tx, unitID *int64) error {
-	if unitID == nil {
-		return httpx.Invalid("curatorUnitId is required for a subordinate organisation")
-	}
-	var ok bool
-	err := tx.QueryRow(ctx,
-		`select exists (select 1 from org_unit u join organization o on o.id = u.organization_id
-		                 where u.id = $1 and u.active and o.parent_id is null)`, *unitID).Scan(&ok)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return httpx.Invalid("curatorUnitId must be an active unit of the main organisation")
-	}
-	return nil
-}
-
-func (s *Service) CreateOrganization(ctx context.Context, actor int64, lang string, in OrganizationInput) (*Organization, error) {
-	if in.Code == nil || !codeRe.MatchString(*in.Code) {
-		return nil, httpx.Invalid("code: 1–30 letters, digits, '-' or '_'")
-	}
-	if err := in.Name.Validate("name"); err != nil {
-		return nil, httpx.Invalid("%v", err)
-	}
-	if in.ShortName != nil {
-		if err := in.ShortName.Validate("shortName"); err != nil {
-			return nil, httpx.Invalid("%v", err)
-		}
-	}
-	if in.TypeID == nil {
-		return nil, httpx.Invalid("typeId is required")
-	}
-	var out *Organization
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockStructure(ctx, tx); err != nil {
-			return err
-		}
-		if err := refActive(ctx, tx, *in.TypeID, "ORG_TYPE", "typeId"); err != nil {
-			return err
-		}
-		if in.ParentID == nil {
-			var hasRoot bool
-			if err := tx.QueryRow(ctx, `select exists (select 1 from organization where parent_id is null)`).Scan(&hasRoot); err != nil {
-				return err
-			}
-			if hasRoot {
-				return httpx.Invalid("parentId is required: the main organisation already exists")
-			}
-			if in.CuratorUnitID != nil {
-				return httpx.Invalid("the main organisation has no curator unit")
-			}
-		} else {
-			var ok bool
-			if err := tx.QueryRow(ctx, `select exists (select 1 from organization where id = $1 and active)`, *in.ParentID).Scan(&ok); err != nil {
-				return err
-			}
-			if !ok {
-				return httpx.Invalid("parentId: no such active organisation")
-			}
-			if err := checkCurator(ctx, tx, in.CuratorUnitID); err != nil {
-				return err
-			}
-		}
-		name, _ := json.Marshal(in.Name)
-		var short []byte
-		if in.ShortName != nil {
-			short, _ = json.Marshal(in.ShortName)
-		}
-		var err error
-		out, err = scanOrg(tx.QueryRow(ctx,
-			`insert into organization (code, name, short_name, type_id, parent_id, curator_unit_id, in_staff, active)
-			 values ($1, $2, $3, $4, $5, $6, $7, $8) returning `+orgColumns,
-			*in.Code, name, short, *in.TypeID, in.ParentID, in.CuratorUnitID,
-			in.InStaff == nil || *in.InStaff, in.Active == nil || *in.Active), lang)
-		if _, dup := httpx.IsUnique(err); dup {
-			return &response.AppError{Status: http.StatusBadRequest, Code: i18n.MsgCodeTaken}
-		}
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	s.log(ctx, actor, "organization", out.ID, "created", map[string]any{"code": out.Code})
-	return out, nil
-}
-
-// UpdateOrganization changes an organisation. Code and parent are fixed; an organisation
-// is never deleted, only made inactive (BR-075).
-func (s *Service) UpdateOrganization(ctx context.Context, actor, id int64, lang string, in OrganizationInput) (*Organization, error) {
-	if in.Code != nil || in.ParentID != nil {
-		return nil, httpx.Invalid("code and parentId cannot be changed")
-	}
-	if in.Name != nil {
-		if err := in.Name.Validate("name"); err != nil {
-			return nil, httpx.Invalid("%v", err)
-		}
-	}
-	if in.ShortName != nil {
-		if err := in.ShortName.Validate("shortName"); err != nil {
-			return nil, httpx.Invalid("%v", err)
-		}
-	}
-	var out *Organization
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockStructure(ctx, tx); err != nil {
-			return err
-		}
-		var isRoot bool
-		err := tx.QueryRow(ctx, `select parent_id is null from organization where id = $1`, id).Scan(&isRoot)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return httpx.NotFound()
-		}
-		if err != nil {
-			return err
-		}
-		if in.TypeID != nil {
-			if err := refActive(ctx, tx, *in.TypeID, "ORG_TYPE", "typeId"); err != nil {
-				return err
-			}
-		}
-		if in.CuratorUnitID != nil {
-			if isRoot {
-				return httpx.Invalid("the main organisation has no curator unit")
-			}
-			if err := checkCurator(ctx, tx, in.CuratorUnitID); err != nil {
-				return err
-			}
-		}
-		if in.Active != nil && !*in.Active && isRoot {
-			return httpx.Invalid("the main organisation cannot be made inactive")
-		}
-		var name, short []byte
-		if in.Name != nil {
-			name, _ = json.Marshal(in.Name)
-		}
-		if in.ShortName != nil {
-			short, _ = json.Marshal(in.ShortName)
-		}
-		out, err = scanOrg(tx.QueryRow(ctx,
-			`update organization
-			    set name = coalesce($2, name), short_name = coalesce($3, short_name), type_id = coalesce($4, type_id),
-			        curator_unit_id = coalesce($5, curator_unit_id), in_staff = coalesce($6, in_staff),
-			        active = coalesce($7, active), updated_at = now()
-			  where id = $1 returning `+orgColumns,
-			id, name, short, in.TypeID, in.CuratorUnitID, in.InStaff, in.Active), lang)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	s.log(ctx, actor, "organization", id, "updated", nil)
-	return out, nil
-}
-
-// ---------- positions ----------
-
-type Position struct {
-	ID          int64     `json:"id"`
-	Code        string    `json:"code"`
-	Name        i18n.Text `json:"name"`
-	Label       string    `json:"label"`
-	Category    string    `json:"category"` // HEAD | SPECIALIST | ASSISTANT
-	Rank        int       `json:"rank"`
-	DefaultRole *string   `json:"defaultRole"` // role suggested when someone is appointed (BR-087)
-	Active      bool      `json:"active"`
-}
-
-type PositionInput struct {
-	Code        *string   `json:"code"`
-	Name        i18n.Text `json:"name"`
-	Category    *string   `json:"category"`
-	Rank        *int      `json:"rank"`
-	DefaultRole *string   `json:"defaultRole"` // "" clears
-	Active      *bool     `json:"active"`
-}
-
-const positionColumns = `id, code, name, category, rank, default_role, active`
-
-func scanPosition(row pgx.Row, lang string) (*Position, error) {
-	p := &Position{}
-	var name []byte
-	if err := row.Scan(&p.ID, &p.Code, &name, &p.Category, &p.Rank, &p.DefaultRole, &p.Active); err != nil {
-		return nil, err
-	}
-	json.Unmarshal(name, &p.Name)
-	p.Label = p.Name.In(lang)
-	return p, nil
-}
-
+// validCategory and validRole check the position columns of the one-time structure import.
 func validCategory(c string) bool { return c == "HEAD" || c == "SPECIALIST" || c == "ASSISTANT" }
 
 func validRole(r string) bool {
 	return r == "GIVER" || r == "EXECUTOR" || r == "HEAD" || r == "ADMIN"
 }
 
-func (s *Service) Positions(ctx context.Context, lang string, all bool) ([]*Position, error) {
-	rows, err := s.pool.Query(ctx, `select `+positionColumns+` from job_position where active or $1 order by rank, id`, all)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Position, error) { return scanPosition(r, lang) })
-}
-
-func (s *Service) CreatePosition(ctx context.Context, actor int64, lang string, in PositionInput) (*Position, error) {
-	if in.Code == nil || !codeRe.MatchString(*in.Code) {
-		return nil, httpx.Invalid("code: 1–30 letters, digits, '-' or '_'")
-	}
-	if err := in.Name.Validate("name"); err != nil {
-		return nil, httpx.Invalid("%v", err)
-	}
-	if in.Category == nil || !validCategory(*in.Category) {
-		return nil, httpx.Invalid("category must be HEAD, SPECIALIST or ASSISTANT")
-	}
-	if in.DefaultRole != nil && *in.DefaultRole != "" && !validRole(*in.DefaultRole) {
-		return nil, httpx.Invalid("defaultRole must be GIVER, EXECUTOR, HEAD or ADMIN")
-	}
-	rank := 0
-	if in.Rank != nil {
-		rank = *in.Rank
-	}
-	name, _ := json.Marshal(in.Name)
-	p, err := scanPosition(s.pool.QueryRow(ctx,
-		`insert into job_position (code, name, category, rank, default_role, active)
-		 values ($1, $2, $3, $4, $5, $6) returning `+positionColumns,
-		*in.Code, name, *in.Category, rank, emptyToNil(in.DefaultRole), in.Active == nil || *in.Active), lang)
-	if _, dup := httpx.IsUnique(err); dup {
-		return nil, &response.AppError{Status: http.StatusBadRequest, Code: i18n.MsgCodeTaken}
-	}
-	if err != nil {
-		return nil, err
-	}
-	s.log(ctx, actor, "job_position", p.ID, "created", map[string]any{"code": p.Code})
-	return p, nil
-}
-
-func (s *Service) UpdatePosition(ctx context.Context, actor, id int64, lang string, in PositionInput) (*Position, error) {
-	if in.Code != nil {
-		return nil, httpx.Invalid("code cannot be changed")
-	}
-	if in.Name != nil {
-		if err := in.Name.Validate("name"); err != nil {
-			return nil, httpx.Invalid("%v", err)
-		}
-	}
-	if in.Category != nil && !validCategory(*in.Category) {
-		return nil, httpx.Invalid("category must be HEAD, SPECIALIST or ASSISTANT")
-	}
-	if in.DefaultRole != nil && *in.DefaultRole != "" && !validRole(*in.DefaultRole) {
-		return nil, httpx.Invalid("defaultRole must be GIVER, EXECUTOR, HEAD or ADMIN")
-	}
-	var name []byte
-	if in.Name != nil {
-		name, _ = json.Marshal(in.Name)
-	}
-	p, err := scanPosition(s.pool.QueryRow(ctx,
-		`update job_position
-		    set name = coalesce($2, name), category = coalesce($3, category), rank = coalesce($4, rank),
-		        default_role = case when $5::text is null then default_role else nullif($5, '') end,
-		        active = coalesce($6, active), updated_at = now()
-		  where id = $1 returning `+positionColumns,
-		id, name, in.Category, in.Rank, in.DefaultRole, in.Active), lang)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, httpx.NotFound()
-	}
-	if err != nil {
-		return nil, err
-	}
-	s.log(ctx, actor, "job_position", id, "updated", nil)
-	return p, nil
-}
-
-// DeletePosition removes a position nobody was ever appointed to; otherwise deactivate it (BR-082).
-func (s *Service) DeletePosition(ctx context.Context, actor, id int64) error {
-	tag, err := s.pool.Exec(ctx, `delete from job_position where id = $1`, id)
-	switch {
-	case httpx.IsInUse(err):
-		return httpx.Conflict("the position is in use; make it inactive instead")
-	case err != nil:
-		return err
-	case tag.RowsAffected() == 0:
-		return httpx.NotFound()
-	}
-	s.log(ctx, actor, "job_position", id, "deleted", nil)
-	return nil
-}
-
 // ---------- units ----------
+
+// The structure is one organisation with a two-level tree: blocks at the top, bo'lims
+// below them (docs/employee-roles-spec.md). A person may work in either.
 
 type Unit struct {
 	ID             int64     `json:"id"`
@@ -429,28 +140,21 @@ type Unit struct {
 	Label          string    `json:"label"`
 	TypeID         int64     `json:"typeId"`
 	HeadPositionID *int64    `json:"headPositionId"`
-	// StaffCount is the planned number, for information; ActualCount is who works there
-	// now. Actual above planned is a warning for the administrator, not an error (BR-081).
-	StaffCount  *int    `json:"staffCount"`
+	StaffCount     *int      `json:"staffCount"`
+	// ActualCount: the people working in this unit now (its members).
 	ActualCount int     `json:"actualCount"`
 	SortOrder   int     `json:"sortOrder"`
 	ValidFrom   *string `json:"validFrom"`
 	ValidTo     *string `json:"validTo"`
 	Active      bool    `json:"active"`
-	Depth       int     `json:"depth"` // 0 for a top unit
+	Depth       int     `json:"depth"` // 0 for a block, 1 for a bo'lim
 }
 
 type UnitInput struct {
-	OrganizationID *int64    `json:"organizationId"`
-	ParentID       *int64    `json:"parentId"`
-	Name           i18n.Text `json:"name"`
-	TypeID         *int64    `json:"typeId"`
-	HeadPositionID *int64    `json:"headPositionId"` // 0 clears
-	StaffCount     *int      `json:"staffCount"`
-	SortOrder      *int      `json:"sortOrder"`
-	ValidFrom      *string   `json:"validFrom"`
-	ValidTo        *string   `json:"validTo"`
-	Active         *bool     `json:"active"`
+	ParentID  *int64    `json:"parentId"` // create only: null for a block, a block for a bo'lim
+	Name      i18n.Text `json:"name"`
+	SortOrder *int      `json:"sortOrder"`
+	Active    *bool     `json:"active"` // update only
 }
 
 const unitSelect = `
@@ -473,54 +177,63 @@ func scanUnit(row pgx.Row, lang string) (*Unit, error) {
 	return u, nil
 }
 
-// Units returns an organisation's units as a flat list (parents before children); the
-// caller builds the tree from parentId.
-func (s *Service) Units(ctx context.Context, organizationID int64, lang string, all bool) ([]*Unit, error) {
+// Units returns the tree as a flat list, blocks before bo'lims; the caller builds the tree
+// from parentId.
+func (s *Service) Units(ctx context.Context, lang string, all bool) ([]*Unit, error) {
 	rows, err := s.pool.Query(ctx, unitSelect+`
-		 where u.organization_id = $1 and (u.active or $2)
-		 order by (select max(c.depth) from org_unit_closure c where c.descendant_id = u.id), u.sort_order, u.id`,
-		organizationID, all)
+		 where u.organization_id = (select id from organization where parent_id is null) and (u.active or $1)
+		 order by (select max(c.depth) from org_unit_closure c where c.descendant_id = u.id), u.sort_order, u.id`, all)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Unit, error) { return scanUnit(r, lang) })
 }
 
-func checkUnitFields(ctx context.Context, tx pgx.Tx, in UnitInput) error {
-	if in.TypeID != nil {
-		if err := refActive(ctx, tx, *in.TypeID, "UNIT_TYPE", "typeId"); err != nil {
-			return err
-		}
+// rootOrganization returns the one organisation, creating it on a fresh installation,
+// named after the system.
+func rootOrganization(ctx context.Context, tx pgx.Tx) (int64, error) {
+	var id int64
+	err := tx.QueryRow(ctx, `select id from organization where parent_id is null`).Scan(&id)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return id, err
 	}
-	if in.HeadPositionID != nil && *in.HeadPositionID != 0 {
-		var ok bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from job_position where id = $1 and active)`, *in.HeadPositionID).Scan(&ok); err != nil {
-			return err
-		}
-		if !ok {
-			return httpx.Invalid("headPositionId: no such active position")
-		}
+	if _, err := tx.Exec(ctx,
+		`insert into reference_item (kind, code, name) values ('ORG_TYPE', 'MAIN', '{"uz": "Tashkilot", "uz-Cyrl": "Ташкилот", "ru": "Организация"}')
+		 on conflict (kind, code) do nothing`); err != nil {
+		return 0, err
 	}
-	if in.StaffCount != nil && *in.StaffCount < 0 {
-		return httpx.Invalid("staffCount cannot be negative")
-	}
-	if err := checkDate("validFrom", in.ValidFrom); err != nil {
-		return err
-	}
-	return checkDate("validTo", in.ValidTo)
+	err = tx.QueryRow(ctx,
+		`insert into organization (code, name, type_id)
+		 values ('MAIN',
+		         coalesce((select value from system_setting where key = 'branding.system_name' and jsonb_typeof(value) = 'object'),
+		                  '{"uz": "Tashkilot"}'),
+		         (select id from reference_item where kind = 'ORG_TYPE' and code = 'MAIN'))
+		 returning id`).Scan(&id)
+	return id, err
 }
 
-func zeroToNil(id *int64) *int64 {
-	if id == nil || *id == 0 {
-		return nil
+// unitType is the reference value for a block (top) or a bo'lim.
+func unitType(ctx context.Context, tx pgx.Tx, block bool) (int64, error) {
+	code := "DEPARTMENT"
+	if block {
+		code = "BLOCK"
 	}
-	return id
+	var id int64
+	err := tx.QueryRow(ctx, `select id from reference_item where kind = 'UNIT_TYPE' and code = $1`, code).Scan(&id)
+	return id, err
 }
 
+// isActiveBlock: id is an active top unit of the tree.
+func isActiveBlock(ctx context.Context, tx pgx.Tx, id int64) (bool, error) {
+	var ok bool
+	err := tx.QueryRow(ctx,
+		`select exists (select 1 from org_unit u join organization o on o.id = u.organization_id
+		                 where u.id = $1 and u.active and u.parent_id is null and o.parent_id is null)`, id).Scan(&ok)
+	return ok, err
+}
+
+// CreateUnit adds a block (no parent) or a bo'lim of a block.
 func (s *Service) CreateUnit(ctx context.Context, actor int64, lang string, in UnitInput) (*Unit, error) {
-	if in.OrganizationID == nil || in.TypeID == nil {
-		return nil, httpx.Invalid("organizationId and typeId are required")
-	}
 	if err := in.Name.Validate("name"); err != nil {
 		return nil, httpx.Invalid("%v", err)
 	}
@@ -529,25 +242,21 @@ func (s *Service) CreateUnit(ctx context.Context, actor int64, lang string, in U
 		if err := lockStructure(ctx, tx); err != nil {
 			return err
 		}
-		var orgOK bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from organization where id = $1 and active)`, *in.OrganizationID).Scan(&orgOK); err != nil {
+		orgID, err := rootOrganization(ctx, tx)
+		if err != nil {
 			return err
 		}
-		if !orgOK {
-			return httpx.Invalid("organizationId: no such active organisation")
-		}
 		if in.ParentID != nil {
-			var sameOrg bool
-			if err := tx.QueryRow(ctx,
-				`select exists (select 1 from org_unit where id = $1 and organization_id = $2 and active)`,
-				*in.ParentID, *in.OrganizationID).Scan(&sameOrg); err != nil {
+			ok, err := isActiveBlock(ctx, tx, *in.ParentID)
+			if err != nil {
 				return err
 			}
-			if !sameOrg {
-				return httpx.Invalid("parentId must be an active unit of the same organisation")
+			if !ok {
+				return httpx.Invalid("parentId must be an active block: a bo'lim cannot contain another bo'lim")
 			}
 		}
-		if err := checkUnitFields(ctx, tx, in); err != nil {
+		typeID, err := unitType(ctx, tx, in.ParentID == nil)
+		if err != nil {
 			return err
 		}
 		name, _ := json.Marshal(in.Name)
@@ -556,10 +265,9 @@ func (s *Service) CreateUnit(ctx context.Context, actor int64, lang string, in U
 			sortOrder = *in.SortOrder
 		}
 		if err := tx.QueryRow(ctx,
-			`insert into org_unit (organization_id, parent_id, name, type_id, head_position_id, staff_count, sort_order, valid_from, valid_to, active)
-			 values ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::date, $10) returning id`,
-			*in.OrganizationID, in.ParentID, name, *in.TypeID, zeroToNil(in.HeadPositionID), in.StaffCount, sortOrder,
-			emptyToNil(in.ValidFrom), emptyToNil(in.ValidTo), in.Active == nil || *in.Active).Scan(&id); err != nil {
+			`insert into org_unit (organization_id, parent_id, name, type_id, sort_order)
+			 values ($1, $2, $3, $4, $5) returning id`,
+			orgID, in.ParentID, name, typeID, sortOrder).Scan(&id); err != nil {
 			return err
 		}
 		// Closure: the unit itself, plus one row for every ancestor of the parent.
@@ -581,11 +289,11 @@ func (s *Service) CreateUnit(ctx context.Context, actor int64, lang string, in U
 	return scanUnit(s.pool.QueryRow(ctx, unitSelect+` where u.id = $1`, id), lang)
 }
 
-// UpdateUnit changes a unit's own fields. A unit with active staff or active sub-units
-// cannot be made inactive: move the people first (BR-080).
+// UpdateUnit changes a unit's name, order or active flag. A unit with members or active
+// bo'lims cannot be made inactive: move them first (BR-080).
 func (s *Service) UpdateUnit(ctx context.Context, actor, id int64, lang string, in UnitInput) (*Unit, error) {
-	if in.OrganizationID != nil || in.ParentID != nil {
-		return nil, httpx.Invalid("organizationId and parentId cannot be changed here; use move")
+	if in.ParentID != nil {
+		return nil, httpx.Invalid("parentId cannot be changed here; use move")
 	}
 	if in.Name != nil {
 		if err := in.Name.Validate("name"); err != nil {
@@ -594,9 +302,6 @@ func (s *Service) UpdateUnit(ctx context.Context, actor, id int64, lang string, 
 	}
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := lockStructure(ctx, tx); err != nil {
-			return err
-		}
-		if err := checkUnitFields(ctx, tx, in); err != nil {
 			return err
 		}
 		if in.Active != nil && !*in.Active {
@@ -611,20 +316,27 @@ func (s *Service) UpdateUnit(ctx context.Context, actor, id int64, lang string, 
 				return &response.AppError{Status: http.StatusConflict, Code: i18n.MsgUnitBusy} // BR-080
 			}
 		}
+		if in.Active != nil && *in.Active {
+			// A bo'lim comes back only under an active block.
+			var parentActive bool
+			if err := tx.QueryRow(ctx,
+				`select coalesce((select p.active from org_unit u join org_unit p on p.id = u.parent_id where u.id = $1), true)`, id).Scan(&parentActive); err != nil {
+				return err
+			}
+			if !parentActive {
+				return httpx.Invalid("move the bo'lim to an active block first")
+			}
+		}
 		var name []byte
 		if in.Name != nil {
 			name, _ = json.Marshal(in.Name)
 		}
 		tag, err := tx.Exec(ctx,
 			`update org_unit
-			    set name = coalesce($2, name), type_id = coalesce($3, type_id),
-			        head_position_id = case when $4::bigint is null then head_position_id else nullif($4, 0) end,
-			        staff_count = coalesce($5, staff_count), sort_order = coalesce($6, sort_order),
-			        valid_from = case when $7::text is null then valid_from else nullif($7, '')::date end,
-			        valid_to = case when $8::text is null then valid_to else nullif($8, '')::date end,
-			        active = coalesce($9, active), updated_at = now()
+			    set name = coalesce($2, name), sort_order = coalesce($3, sort_order),
+			        active = coalesce($4, active), updated_at = now()
 			  where id = $1`,
-			id, name, in.TypeID, in.HeadPositionID, in.StaffCount, in.SortOrder, in.ValidFrom, in.ValidTo, in.Active)
+			id, name, in.SortOrder, in.Active)
 		if err != nil {
 			return err
 		}
@@ -640,38 +352,35 @@ func (s *Service) UpdateUnit(ctx context.Context, actor, id int64, lang string, 
 	return scanUnit(s.pool.QueryRow(ctx, unitSelect+` where u.id = $1`, id), lang)
 }
 
-// MoveUnit puts a unit (with everything below it) under another parent of the same
-// organisation, or at the top when newParent is nil. Role scopes follow at once (BR-092).
+// MoveUnit puts a bo'lim under another block. Blocks stay at the top: moving one under a
+// block would make a third level. Role scopes follow at once (BR-092).
 func (s *Service) MoveUnit(ctx context.Context, actor, id int64, newParent *int64, lang string) (*Unit, error) {
 	var oldParent *int64
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := lockStructure(ctx, tx); err != nil {
 			return err
 		}
-		var orgID int64
-		err := tx.QueryRow(ctx, `select organization_id, parent_id from org_unit where id = $1`, id).Scan(&orgID, &oldParent)
+		err := tx.QueryRow(ctx, `select parent_id from org_unit where id = $1`, id).Scan(&oldParent)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpx.NotFound()
 		}
 		if err != nil {
 			return err
 		}
-		if newParent != nil {
-			var sameOrg, inSubtree bool
-			if err := tx.QueryRow(ctx,
-				`select exists (select 1 from org_unit where id = $1 and organization_id = $2 and active),
-				        exists (select 1 from org_unit_closure where ancestor_id = $3 and descendant_id = $1)`,
-				*newParent, orgID, id).Scan(&sameOrg, &inSubtree); err != nil {
-				return err
-			}
-			if !sameOrg {
-				return httpx.Invalid("parentId must be an active unit of the same organisation")
-			}
-			if inSubtree {
-				return &response.AppError{Status: http.StatusBadRequest, Code: i18n.MsgUnitCycle} // BR-079
-			}
+		if oldParent == nil {
+			return httpx.Invalid("a block cannot be moved; only a bo'lim moves to another block")
 		}
-		if _, err := tx.Exec(ctx, `update org_unit set parent_id = $2, updated_at = now() where id = $1`, id, newParent); err != nil {
+		if newParent == nil {
+			return httpx.Invalid("parentId must be an active block")
+		}
+		ok, err := isActiveBlock(ctx, tx, *newParent)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return httpx.Invalid("parentId must be an active block")
+		}
+		if _, err := tx.Exec(ctx, `update org_unit set parent_id = $2, updated_at = now() where id = $1`, id, *newParent); err != nil {
 			return err
 		}
 		// Cut the subtree off its old ancestors...
@@ -682,13 +391,11 @@ func (s *Service) MoveUnit(ctx context.Context, actor, id int64, newParent *int6
 			return err
 		}
 		// ...and attach it to the new parent's ancestors.
-		if newParent != nil {
-			_, err = tx.Exec(ctx,
-				`insert into org_unit_closure (ancestor_id, descendant_id, depth)
-				 select up.ancestor_id, down.descendant_id, up.depth + down.depth + 1
-				   from org_unit_closure up cross join org_unit_closure down
-				  where up.descendant_id = $2 and down.ancestor_id = $1`, id, *newParent)
-		}
+		_, err = tx.Exec(ctx,
+			`insert into org_unit_closure (ancestor_id, descendant_id, depth)
+			 select up.ancestor_id, down.descendant_id, up.depth + down.depth + 1
+			   from org_unit_closure up cross join org_unit_closure down
+			  where up.descendant_id = $2 and down.ancestor_id = $1`, id, *newParent)
 		return err
 	})
 	if err != nil {

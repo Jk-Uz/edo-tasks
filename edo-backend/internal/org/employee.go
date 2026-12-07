@@ -18,12 +18,39 @@ import (
 )
 
 var (
-	loginRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@-]{2,59}$`)
 	pinflRe = regexp.MustCompile(`^[0-9]{14}$`)
-	emailRe = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+	digitRe = regexp.MustCompile(`^[0-9]+$`)
 )
 
 const minPassword = 10
+
+// The four roles a person is given in the interface (docs/employee-roles-spec.md §3). Each
+// is stored as the system roles that the access rules check:
+//
+//	ADMIN      — ADMIN
+//	CONTROLLER — GIVER (nazoratchi: gives tasks, sees all of them, never executes)
+//	DEPUTY     — EXECUTOR + HEAD scoped to the person's own unit (rais o'rinbosari)
+//	EXECUTOR   — EXECUTOR (ijrochi)
+const (
+	UserAdmin      = "ADMIN"
+	UserController = "CONTROLLER"
+	UserDeputy     = "DEPUTY"
+	UserExecutor   = "EXECUTOR"
+)
+
+func validUserRole(r string) bool {
+	return r == UserAdmin || r == UserController || r == UserDeputy || r == UserExecutor
+}
+
+// validNow is a condition on role_assignment r: valid today.
+const validNow = `(r.valid_from is null or r.valid_from <= edo_today()) and (r.valid_to is null or r.valid_to >= edo_today())`
+
+// userRoleExpr derives the interface role of employee p from their role rows.
+const userRoleExpr = `(select case when bool_or(r.role = 'ADMIN') then 'ADMIN'
+                                   when bool_or(r.role = 'GIVER') then 'CONTROLLER'
+                                   when bool_or(r.role = 'HEAD') then 'DEPUTY'
+                                   when bool_or(r.role = 'EXECUTOR') then 'EXECUTOR' end
+                         from role_assignment r where r.employee_id = p.id and ` + validNow + `)`
 
 type Employee struct {
 	ID       int64   `json:"id"`
@@ -34,36 +61,36 @@ type Employee struct {
 	PINFL    *string `json:"pinfl"`
 	Locale   string  `json:"locale"`
 	Status   string  `json:"status"` // ACTIVE | LEFT
-	// HasPassword: the person can sign in with login and password (not only through SSO).
+	// HasPassword: the person can sign in with login and password (administrators only).
 	HasPassword bool `json:"hasPassword"`
-	// Primary workplace, if any.
-	UnitID       *int64  `json:"unitId"`
-	UnitName     *string `json:"unitName"`
-	PositionID   *int64  `json:"positionId"`
-	PositionName *string `json:"positionName"`
-	// OrganizationName: the organisation of the primary workplace's unit.
-	OrganizationName *string `json:"organizationName"`
+	// Primary workplace, if any, and the block it belongs to (the unit itself for a block).
+	UnitID    *int64  `json:"unitId"`
+	UnitName  *string `json:"unitName"`
+	BlockID   *int64  `json:"blockId"`
+	BlockName *string `json:"blockName"`
+	// Role: ADMIN | CONTROLLER | DEPUTY | EXECUTOR, or null for a person with no role.
+	Role *string `json:"role"`
+	// RoleSource: "URBAN" when the role comes from the person's urban.uz account (EDO_* roles,
+	// copied at sign-in) and cannot be changed here; null when it is set in EDO.
+	RoleSource *string `json:"roleSource"`
 }
 
+// EmployeeInput is the add/edit form: all fields are required on create, optional on update.
 type EmployeeInput struct {
 	FullName *string `json:"fullName"`
-	Login    *string `json:"login"`
-	Email    *string `json:"email"` // "" clears
 	Phone    *string `json:"phone"`
 	PINFL    *string `json:"pinfl"`
-	Locale   *string `json:"locale"`
-	Password *string `json:"password"` // create only; change with SetPassword
+	Role     *string `json:"role"`
+	UnitID   *int64  `json:"unitId"`
 }
 
 type Employment struct {
-	ID           int64   `json:"id"`
-	UnitID       int64   `json:"unitId"`
-	UnitName     string  `json:"unitName"`
-	PositionID   int64   `json:"positionId"`
-	PositionName string  `json:"positionName"`
-	StartDate    string  `json:"startDate"`
-	EndDate      *string `json:"endDate"`
-	IsPrimary    bool    `json:"isPrimary"`
+	ID        int64   `json:"id"`
+	UnitID    int64   `json:"unitId"`
+	UnitName  string  `json:"unitName"`
+	StartDate string  `json:"startDate"`
+	EndDate   *string `json:"endDate"`
+	IsPrimary bool    `json:"isPrimary"`
 }
 
 type RoleAssignment struct {
@@ -96,18 +123,18 @@ type EmployeeDetail struct {
 const employeeSelect = `
 select p.id, p.full_name, p.login, p.email, p.phone, p.pinfl, p.locale, p.status, p.password_hash is not null,
        w.unit_id, coalesce(nullif(u.name ->> $1, ''), u.name ->> 'uz'),
-       w.position_id, coalesce(nullif(j.name ->> $1, ''), j.name ->> 'uz'),
-       (select coalesce(nullif(o.short_name ->> $1, ''), nullif(o.short_name ->> 'uz', ''), nullif(o.name ->> $1, ''), o.name ->> 'uz')
-          from organization o where o.id = u.organization_id)
+       b.id, coalesce(nullif(b.name ->> $1, ''), b.name ->> 'uz'),
+       ` + userRoleExpr + `, p.role_source
   from employee p
   left join employment w on w.employee_id = p.id and w.is_primary and w.start_date <= edo_today() and (w.end_date is null or w.end_date >= edo_today())
   left join org_unit u on u.id = w.unit_id
-  left join job_position j on j.id = w.position_id`
+  left join lateral (select b.* from org_unit_closure c join org_unit b on b.id = c.ancestor_id
+                      where c.descendant_id = w.unit_id and b.parent_id is null limit 1) b on true`
 
 func scanEmployee(row pgx.Row) (*Employee, error) {
 	e := &Employee{}
 	err := row.Scan(&e.ID, &e.FullName, &e.Login, &e.Email, &e.Phone, &e.PINFL, &e.Locale, &e.Status, &e.HasPassword,
-		&e.UnitID, &e.UnitName, &e.PositionID, &e.PositionName, &e.OrganizationName)
+		&e.UnitID, &e.UnitName, &e.BlockID, &e.BlockName, &e.Role, &e.RoleSource)
 	return e, err
 }
 
@@ -116,11 +143,17 @@ type EmployeeFilter struct {
 	Query  string
 	UnitID int64
 	Status string // "", ACTIVE or LEFT
+	Role   string // "" or one of the four roles
+	// Executors: only people who can be given tasks (ijrochi and rais o'rinbosari).
+	Executors bool
 }
 
 func (s *Service) Employees(ctx context.Context, f EmployeeFilter, lang string, page, size int) ([]*Employee, int64, error) {
 	if f.Status != "" && f.Status != "ACTIVE" && f.Status != "LEFT" {
 		return nil, 0, httpx.Invalid("status must be ACTIVE or LEFT")
+	}
+	if f.Role != "" && !validUserRole(f.Role) {
+		return nil, 0, httpx.Invalid("role must be ADMIN, CONTROLLER, DEPUTY or EXECUTOR")
 	}
 	var total int64
 	where, args := employeeWhere(f, nil)
@@ -138,6 +171,9 @@ func (s *Service) Employees(ctx context.Context, f EmployeeFilter, lang string, 
 	return list, total, err
 }
 
+// executorCond: employee p may be given tasks.
+const executorCond = `exists (select 1 from role_assignment r where r.employee_id = p.id and r.role = 'EXECUTOR' and ` + validNow + `)`
+
 // employeeWhere builds the filter; its parameters follow those already in args.
 func employeeWhere(f EmployeeFilter, args []any) (string, []any) {
 	add := func(v any) string {
@@ -148,12 +184,18 @@ func employeeWhere(f EmployeeFilter, args []any) (string, []any) {
 	if f.Status != "" {
 		conds = append(conds, "p.status = "+add(f.Status))
 	}
+	if f.Role != "" {
+		conds = append(conds, userRoleExpr+" = "+add(f.Role))
+	}
+	if f.Executors {
+		conds = append(conds, executorCond)
+	}
 	if f.UnitID != 0 {
 		conds = append(conds, `exists (select 1 from employment e join org_unit_closure c on c.descendant_id = e.unit_id
 			where e.employee_id = p.id and e.start_date <= edo_today() and (e.end_date is null or e.end_date >= edo_today()) and c.ancestor_id = `+add(f.UnitID)+`)`)
 	}
-	// Every word must match something about the person: name, login, PINFL, or the position,
-	// unit or organisation of a current workplace, in any language (FR-004).
+	// Every word must match something about the person: name, phone, PINFL, or the name of
+	// the unit (or its block) of a current workplace, in any language (FR-004).
 	escape := strings.NewReplacer(`\`, `\`, `%`, `\%`, `_`, `\_`) // a literal, not a pattern
 	for i, word := range strings.Fields(f.Query) {
 		if i == 5 {
@@ -166,14 +208,12 @@ func employeeWhere(f EmployeeFilter, args []any) (string, []any) {
 		named := func(col string) string {
 			return `exists (select 1 from jsonb_each_text(` + col + `) nv where nv.value ` + like + `)`
 		}
-		conds = append(conds, `(p.full_name `+like+` or p.login `+like+` or p.pinfl = `+w+`
+		conds = append(conds, `(p.full_name `+like+` or p.login `+like+` or p.phone `+like+` or p.pinfl = `+w+`
 			or exists (select 1 from employment e
-			             join org_unit u2 on u2.id = e.unit_id
-			             join organization o2 on o2.id = u2.organization_id
-			             left join job_position j2 on j2.id = e.position_id
+			             join org_unit_closure c2 on c2.descendant_id = e.unit_id
+			             join org_unit u2 on u2.id = c2.ancestor_id
 			            where e.employee_id = p.id and e.start_date <= edo_today() and (e.end_date is null or e.end_date >= edo_today())
-			              and (`+named("u2.name")+` or `+named("o2.name")+` or o2.code collate "pg_c_utf8" ilike `+w+`
-			                   or (j2.id is not null and `+named("j2.name")+`))))`)
+			              and `+named("u2.name")+`))`)
 	}
 	return " where " + strings.Join(conds, " and "), args
 }
@@ -191,15 +231,14 @@ func (s *Service) Employee(ctx context.Context, id int64, lang string) (*Employe
 
 	rows, err := s.pool.Query(ctx,
 		`select w.id, w.unit_id, coalesce(nullif(u.name ->> $1, ''), u.name ->> 'uz'),
-		        w.position_id, coalesce(nullif(j.name ->> $1, ''), j.name ->> 'uz'),
 		        to_char(w.start_date, 'YYYY-MM-DD'), to_char(w.end_date, 'YYYY-MM-DD'), w.is_primary
-		   from employment w join org_unit u on u.id = w.unit_id join job_position j on j.id = w.position_id
+		   from employment w join org_unit u on u.id = w.unit_id
 		  where w.employee_id = $2 order by w.end_date nulls first, w.start_date desc, w.id desc`, lang, id)
 	if err != nil {
 		return nil, err
 	}
 	if d.Employments, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (w Employment, err error) {
-		err = r.Scan(&w.ID, &w.UnitID, &w.UnitName, &w.PositionID, &w.PositionName, &w.StartDate, &w.EndDate, &w.IsPrimary)
+		err = r.Scan(&w.ID, &w.UnitID, &w.UnitName, &w.StartDate, &w.EndDate, &w.IsPrimary)
 		return
 	}); err != nil {
 		return nil, err
@@ -234,24 +273,49 @@ func (s *Service) Employee(ctx context.Context, id int64, lang string) (*Employe
 	return d, err
 }
 
-func checkEmployeeFields(in EmployeeInput) error {
+// NormalizePhone turns what was typed into +998XXXXXXXXX: spaces, '-', '(' and ')' are
+// dropped, and 998XXXXXXXXX or a bare 9-digit number get the country code.
+func NormalizePhone(in string) (string, error) {
+	p := strings.NewReplacer(" ", "", "-", "", "(", "", ")", "", " ", "").Replace(strings.TrimSpace(in))
+	p = strings.TrimPrefix(p, "+")
+	switch {
+	case len(p) == 9 && digitRe.MatchString(p):
+		p = "998" + p
+	case len(p) == 12 && strings.HasPrefix(p, "998") && digitRe.MatchString(p):
+	default:
+		return "", httpx.Invalid("phone must be +998 and 9 digits")
+	}
+	return "+" + p, nil
+}
+
+// checkEmployeeFields validates and normalises the fields that are present.
+func checkEmployeeFields(in *EmployeeInput) error {
 	if in.FullName != nil {
 		n := strings.TrimSpace(*in.FullName)
 		if n == "" || utf8.RuneCountInString(n) > 200 {
 			return httpx.Invalid("fullName: 1–200 characters")
 		}
+		in.FullName = &n
 	}
-	if in.Email != nil && *in.Email != "" && !emailRe.MatchString(*in.Email) {
-		return httpx.Invalid("email is not a valid address")
+	if in.Phone != nil {
+		p, err := NormalizePhone(*in.Phone)
+		if err != nil {
+			return err
+		}
+		in.Phone = &p
 	}
-	if in.PINFL != nil && *in.PINFL != "" && !pinflRe.MatchString(*in.PINFL) {
-		return httpx.Invalid("pinfl must be 14 digits")
+	if in.PINFL != nil {
+		p := strings.TrimSpace(*in.PINFL)
+		if p == "" {
+			return httpx.Invalid("pinfl is required")
+		}
+		if !pinflRe.MatchString(p) {
+			return httpx.Invalid("pinfl must be 14 digits")
+		}
+		in.PINFL = &p
 	}
-	if in.Locale != nil && !i18n.Valid(*in.Locale) {
-		return httpx.Invalid("locale must be uz, uz-Cyrl or ru")
-	}
-	if in.Phone != nil && len(*in.Phone) > 30 {
-		return httpx.Invalid("phone is too long")
+	if in.Role != nil && !validUserRole(*in.Role) {
+		return httpx.Invalid("role must be ADMIN, CONTROLLER, DEPUTY or EXECUTOR")
 	}
 	return nil
 }
@@ -270,88 +334,274 @@ func uniqueEmployeeError(err error) error {
 		return err
 	}
 	switch constraint {
-	case "employee_login_uq":
-		return &response.AppError{Status: http.StatusBadRequest, Code: i18n.MsgCodeTaken}
-	case "employee_email_uq":
-		return &response.AppError{Status: http.StatusBadRequest, Code: i18n.MsgCodeTaken}
 	case "employee_pinfl_uq":
 		return httpx.Invalid("pinfl is already used by another employee")
+	case "employee_login_uq", "employee_email_uq":
+		return &response.AppError{Status: http.StatusBadRequest, Code: i18n.MsgCodeTaken}
 	}
 	return err
 }
 
-// CreateEmployee registers a person. Without a password they can sign in only through SSO.
+// checkUnit: the unit a person is placed in must be an active unit of the tree (block or bo'lim).
+func checkUnit(ctx context.Context, tx pgx.Tx, unitID int64) error {
+	var ok bool
+	if err := tx.QueryRow(ctx,
+		`select exists (select 1 from org_unit u join organization o on o.id = u.organization_id
+		                 where u.id = $1 and u.active and o.active and o.parent_id is null)`, unitID).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return httpx.Invalid("unitId: no such active unit")
+	}
+	return nil
+}
+
+// xodim is the built-in position every workplace carries now that positions are not shown.
+func xodim(ctx context.Context, tx pgx.Tx) (int64, error) {
+	var id int64
+	err := tx.QueryRow(ctx, `select id from job_position where code = 'XODIM'`).Scan(&id)
+	return id, err
+}
+
+// setUserRole replaces the person's role rows with those of role; a deputy's HEAD scope is unitID.
+func setUserRole(ctx context.Context, tx pgx.Tx, actor, employeeID int64, role string, unitID *int64) error {
+	if _, err := tx.Exec(ctx, `delete from role_assignment where employee_id = $1`, employeeID); err != nil {
+		return err
+	}
+	type row struct {
+		role  string
+		scope *int64
+	}
+	var rows []row
+	if role != UserAdmin {
+		// Only administrators sign in with a password (docs/employee-roles-spec.md).
+		if _, err := tx.Exec(ctx, `update employee set password_hash = null where id = $1`, employeeID); err != nil {
+			return err
+		}
+	}
+	switch role {
+	case UserAdmin:
+		rows = []row{{"ADMIN", nil}}
+	case UserController:
+		rows = []row{{"GIVER", nil}}
+	case UserDeputy:
+		if unitID == nil {
+			return httpx.Invalid("unitId is required")
+		}
+		rows = []row{{"EXECUTOR", nil}, {"HEAD", unitID}}
+	case UserExecutor:
+		rows = []row{{"EXECUTOR", nil}}
+	}
+	for _, r := range rows {
+		if _, err := tx.Exec(ctx,
+			`insert into role_assignment (employee_id, role, scope_unit_id, created_by) values ($1, $2, $3, $4)`,
+			employeeID, r.role, r.scope, actor); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moveTo makes unitID the person's primary workplace from today. The previous one is closed
+// yesterday and stays in the history; one that starts today or later is simply moved.
+func moveTo(ctx context.Context, tx pgx.Tx, employeeID, unitID int64) error {
+	pos, err := xodim(ctx, tx)
+	if err != nil {
+		return err
+	}
+	var curID int64
+	var curUnit int64
+	var startsToday bool
+	err = tx.QueryRow(ctx,
+		`select id, unit_id, start_date >= edo_today() from employment
+		  where employee_id = $1 and is_primary and end_date is null`, employeeID).Scan(&curID, &curUnit, &startsToday)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return err
+	case curUnit == unitID:
+		return nil
+	case startsToday:
+		_, err = tx.Exec(ctx, `update employment set unit_id = $2, position_id = $3 where id = $1`, curID, unitID, pos)
+		return err
+	default:
+		if _, err := tx.Exec(ctx, `update employment set end_date = edo_today() - 1 where id = $1`, curID); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx,
+		`insert into employment (employee_id, unit_id, position_id, start_date, is_primary) values ($1, $2, $3, edo_today(), true)`,
+		employeeID, unitID, pos)
+	return err
+}
+
+// CreateEmployee registers a person with their bo'lim and role in one step. They sign in
+// through urban.uz, which finds them by PINFL; the PINFL is also their (hidden) login.
 func (s *Service) CreateEmployee(ctx context.Context, actor int64, lang string, in EmployeeInput) (*EmployeeDetail, error) {
-	if in.FullName == nil || in.Login == nil {
-		return nil, httpx.Invalid("fullName and login are required")
+	if in.FullName == nil || in.Phone == nil || in.PINFL == nil || in.Role == nil || in.UnitID == nil {
+		return nil, httpx.Invalid("fullName, phone, pinfl, role and unitId are required")
 	}
-	if !loginRe.MatchString(*in.Login) {
-		return nil, httpx.Invalid("login: 3–60 letters, digits, '.', '_', '-' or '@'")
-	}
-	if err := checkEmployeeFields(in); err != nil {
+	if err := checkEmployeeFields(&in); err != nil {
 		return nil, err
 	}
-	var hash *string
-	if in.Password != nil && *in.Password != "" {
-		if err := checkPassword(*in.Password); err != nil {
-			return nil, err
-		}
-		h, err := s.hash(*in.Password)
-		if err != nil {
-			return nil, err
-		}
-		hash = &h
-	}
-	locale := i18n.Default
-	if in.Locale != nil {
-		locale = *in.Locale
-	}
 	var id int64
-	err := s.pool.QueryRow(ctx,
-		`insert into employee (full_name, login, email, phone, pinfl, locale, password_hash)
-		 values ($1, $2, $3, $4, $5, $6, $7) returning id`,
-		strings.TrimSpace(*in.FullName), *in.Login, emptyToNil(in.Email), emptyToNil(in.Phone), emptyToNil(in.PINFL), locale, hash).Scan(&id)
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockStructure(ctx, tx); err != nil {
+			return err
+		}
+		if err := checkUnit(ctx, tx, *in.UnitID); err != nil {
+			return err
+		}
+		// The PINFL is also the login, so a taken PINFL is reported as such, not as a taken login.
+		var taken bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from employee where pinfl = $1)`, *in.PINFL).Scan(&taken); err != nil {
+			return err
+		}
+		if taken {
+			return httpx.Invalid("pinfl is already used by another employee")
+		}
+		if err := tx.QueryRow(ctx,
+			`insert into employee (full_name, login, phone, pinfl) values ($1, $2, $3, $2) returning id`,
+			*in.FullName, *in.PINFL, *in.Phone).Scan(&id); err != nil {
+			return uniqueEmployeeError(err)
+		}
+		if err := moveTo(ctx, tx, id, *in.UnitID); err != nil {
+			return err
+		}
+		return setUserRole(ctx, tx, actor, id, *in.Role, in.UnitID)
+	})
 	if err != nil {
-		return nil, uniqueEmployeeError(err)
+		return nil, err
 	}
-	s.log(ctx, actor, "employee", id, "created", map[string]any{"login": *in.Login})
+	s.log(ctx, actor, "employee", id, "created", map[string]any{"role": *in.Role, "unitId": *in.UnitID})
 	return s.Employee(ctx, id, lang)
 }
 
-// UpdateEmployee changes personal data. Login is fixed: it is how the audit log names the person.
+// UpdateEmployee changes any of the form's fields. A new bo'lim is a transfer from today; a
+// new role replaces the old one. Someone who can no longer execute leaves their open tasks
+// flagged for the task giver to reassign, as on dismissal.
 func (s *Service) UpdateEmployee(ctx context.Context, actor, id int64, lang string, in EmployeeInput) (*EmployeeDetail, error) {
-	if in.Login != nil {
-		return nil, httpx.Invalid("login cannot be changed")
-	}
-	if in.Password != nil {
-		return nil, httpx.Invalid("use the password endpoint to set a password")
-	}
-	if err := checkEmployeeFields(in); err != nil {
+	if err := checkEmployeeFields(&in); err != nil {
 		return nil, err
 	}
-	if in.FullName != nil {
-		n := strings.TrimSpace(*in.FullName)
-		in.FullName = &n
-	}
-	tag, err := s.pool.Exec(ctx,
-		`update employee
-		    set full_name = coalesce($2, full_name),
-		        email = case when $3::text is null then email else nullif($3, '') end,
-		        phone = case when $4::text is null then phone else nullif($4, '') end,
-		        pinfl = case when $5::text is null then pinfl else nullif($5, '') end,
-		        locale = coalesce($6, locale), updated_at = now()
-		  where id = $1`, id, in.FullName, in.Email, in.Phone, in.PINFL, in.Locale)
+	changed := map[string]any{}
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockStructure(ctx, tx); err != nil {
+			return err
+		}
+		var status string
+		var role, roleSource *string
+		err := tx.QueryRow(ctx, `select p.status, `+userRoleExpr+`, p.role_source from employee p where p.id = $1 for update`, id).Scan(&status, &role, &roleSource)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return httpx.NotFound()
+		}
+		if err != nil {
+			return err
+		}
+		var unit *int64
+		if err := tx.QueryRow(ctx,
+			`select (select unit_id from employment where employee_id = $1 and is_primary and end_date is null)`, id).Scan(&unit); err != nil {
+			return err
+		}
+		newRole, newUnit := role, unit
+		if in.Role != nil && (role == nil || *role != *in.Role) {
+			if roleSource != nil {
+				// The SSO administrator gives this person their role in urban.uz.
+				return httpx.Conflict("the role comes from urban.uz and is changed there")
+			}
+			newRole = in.Role
+			changed["role"] = *in.Role
+		}
+		if in.UnitID != nil && (unit == nil || *unit != *in.UnitID) {
+			newUnit = in.UnitID
+			changed["unitId"] = *in.UnitID
+		}
+		if (changed["role"] != nil || changed["unitId"] != nil) && status != "ACTIVE" {
+			return httpx.Conflict("the employee has left")
+		}
+
+		if in.FullName != nil || in.Phone != nil || in.PINFL != nil {
+			// The login follows the PINFL, except for an administrator, who keeps theirs for the login form.
+			keepLogin := newRole != nil && *newRole == UserAdmin
+			if _, err := tx.Exec(ctx,
+				`update employee
+				    set full_name = coalesce($2, full_name), phone = coalesce($3, phone), pinfl = coalesce($4, pinfl),
+				        login = case when $5 or $4::text is null then login else $4 end, updated_at = now()
+				  where id = $1`, id, in.FullName, in.Phone, in.PINFL, keepLogin); err != nil {
+				return uniqueEmployeeError(err)
+			}
+			for k, v := range map[string]*string{"fullName": in.FullName, "phone": in.Phone, "pinfl": in.PINFL} {
+				if v != nil {
+					changed[k] = true
+				}
+			}
+		}
+
+		if changed["unitId"] != nil {
+			if err := checkUnit(ctx, tx, *newUnit); err != nil {
+				return err
+			}
+			if err := moveTo(ctx, tx, id, *newUnit); err != nil {
+				return err
+			}
+		}
+		if changed["role"] != nil || (changed["unitId"] != nil && newRole != nil && *newRole == UserDeputy) {
+			if role != nil && *role == UserAdmin && *newRole != UserAdmin {
+				left, err := activeAdmins(ctx, tx, 0, id)
+				if err != nil {
+					return err
+				}
+				if left == 0 {
+					return &response.AppError{Status: http.StatusConflict, Code: i18n.MsgLastAdmin}
+				}
+			}
+			if err := setUserRole(ctx, tx, actor, id, *newRole, newUnit); err != nil {
+				return err
+			}
+			if *newRole == UserAdmin || *newRole == UserController {
+				if _, err := flagOpenTasks(ctx, tx, id); err != nil {
+					return err
+				}
+				// An administrator signs in with a password and keeps a login of their own.
+			}
+			if *newRole != UserAdmin {
+				if _, err := tx.Exec(ctx,
+					`update employee set login = pinfl, updated_at = now() where id = $1 and pinfl is not null and login <> pinfl`, id); err != nil {
+					return uniqueEmployeeError(err)
+				}
+			}
+		}
+		return nil
+	})
 	if err != nil {
-		return nil, uniqueEmployeeError(err)
+		return nil, err
 	}
-	if tag.RowsAffected() == 0 {
-		return nil, httpx.NotFound()
-	}
-	s.log(ctx, actor, "employee", id, "updated", nil)
+	s.log(ctx, actor, "employee", id, "updated", changed)
 	return s.Employee(ctx, id, lang)
+}
+
+// flagOpenTasks marks the open tasks where the person is a current executor for the task
+// giver to reassign, and tells each giver (BR-065, NTF-13).
+func flagOpenTasks(ctx context.Context, tx pgx.Tx, id int64) (int64, error) {
+	tag, err := tx.Exec(ctx,
+		`with flagged as (
+		     update task set needs_reassign = true
+		      where completed_at is null and not needs_reassign
+		        and id in (select task_id from task_executor
+		                    where employee_id = $1 and removed_at is null and status is distinct from 'RELEASED')
+		  returning id, giver_id, number)
+		 insert into notification (recipient_id, type, task_id, payload)
+		 select f.giver_id, 'NTF-13', f.id,
+		        jsonb_build_object('number', f.number, 'employee', (select full_name from employee where id = $1))
+		   from flagged f`, id)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 // SetPassword sets a new local password, clears a lock and ends the person's sessions.
+// Only administrators sign in with a password; everyone else uses urban.uz.
 func (s *Service) SetPassword(ctx context.Context, actor, id int64, password string) error {
 	if err := checkPassword(password); err != nil {
 		return err
@@ -361,13 +611,20 @@ func (s *Service) SetPassword(ctx context.Context, actor, id int64, password str
 		return err
 	}
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx,
-			`update employee set password_hash = $2, failed_logins = 0, locked_until = null, updated_at = now() where id = $1`, id, hash)
+		var role *string
+		err := tx.QueryRow(ctx, `select `+userRoleExpr+` from employee p where p.id = $1`, id).Scan(&role)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return httpx.NotFound()
+		}
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return httpx.NotFound()
+		if role == nil || *role != UserAdmin {
+			return httpx.Conflict("only administrators have a password")
+		}
+		if _, err := tx.Exec(ctx,
+			`update employee set password_hash = $2, failed_logins = 0, locked_until = null, updated_at = now() where id = $1`, id, hash); err != nil {
+			return err
 		}
 		_, err = tx.Exec(ctx, `update auth_session set revoked_at = now(), provider_token = null where employee_id = $1 and revoked_at is null`, id)
 		return err
@@ -390,119 +647,6 @@ func (s *Service) RevokeSessions(ctx context.Context, actor, id int64) (int64, e
 	return tag.RowsAffected(), nil
 }
 
-// ---------- workplaces ----------
-
-type EmploymentInput struct {
-	UnitID     int64   `json:"unitId"`
-	PositionID int64   `json:"positionId"`
-	StartDate  string  `json:"startDate"` // default: today
-	IsPrimary  *bool   `json:"isPrimary"` // default: true
-	EndDate    *string `json:"endDate"`   // update only
-}
-
-// EmploymentResult is the new workplace plus the role the position suggests (BR-087);
-// the administrator decides whether to assign it.
-type EmploymentResult struct {
-	Employee      *EmployeeDetail `json:"employee"`
-	SuggestedRole *string         `json:"suggestedRole"`
-}
-
-// AddEmployment appoints a person to a unit and position. A new primary workplace is a
-// transfer: the previous primary one is closed the day before, and stays in the history (BR-083).
-func (s *Service) AddEmployment(ctx context.Context, actor, employeeID int64, lang string, in EmploymentInput) (*EmploymentResult, error) {
-	if err := checkDate("startDate", &in.StartDate); err != nil {
-		return nil, err
-	}
-	primary := in.IsPrimary == nil || *in.IsPrimary
-	var suggested *string
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockStructure(ctx, tx); err != nil {
-			return err
-		}
-		var status string
-		err := tx.QueryRow(ctx, `select status from employee where id = $1`, employeeID).Scan(&status)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return httpx.NotFound()
-		}
-		if err != nil {
-			return err
-		}
-		if status != "ACTIVE" {
-			return httpx.Conflict("the employee has left")
-		}
-		var unitOK, posOK bool
-		if err := tx.QueryRow(ctx,
-			`select exists (select 1 from org_unit where id = $1 and active),
-			        exists (select 1 from job_position where id = $2 and active),
-			        (select default_role from job_position where id = $2)`,
-			in.UnitID, in.PositionID).Scan(&unitOK, &posOK, &suggested); err != nil {
-			return err
-		}
-		if !unitOK {
-			return httpx.Invalid("unitId: no such active unit")
-		}
-		if !posOK {
-			return httpx.Invalid("positionId: no such active position")
-		}
-		start := `coalesce(nullif($1, '')::date, edo_today())`
-		if primary {
-			var badOrder bool
-			if err := tx.QueryRow(ctx,
-				`select exists (select 1 from employment where employee_id = $2 and is_primary and end_date is null
-				                   and start_date >= `+start+`)`, in.StartDate, employeeID).Scan(&badOrder); err != nil {
-				return err
-			}
-			if badOrder {
-				return httpx.Invalid("startDate must be after the start of the current primary workplace")
-			}
-			if _, err := tx.Exec(ctx,
-				`update employment set end_date = `+start+` - 1
-				  where employee_id = $2 and is_primary and end_date is null`, in.StartDate, employeeID); err != nil {
-				return err
-			}
-		}
-		_, err = tx.Exec(ctx,
-			`insert into employment (employee_id, unit_id, position_id, start_date, is_primary)
-			 values ($2, $3, $4, `+start+`, $5)`, in.StartDate, employeeID, in.UnitID, in.PositionID, primary)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	s.log(ctx, actor, "employee", employeeID, "workplace added", map[string]any{"unitId": in.UnitID, "positionId": in.PositionID, "primary": primary})
-	d, err := s.Employee(ctx, employeeID, lang)
-	return &EmploymentResult{Employee: d, SuggestedRole: suggested}, err
-}
-
-// EndEmployment closes a workplace on endDate (default: today).
-func (s *Service) EndEmployment(ctx context.Context, actor, employmentID int64, endDate *string) error {
-	if err := checkDate("endDate", endDate); err != nil {
-		return err
-	}
-	var employeeID int64
-	err := s.pool.QueryRow(ctx,
-		`update employment set end_date = coalesce(nullif($2, '')::date, edo_today())
-		  where id = $1 and end_date is null and start_date <= coalesce(nullif($2, '')::date, edo_today())
-		returning employee_id`, employmentID, endDate).Scan(&employeeID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return httpx.Conflict("no open workplace with this id, or endDate is before its start")
-	}
-	if err != nil {
-		return err
-	}
-	s.log(ctx, actor, "employee", employeeID, "workplace ended", map[string]any{"employmentId": employmentID})
-	return nil
-}
-
-// ---------- roles ----------
-
-type RoleInput struct {
-	Role        string  `json:"role"`
-	ScopeUnitID *int64  `json:"scopeUnitId"`
-	ValidFrom   *string `json:"validFrom"`
-	ValidTo     *string `json:"validTo"`
-}
-
 // activeAdmins counts active people holding a currently valid ADMIN role, leaving out
 // one assignment and/or one employee (0 = leave nothing out).
 func activeAdmins(ctx context.Context, tx pgx.Tx, exceptAssignment, exceptEmployee int64) (int, error) {
@@ -515,107 +659,6 @@ func activeAdmins(ctx context.Context, tx pgx.Tx, exceptAssignment, exceptEmploy
 		    and (r.valid_to is null or r.valid_to >= edo_today())
 		    and r.id <> $1 and p.id <> $2`, exceptAssignment, exceptEmployee).Scan(&n)
 	return n, err
-}
-
-// AddRole gives a person a role. A scope unit limits the role to that unit and everything
-// below it; without one it covers the whole organisation (BR-086). Executor and
-// administrator roles take no scope: an executor sees own tasks, an administrator manages the system.
-func (s *Service) AddRole(ctx context.Context, actor, employeeID int64, lang string, in RoleInput) (*EmployeeDetail, error) {
-	if !validRole(in.Role) {
-		return nil, httpx.Invalid("role must be GIVER, EXECUTOR, HEAD or ADMIN")
-	}
-	if in.ScopeUnitID != nil && (in.Role == "EXECUTOR" || in.Role == "ADMIN") {
-		return nil, httpx.Invalid("the %s role has no scope unit", in.Role)
-	}
-	if err := checkDate("validFrom", in.ValidFrom); err != nil {
-		return nil, err
-	}
-	if err := checkDate("validTo", in.ValidTo); err != nil {
-		return nil, err
-	}
-	if in.ValidFrom != nil && in.ValidTo != nil && *in.ValidFrom != "" && *in.ValidTo != "" && *in.ValidTo < *in.ValidFrom {
-		return nil, httpx.Invalid("validTo is before validFrom")
-	}
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockStructure(ctx, tx); err != nil {
-			return err
-		}
-		var status string
-		err := tx.QueryRow(ctx, `select status from employee where id = $1`, employeeID).Scan(&status)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return httpx.NotFound()
-		}
-		if err != nil {
-			return err
-		}
-		if status != "ACTIVE" {
-			return httpx.Conflict("the employee has left")
-		}
-		if in.ScopeUnitID != nil {
-			var ok bool
-			if err := tx.QueryRow(ctx, `select exists (select 1 from org_unit where id = $1 and active)`, *in.ScopeUnitID).Scan(&ok); err != nil {
-				return err
-			}
-			if !ok {
-				return httpx.Invalid("scopeUnitId: no such active unit")
-			}
-		}
-		var dup bool
-		if err := tx.QueryRow(ctx,
-			`select exists (select 1 from role_assignment
-			                 where employee_id = $1 and role = $2 and scope_unit_id is not distinct from $3
-			                   and (valid_to is null or valid_to >= edo_today()))`,
-			employeeID, in.Role, in.ScopeUnitID).Scan(&dup); err != nil {
-			return err
-		}
-		if dup {
-			return httpx.Conflict("the employee already has this role with this scope")
-		}
-		_, err = tx.Exec(ctx,
-			`insert into role_assignment (employee_id, role, scope_unit_id, valid_from, valid_to, created_by)
-			 values ($1, $2, $3, nullif($4, '')::date, nullif($5, '')::date, $6)`,
-			employeeID, in.Role, in.ScopeUnitID, in.ValidFrom, in.ValidTo, actor)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	s.log(ctx, actor, "employee", employeeID, "role added", map[string]any{"role": in.Role, "scopeUnitId": in.ScopeUnitID})
-	return s.Employee(ctx, employeeID, lang)
-}
-
-// RemoveRole takes a role away. The last active administrator keeps theirs (BR-088).
-func (s *Service) RemoveRole(ctx context.Context, actor, assignmentID int64) error {
-	var employeeID int64
-	var role string
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockStructure(ctx, tx); err != nil {
-			return err
-		}
-		err := tx.QueryRow(ctx, `select employee_id, role from role_assignment where id = $1`, assignmentID).Scan(&employeeID, &role)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return httpx.NotFound()
-		}
-		if err != nil {
-			return err
-		}
-		if role == "ADMIN" {
-			left, err := activeAdmins(ctx, tx, assignmentID, 0)
-			if err != nil {
-				return err
-			}
-			if left == 0 {
-				return &response.AppError{Status: http.StatusConflict, Code: i18n.MsgLastAdmin}
-			}
-		}
-		_, err = tx.Exec(ctx, `delete from role_assignment where id = $1`, assignmentID)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	s.log(ctx, actor, "employee", employeeID, "role removed", map[string]any{"role": role})
-	return nil
 }
 
 // ---------- linked sign-in accounts ----------
@@ -722,23 +765,8 @@ func (s *Service) Dismiss(ctx context.Context, actor, id int64) (*DismissResult,
 		if _, err := tx.Exec(ctx, `update employee_channel set enabled = false where employee_id = $1`, id); err != nil {
 			return err
 		}
-		// Flag the open tasks and tell each one's giver, in one statement (BR-065, NTF-13).
-		tag, err = tx.Exec(ctx,
-			`with flagged as (
-			     update task set needs_reassign = true
-			      where completed_at is null and not needs_reassign
-			        and id in (select task_id from task_executor
-			                    where employee_id = $1 and removed_at is null and status is distinct from 'RELEASED')
-			  returning id, giver_id, number)
-			 insert into notification (recipient_id, type, task_id, payload)
-			 select f.giver_id, 'NTF-13', f.id,
-			        jsonb_build_object('number', f.number, 'employee', (select full_name from employee where id = $1))
-			   from flagged f`, id)
-		if err != nil {
-			return err
-		}
-		res.TasksToReassign = tag.RowsAffected()
-		return nil
+		res.TasksToReassign, err = flagOpenTasks(ctx, tx, id)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -748,13 +776,14 @@ func (s *Service) Dismiss(ctx context.Context, actor, id int64) (*DismissResult,
 }
 
 // UnitEmployees lists the active people working in a unit — and, when recursive, in
-// every unit below it — for picking task executors (BR-012, BR-013).
-func (s *Service) UnitEmployees(ctx context.Context, unitID int64, recursive bool, lang string) ([]*Employee, error) {
+// every unit below it. With executors, only people who can be given tasks (BR-012, BR-013).
+func (s *Service) UnitEmployees(ctx context.Context, unitID int64, recursive, executors bool, lang string) ([]*Employee, error) {
 	rows, err := s.pool.Query(ctx, employeeSelect+`
 		 where p.status = 'ACTIVE'
+		   and ($4 = false or `+executorCond+`)
 		   and exists (select 1 from employment e join org_unit_closure c on c.descendant_id = e.unit_id
 		                where e.employee_id = p.id and e.start_date <= edo_today() and (e.end_date is null or e.end_date >= edo_today()) and c.ancestor_id = $2 and ($3 or c.depth = 0))
-		 order by p.full_name, p.id`, lang, unitID, recursive)
+		 order by p.full_name, p.id`, lang, unitID, recursive, executors)
 	if err != nil {
 		return nil, err
 	}

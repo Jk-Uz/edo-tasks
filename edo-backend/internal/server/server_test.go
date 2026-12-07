@@ -152,7 +152,7 @@ func setup(t *testing.T, opts ...func(*env)) *env {
 	e.jobs = job.NewRunner(pool, e.tg.Deliver, e.files.Maintain)
 	handler = server.New(server.Deps{
 		Pool: pool, Auth: svc, Session: e.authCfg.Session, Audit: audit, Box: e.box, Telegram: e.tg, Files: e.files, Version: "test",
-		DevLogin: e.devLogin,
+		DevLogin: e.devLogin, CORS: config.CORS{AllowedOrigins: []string{"http://localhost:3000"}},
 	})
 	return e
 }

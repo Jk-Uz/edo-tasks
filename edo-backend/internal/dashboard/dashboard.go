@@ -178,11 +178,8 @@ type UnitBreakdown struct {
 	People []ExecutorRow `json:"people"`
 }
 
-// ByUnit opens one level of the structure: the main organisation's top unit when parent
-// is 0, otherwise the sub-units of parent and the people who work directly in it. A
-// subordinate organisation appears under the unit that curates it, and its tasks count
-// there too (BR-078, BR-089) — the same rule as the list's unit filter. Units with no
-// tasks are left out.
+// ByUnit opens one level of the structure: the blocks when parent is 0, otherwise the
+// bo'lims of parent and the people who work directly in it. Units with no tasks are left out.
 func (s *Service) ByUnit(ctx context.Context, p *auth.Principal, f task.Filter, lang string, parent int64) (*UnitBreakdown, error) {
 	args := []any{lang}
 	cond, err := s.tasks.Where(ctx, p, f, &args)
@@ -194,15 +191,13 @@ func (s *Service) ByUnit(ctx context.Context, p *auth.Principal, f task.Filter, 
 	ph := "$" + itoa(len(args))
 	rows, err := s.pool.Query(ctx, with+`
 		select u.id, coalesce(nullif(u.name ->> $1, ''), u.name ->> 'uz'),
-		       exists (select 1 from org_unit k where k.parent_id = u.id)
-		           or exists (select 1 from organization o where o.curator_unit_id = u.id),
+		       exists (select 1 from org_unit k where k.parent_id = u.id),
 		       `+countCols+`
 		  from org_unit u
 		  join p t on edo_unit_in_scope(t.unit_id, u.id)
 		 where (`+ph+` = 0 and u.parent_id is null
 		           and u.organization_id in (select id from organization where parent_id is null))
 		    or u.parent_id = `+ph+`
-		    or (u.parent_id is null and u.organization_id in (select id from organization where curator_unit_id = `+ph+`))
 		 group by u.id, u.name, u.sort_order, u.organization_id
 		 order by u.organization_id, u.sort_order, u.id`, args...)
 	if err != nil {
@@ -445,9 +440,8 @@ func (s *Service) overviewColumns(ctx context.Context, lang string) (OverviewCol
 	return out, err
 }
 
-// overviewGroups lays the pairs out by vertical: one group per unit right under a root
-// unit of the main organisation, then one per root unit (its own people only). A group's
-// rows are its own people, each sub-unit, and each subordinate organisation it curates.
+// overviewGroups lays the pairs out by block: one group per block (a top unit), whose rows
+// are the block's own people and each of its bo'lims.
 func (s *Service) overviewGroups(ctx context.Context, lang string, aggs []pairAgg) ([]OverviewGroup, error) {
 	type unitRef struct {
 		id, parent int64
@@ -456,21 +450,13 @@ func (s *Service) overviewGroups(ctx context.Context, lang string, aggs []pairAg
 	}
 	// Roots, groups, and the rows' units, in display order.
 	rows, err := s.pool.Query(ctx, `
-		with roots as (select u.* from org_unit u join organization o on o.id = u.organization_id
-		                where o.parent_id is null and u.parent_id is null),
-		     groups as (select u.* from org_unit u join roots r on r.id = u.parent_id)
-		select 0 as lvl, r.id, 0::bigint, `+label("r")+`, false, r.sort_order, r.id, 0, 0::bigint
-		  from roots r
+		with groups as (select u.* from org_unit u join organization o on o.id = u.organization_id
+		                 where o.parent_id is null and u.parent_id is null)
+		select 1 as lvl, g.id, 0::bigint, `+label("g")+`, false, g.sort_order, g.id, 0, 0::bigint
+		  from groups g
 		union all
-		select 1, g.id, g.parent_id, `+label("g")+`, false, r.sort_order, r.id, g.sort_order, g.id
-		  from groups g join roots r on r.id = g.parent_id
-		union all
-		select 2, c.id, c.parent_id, `+label("c")+`, false, c.sort_order, c.id, 0, 0
+		select 2, c.id, c.parent_id, `+label("c")+`, false, g.sort_order, g.id, c.sort_order, c.id
 		  from org_unit c join groups g on g.id = c.parent_id
-		union all
-		select 3, u.id, o.curator_unit_id, `+label("u")+`, true, u.sort_order, o.id, 0, 0
-		  from organization o join groups g on g.id = o.curator_unit_id
-		  join org_unit u on u.organization_id = o.id and u.parent_id is null
 		 order by 1, 6, 7, 8, 9`, lang)
 	if err != nil {
 		return nil, err

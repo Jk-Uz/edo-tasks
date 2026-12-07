@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"edo-backend/internal/auditlog"
@@ -44,6 +45,7 @@ type Deps struct {
 	Files    *file.Service
 	Version  string
 	DevLogin bool // development sign-in without a password (config auth.dev-login)
+	CORS     config.CORS
 }
 
 // New returns the application's HTTP handler.
@@ -56,6 +58,16 @@ func New(d Deps) http.Handler {
 	r.Use(middleware.RequestID)
 	r.Use(recoverer)
 	r.Use(accessLog)
+	if len(d.CORS.AllowedOrigins) > 0 {
+		r.Use(cors.Handler(cors.Options{
+			AllowedOrigins:   d.CORS.AllowedOrigins,
+			AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+			AllowedHeaders:   []string{"*"},
+			ExposedHeaders:   []string{"Content-Disposition", "X-Request-Id"},
+			AllowCredentials: true,
+			MaxAge:           3600,
+		}))
+	}
 
 	// Liveness/readiness for Docker and Kubernetes; no session needed.
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {

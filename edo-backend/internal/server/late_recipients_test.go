@@ -87,7 +87,7 @@ func TestLateRecipients(t *testing.T) {
 	}
 
 	// Someone who is both giver and head gets one digest counting each task once.
-	w.admin.ok("POST", fmt.Sprintf("/employees/%d/roles", w.giverID), map[string]any{"role": "HEAD"}, nil)
+	grant(t, w.e, w.giverID, map[string]any{"role": "GIVER"}, map[string]any{"role": "HEAD"})
 	set("GIVER", "HEADS")
 	reset()
 	run()

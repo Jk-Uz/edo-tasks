@@ -24,6 +24,14 @@ type Config struct {
 	Jobs       Jobs       `yaml:"jobs"`
 	Files      Files      `yaml:"files"`
 	Telegram   Telegram   `yaml:"telegram"`
+	CORS       CORS       `yaml:"cors"`
+}
+
+// CORS: the browser origins that may call the API with credentials, as in the other urban
+// services (a frontend on localhost:3000 against the staging API). Patterns like
+// https://*.urban.uz are allowed. Empty: same-origin only.
+type CORS struct {
+	AllowedOrigins []string `yaml:"allowed-origins"`
 }
 
 // Files: where attached files are kept and how they are scanned. Size and type limits

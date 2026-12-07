@@ -139,6 +139,20 @@ func (s *Service) Login(ctx context.Context, login, password, ip, userAgent stri
 	if !ok {
 		return "", nil, s.failedAttempt(ctx, employeeID, login, ip)
 	}
+	// Only administrators sign in with a password; everyone else signs in through urban.uz
+	// (docs/employee-roles-spec.md D7). The answer is the same as for a wrong password.
+	var admin bool
+	if err := s.pool.QueryRow(ctx,
+		`select exists (select 1 from role_assignment where employee_id = $1 and role = 'ADMIN'
+		                  and (valid_from is null or valid_from <= edo_today()) and (valid_to is null or valid_to >= edo_today()))`,
+		employeeID).Scan(&admin); err != nil {
+		return "", nil, err
+	}
+	if !admin {
+		s.audit.Write(ctx, history.Entry{ActorID: &employeeID, Action: history.ActionLoginFailed, IP: ip,
+			Details: map[string]any{"login": login, "reason": "password sign-in is for administrators only"}})
+		return "", nil, response.Unauthorized(i18n.CodeInvalidCredentials)
+	}
 
 	var token string
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {

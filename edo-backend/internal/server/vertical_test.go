@@ -58,14 +58,14 @@ func TestVerticalBreakdowns(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	if got := units(w.headA, w.structure.rais); got != "Rais o'rinbosari A:4" {
-		t.Errorf("head A under the chairman: %s", got)
+	if got := units(w.headA, 0); got != "Rais o'rinbosari A:4" {
+		t.Errorf("head A, blocks: %s", got)
 	}
-	if got := units(w.headB, w.structure.rais); got != "Rais o'rinbosari B:3" {
-		t.Errorf("head B under the chairman: %s", got)
+	if got := units(w.headB, 0); got != "Rais o'rinbosari B:3" {
+		t.Errorf("head B, blocks: %s", got)
 	}
-	if got := units(w.rais, w.structure.rais); got != "Rais o'rinbosari A:4,Rais o'rinbosari B:3" {
-		t.Errorf("chairman under the chairman: %s", got)
+	if got := units(w.rais, 0); got != "Rais o'rinbosari A:4,Rais o'rinbosari B:3" {
+		t.Errorf("chairman, blocks: %s", got)
 	}
 
 	var sv struct {

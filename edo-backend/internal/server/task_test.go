@@ -14,12 +14,15 @@ import (
 
 // world is a small organisation with people in every role:
 //
-//	Rais ─┬─ Deputy A ── Dept A ── Section A1      karimov (executor, Section A1)
-//	      └─ Deputy B ── Dept B                    saidov  (executor, Dept B)
-//	Kadastr agency (subordinate, curated by Deputy B) ── Kadastr unit      qodirov (executor)
+//	Rais (block)                                   giver, rais
+//	Deputy A (block) ── Dept A, Section A1         heada; karimov (executor, Section A1)
+//	Deputy B (block) ── Dept B, Kadastr agentligi  headb; saidov (Dept B), qodirov (Kadastr)
 //
 //	giver: task giver, whole organisation        rais:  head, no scope
-//	headA: head of Deputy A's vertical           headB: head of Deputy B's vertical
+//	headA: head of Deputy A's block              headB: head of Deputy B's block
+//
+// The role rows are written as given, so the tests keep exercising the access rules for
+// every kind of row (docs/employee-roles-spec.md §3).
 type world struct {
 	t *testing.T
 	e *env
@@ -32,19 +35,46 @@ type world struct {
 	kadUnit                                 int64
 }
 
-// person creates an employee with a password, an optional workplace and roles, and signs them in.
+// person creates an employee in unit (the Rais block when 0) with exactly the given role
+// rows, and signs them in.
 func (w *world) person(login string, unit int64, roles ...map[string]any) (int64, api) {
 	w.t.Helper()
-	pw := login + "-" + randomHex(6)
+	if unit == 0 {
+		unit = w.structure.rais
+	}
 	var p idOnly
-	w.admin.ok("POST", "/employees", map[string]any{"fullName": strings.ToUpper(login[:1]) + login[1:], "login": login, "password": pw}, &p)
-	if unit != 0 {
-		w.admin.ok("POST", fmt.Sprintf("/employees/%d/employments", p.ID), map[string]any{"unitId": unit, "positionId": w.specPos}, nil)
+	w.admin.ok("POST", "/employees", map[string]any{"fullName": strings.ToUpper(login[:1]) + login[1:],
+		"phone": "+998901234567", "pinfl": newPINFL(), "role": "EXECUTOR", "unitId": unit}, &p)
+	grant(w.t, w.e, p.ID, roles...)
+	ctx := context.Background()
+	if _, err := w.e.pool.Exec(ctx, `update employee set login = $2 where id = $1`, p.ID, login); err != nil {
+		w.t.Fatal(err)
+	}
+	return p.ID, signInAs(w.t, w.e, login, "")
+}
+
+// grant replaces a person's role rows with the given ones ({"role": ..., "scopeUnitId": ...}).
+func grant(t *testing.T, e *env, id int64, roles ...map[string]any) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, `delete from role_assignment where employee_id = $1`, id); err != nil {
+		t.Fatal(err)
 	}
 	for _, r := range roles {
-		w.admin.ok("POST", fmt.Sprintf("/employees/%d/roles", p.ID), r, nil)
+		if _, err := e.pool.Exec(ctx,
+			`insert into role_assignment (employee_id, role, scope_unit_id, valid_from, valid_to)
+			 values ($1, $2, $3, nullif($4, '')::date, nullif($5, '')::date)`,
+			id, r["role"], r["scopeUnitId"], fmt.Sprint(orEmpty(r["validFrom"])), fmt.Sprint(orEmpty(r["validTo"]))); err != nil {
+			t.Fatal(err)
+		}
 	}
-	return p.ID, signInAs(w.t, w.e, login, pw)
+}
+
+func orEmpty(v any) any {
+	if v == nil {
+		return ""
+	}
+	return v
 }
 
 func newWorld(t *testing.T) *world {
@@ -61,8 +91,8 @@ func newWorld(t *testing.T) *world {
 	w.typ = mk("/references/task-types/", map[string]any{"code": "IT", "name": name("IT")})
 	w.form = mk("/references/task-forms/", map[string]any{"code": "AX", "name": name("Axborot")})
 
-	kad := mk("/organizations", map[string]any{"code": "KAD", "name": name("Kadastr agentligi"), "typeId": w.orgType, "parentId": w.org, "curatorUnitId": w.depB})
-	w.kadUnit = mk("/org-units", map[string]any{"organizationId": kad, "name": name("Kadastr bo'limi"), "typeId": w.unitType})
+	// The former subordinate agency is a bo'lim of Deputy B's block.
+	w.kadUnit = mk("/org-units", map[string]any{"name": name("Kadastr agentligi"), "parentId": w.depB})
 
 	exec := map[string]any{"role": "EXECUTOR"}
 	w.giverID, w.giver = w.person("giver", w.structure.rais, map[string]any{"role": "GIVER"})
@@ -379,7 +409,7 @@ func TestVisibility(t *testing.T) {
 	check("task giver", w.giver, n(1), n(2), n(3), n(4))
 	check("Rais (head without scope)", w.rais, n(1), n(2), n(3), n(4))
 	check("head of vertical A", w.headA, n(1), n(4))
-	check("head of vertical B (incl. curated organisation)", w.headB, n(2), n(3), n(4))
+	check("head of block B (incl. the former agency)", w.headB, n(2), n(3), n(4))
 	check("executor Karimov", w.karimov, n(1), n(4))
 	check("executor Saidov", w.saidov, n(2), n(4))
 	check("executor in the subordinate organisation", w.qodirov, n(3))
@@ -405,14 +435,8 @@ func TestVisibility(t *testing.T) {
 		t.Errorf("head A filtering by vertical B gets %v, want only the shared task", got)
 	}
 
-	// A transfer changes visibility at once (BR-092): Karimov moves to Dept B.
-	w.admin.ok("POST", fmt.Sprintf("/employees/%d/employments", w.karimovID),
-		map[string]any{"unitId": w.deptB, "positionId": w.specPos, "startDate": day(1)}, nil)
-	// The new workplace starts tomorrow, so nothing changes today...
-	check("head A before the transfer takes effect", w.headA, n(1), n(4))
-	// ...make it effective today.
-	w.e.pool.Exec(ctx, `update employment set start_date = edo_today() - 30, end_date = edo_today() - 1 where employee_id = $1 and end_date is not null`, w.karimovID)
-	w.e.pool.Exec(ctx, `update employment set start_date = edo_today() where employee_id = $1 and end_date is null`, w.karimovID)
+	// A transfer changes visibility at once (BR-092): Karimov moves to Dept B today.
+	w.admin.ok("PATCH", fmt.Sprintf("/employees/%d", w.karimovID), map[string]any{"unitId": w.deptB}, nil)
 	check("head A after Karimov left the vertical", w.headA)
 	check("head B after Karimov joined the vertical", w.headB, n(1), n(2), n(3), n(4))
 	check("Karimov himself", w.karimov, n(1), n(4))
@@ -420,7 +444,7 @@ func TestVisibility(t *testing.T) {
 	// A unit moved to another vertical takes its tasks along: Dept B goes under Deputy A.
 	w.admin.ok("POST", fmt.Sprintf("/org-units/%d/move", w.deptB), map[string]any{"parentId": w.depA}, nil)
 	check("head A after Dept B moved under Deputy A", w.headA, n(1), n(2), n(4))
-	check("head B after losing Dept B", w.headB, n(3)) // still curates the subordinate organisation
+	check("head B after losing Dept B", w.headB, n(3)) // Kadastr is still a bo'lim of block B
 
 	// Filters, search and sorting (as the task giver, who sees everything).
 	g := w.giver

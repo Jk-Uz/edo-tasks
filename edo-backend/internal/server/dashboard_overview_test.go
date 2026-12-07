@@ -111,12 +111,12 @@ func TestDashboardOverview(t *testing.T) {
 		t.Fatalf("groups: %+v", o.Groups)
 	}
 	a, b := o.Groups[0], o.Groups[1]
-	if len(a.Rows) != 1 || a.Rows[0].Kind != "unit" || a.Rows[0].UnitID != w.structure.deptA || a.Rows[0].Cells.short() != "4/3/1/0/1/0" ||
+	if len(a.Rows) != 1 || a.Rows[0].Kind != "unit" || a.Rows[0].UnitID != w.structure.sectionA1 || a.Rows[0].Cells.short() != "4/3/1/0/1/0" ||
 		len(a.Rows[0].People) != 1 || a.Rows[0].People[0].FullName != "Karimov" {
 		t.Errorf("vertical A: %+v", a.Rows)
 	}
 	if len(b.Rows) != 2 || b.Rows[0].UnitID != w.deptB || b.Rows[0].External || b.Rows[0].Cells.short() != "2/0/2/1/0/0" ||
-		b.Rows[1].UnitID != w.kadUnit || !b.Rows[1].External || b.Rows[1].Cells.short() != "1/0/0/0/0/1" {
+		b.Rows[1].UnitID != w.kadUnit || b.Rows[1].External || b.Rows[1].Cells.short() != "1/0/0/0/0/1" {
 		t.Errorf("vertical B: %+v", b.Rows)
 	}
 
@@ -128,7 +128,7 @@ func TestDashboardOverview(t *testing.T) {
 		t.Fatalf("executors page 1: %+v", o.Executors)
 	}
 	g.ok("GET", "/dashboard/overview?view=executors&size=2&page=1", nil, &o)
-	if len(o.Executors.Items) != 1 || o.Executors.Items[0].FullName != "Qodirov" || !o.Executors.Items[0].External || o.Executors.Total != 3 {
+	if len(o.Executors.Items) != 1 || o.Executors.Items[0].FullName != "Qodirov" || o.Executors.Items[0].External || o.Executors.Total != 3 {
 		t.Fatalf("executors page 2: %+v", o.Executors)
 	}
 	g.fails("unknown view", "GET", "/dashboard/overview?view=salary", nil, 400, "ERR-VALIDATION")

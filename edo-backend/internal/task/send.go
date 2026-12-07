@@ -115,6 +115,9 @@ func (s *Service) Send(ctx context.Context, p *auth.Principal, in Input, draftID
 		if active != len(ids) {
 			return msg(i18n.MsgInactiveExecutor)
 		}
+		if err := canExecute(ctx, tx, ids); err != nil {
+			return err
+		}
 
 		// Number: automatic from the template, or the giver's own if it is free (BR-007).
 		var number string

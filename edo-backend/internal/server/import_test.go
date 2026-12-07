@@ -288,6 +288,8 @@ func TestStructureImport(t *testing.T) {
 	}
 
 	// Only administrators.
-	_, giver := (&world{t: t, e: e, admin: admin}).person("importgiver", 0, map[string]any{"role": "GIVER"})
+	var anyUnit int64
+	e.pool.QueryRow(ctx, `select min(id) from org_unit where active`).Scan(&anyUnit)
+	_, giver := (&world{t: t, e: e, admin: admin}).person("importgiver", anyUnit, map[string]any{"role": "GIVER"})
 	giver.fails("giver", "GET", "/structure-import", nil, 403, "AUTH-FORBIDDEN")
 }

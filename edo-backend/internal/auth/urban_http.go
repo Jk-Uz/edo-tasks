@@ -51,20 +51,25 @@ func (h *Handler) setUrbanCookie(w http.ResponseWriter, value string, maxAge int
 }
 
 // urbanTicket exchanges the code the SSO sent back for a token, stores it in the urban_at
-// cookie and returns the signed-in person — for a frontend that runs the redirect itself.
+// cookie and returns the token (as the other urban services do) with the signed-in person —
+// for a frontend that runs the redirect itself. A frontend on another origin (localhost:3000)
+// does not get the cookie back and sends the token as Authorization: Bearer.
 // GET /auth/ticket/{code}
 func (h *Handler) urbanTicket(w http.ResponseWriter, r *http.Request) {
 	if !h.svc.UrbanEnabled() {
 		response.Error(w, r, ssoNotConfigured(nil))
 		return
 	}
-	token, p, err := h.svc.UrbanTicket(r.Context(), chi.URLParam(r, "code"), clientIP(r))
+	tok, p, err := h.svc.UrbanTicket(r.Context(), chi.URLParam(r, "code"), clientIP(r))
 	if err != nil {
 		response.Error(w, r, err)
 		return
 	}
-	h.setUrbanCookie(w, token, int(h.svc.UrbanConfig().Cookie.Expiration.Seconds()))
-	response.OK(w, r, p)
+	h.setUrbanCookie(w, tok.AccessToken, int(h.svc.UrbanConfig().Cookie.Expiration.Seconds()))
+	response.OK(w, r, struct {
+		*UrbanToken
+		User *Principal `json:"user"`
+	}{tok, p})
 }
 
 // urbanLogin sends the browser to the SSO sign-in page; the page the person wanted is kept
@@ -91,11 +96,11 @@ func (h *Handler) urbanCallback(w http.ResponseWriter, r *http.Request) {
 		h.failToLoginPage(w, r, response.BadRequest(i18n.CodeBadRequest))
 		return
 	}
-	token, _, err := h.svc.UrbanTicket(r.Context(), r.Form.Get("code"), clientIP(r))
+	tok, _, err := h.svc.UrbanTicket(r.Context(), r.Form.Get("code"), clientIP(r))
 	if err != nil {
 		h.failToLoginPage(w, r, err)
 		return
 	}
-	h.setUrbanCookie(w, token, int(h.svc.UrbanConfig().Cookie.Expiration.Seconds()))
+	h.setUrbanCookie(w, tok.AccessToken, int(h.svc.UrbanConfig().Cookie.Expiration.Seconds()))
 	http.Redirect(w, r, returnTo, http.StatusFound)
 }

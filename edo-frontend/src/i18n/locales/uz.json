@@ -45,6 +45,12 @@
     "HEAD": "Rahbar",
     "ADMIN": "Administrator"
   },
+  "userRole": {
+    "ADMIN": "Administrator",
+    "CONTROLLER": "Nazoratchi",
+    "DEPUTY": "Rais o'rinbosari",
+    "EXECUTOR": "Ijrochi"
+  },
   "login": {
     "title": "Tizimga kirish",
     "login": "Login",
@@ -413,7 +419,7 @@
       "staff": "Shtat",
       "actual": "Amalda",
       "move": "Ko'chirish",
-      "moveTo": "Qaysi birlik ostiga",
+      "moveTo": "Qaysi blokka",
       "parentOrg": "Yuqori tashkilot",
       "curator": "Kurator birlik",
       "inStaff": "Shtatga kiradi",
@@ -428,7 +434,12 @@
         "ASSISTANT": "Yordamchi"
       },
       "overStaff": "shtatdan oshgan",
-      "notInStaff": "shtatga kirmaydi"
+      "notInStaff": "shtatga kirmaydi",
+      "block": "Blok",
+      "dept": "Bo'lim",
+      "addBlock": "Blok qo'shish",
+      "addDept": "Bo'lim",
+      "members": "Xodimlar"
     },
     "emp": {
       "fullName": "F.I.O.",
@@ -443,8 +454,8 @@
         "ACTIVE": "Faol",
         "LEFT": "Ketgan"
       },
-      "search": "F.I.O., login yoki JShShIR",
-      "workplaces": "Ish joylari",
+      "search": "F.I.O., JShShIR yoki bo'lim",
+      "workplaces": "Ish joyi tarixi",
       "start": "Boshlanish",
       "end": "Tugash",
       "primary": "Asosiy",
@@ -471,7 +482,13 @@
       "noPassword": "faqat SSO",
       "personal": "Shaxsiy ma'lumotlar",
       "locale": "Til",
-      "dismissTitle": "Xodim ishdan bo'shatilsinmi?"
+      "dismissTitle": "Xodim ishdan bo'shatilsinmi?",
+      "role": "Rol",
+      "noPinfl": "SSO orqali kira olmaydi",
+      "noUnit": "Bo'lim ko'rsatilmagan",
+      "pinflHint": "14 ta raqam",
+      "roleFromUrban": "Rol urban.uz da beriladi va o'sha yerda o'zgartiriladi",
+      "roleFromUrbanShort": "Rol: urban.uz"
     },
     "set": {
       "app.timezone": "Vaqt mintaqasi",

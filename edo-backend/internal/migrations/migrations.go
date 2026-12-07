@@ -77,6 +77,15 @@ func (r *Runner) Up(ctx context.Context) error {
 	return nil
 }
 
+// UpTo applies the pending migrations up to and including version; tests use it to load
+// data in an older shape before a data migration runs.
+func (r *Runner) UpTo(ctx context.Context, version int64) error {
+	if _, err := r.provider.UpTo(ctx, version); err != nil {
+		return fmt.Errorf("migrations: %w", err)
+	}
+	return nil
+}
+
 // Down rolls back the latest applied migration.
 func (r *Runner) Down(ctx context.Context) error {
 	res, err := r.provider.Down(ctx)

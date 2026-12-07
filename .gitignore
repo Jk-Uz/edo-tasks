@@ -21,3 +21,6 @@ demo-users.md
 .vscode/
 .DS_Store
 Thumbs.db
+
+# local stand: binary, uploaded files, demo credentials
+run/

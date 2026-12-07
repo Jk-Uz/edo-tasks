@@ -114,12 +114,13 @@ type fakeUrban struct {
 	tokens  map[string]string // access token → pinfl
 	logouts []string
 	down    bool
+	roles   map[string]any // pinfl → the account's "roles"; default: roles of other services only
 }
 
 const urbanClientID, urbanClientSecret = "2865", "urban-test-secret"
 
 func newFakeUrban(t *testing.T) *fakeUrban {
-	f := &fakeUrban{codes: map[string]string{}, tokens: map[string]string{}}
+	f := &fakeUrban{codes: map[string]string{}, tokens: map[string]string{}, roles: map[string]any{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /oauth/token", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -153,9 +154,13 @@ func newFakeUrban(t *testing.T) *fakeUrban {
 			w.WriteHeader(401)
 			return
 		}
+		var roles any = []string{"admin", "AGS_LEAD"}
+		if r, ok := f.roles[f.tokens[tok]]; ok {
+			roles = r
+		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"userLegacyId": "legacy-1", "pinfl": f.tokens[tok], "username": "u" + f.tokens[tok],
-			"name": "KARIMOV ALISHER", "roles": []string{"admin", "AGS_LEAD"}, "organizationName": "Urban Lab",
+			"name": "KARIMOV ALISHER", "roles": roles, "organizationName": "Urban Lab",
 		})
 	})
 	mux.HandleFunc("GET /logout-application", func(w http.ResponseWriter, r *http.Request) {

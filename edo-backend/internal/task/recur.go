@@ -112,7 +112,11 @@ func createNext(ctx context.Context, tx pgx.Tx, t *state) error {
 		                   needs_reassign)
 		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
 		         exists (select 1 from task_series_executor x join employee e on e.id = x.employee_id
-		                  where x.series_id = $11 and e.status <> 'ACTIVE'))
+		                  where x.series_id = $11
+		                    and (e.status <> 'ACTIVE'
+		                         or not exists (select 1 from role_assignment r where r.employee_id = e.id and r.role = 'EXECUTOR'
+		                                          and (r.valid_from is null or r.valid_from <= edo_today())
+		                                          and (r.valid_to is null or r.valid_to >= edo_today())))))
 		 returning id`,
 		number, docType, taskType, form, text, custom, giverID, distribution, recurrence, due, *t.seriesID, lastSeq+1).Scan(&id); err != nil {
 		return err

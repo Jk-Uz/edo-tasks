@@ -12,9 +12,8 @@ import { hasRole, useMe } from '@/features/auth/auth'
 import { StructureFilter } from '@/features/tasks/structure-filter'
 
 // The filters every figure on the page shares; they live in the address.
-// executorId and unitId narrow every figure (FR-041); org only remembers which organisation's
-// units the unit list shows.
-export const FILTER_KEYS = ['sentFrom', 'sentTo', 'docType', 'taskType', 'form', 'executorId', 'org', 'unitId'] as const
+// executorId and unitId narrow every figure (FR-041).
+export const FILTER_KEYS = ['sentFrom', 'sentTo', 'docType', 'taskType', 'form', 'executorId', 'unitId'] as const
 
 /** The shared filters as a query string fragment (without the leading "?"). */
 export function useSharedFilters() {

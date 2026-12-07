@@ -117,7 +117,13 @@ export type Notification = {
 
 export type RefItem = { id: number; code: string; label: string }
 export type TaskForm = { docTypes: RefItem[]; taskTypes: RefItem[]; taskForms: RefItem[]; maxExecutors?: number }
-export type Employee = { id: number; fullName: string; unitName: string | null; positionName: string | null; organizationName?: string | null }
+/** A person as the pickers and unit member lists return them; blockName is the top-level unit
+ *  (equal to unitName for a person placed in a block). */
+export type Employee = { id: number; fullName: string; unitId?: number | null; unitName: string | null; blockName?: string | null }
+
+/** The one role a person holds, as the employee screens show and set it (spec §3). */
+export const USER_ROLES = ['ADMIN', 'CONTROLLER', 'DEPUTY', 'EXECUTOR'] as const
+export type UserRole = (typeof USER_ROLES)[number]
 
 export type FileRef = {
   id: number

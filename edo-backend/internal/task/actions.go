@@ -500,6 +500,24 @@ func newExecutor(ctx context.Context, tx pgx.Tx, taskID, employeeID int64) error
 	if onTask {
 		return httpx.Invalid("this employee is already an executor of the task") // BR-011
 	}
+	return canExecute(ctx, tx, []int64{employeeID})
+}
+
+// canExecute: everyone named must hold a valid EXECUTOR role (ijrochi or rais o'rinbosari).
+// A nazoratchi or an administrator is never an executor (docs/employee-roles-spec.md §8).
+func canExecute(ctx context.Context, tx pgx.Tx, ids []int64) error {
+	var name *string
+	if err := tx.QueryRow(ctx,
+		`select min(e.full_name) from employee e
+		  where e.id = any($1)
+		    and not exists (select 1 from role_assignment r where r.employee_id = e.id and r.role = 'EXECUTOR'
+		                      and (r.valid_from is null or r.valid_from <= edo_today()) and (r.valid_to is null or r.valid_to >= edo_today()))`,
+		ids).Scan(&name); err != nil {
+		return err
+	}
+	if name != nil {
+		return httpx.Invalid("%s cannot be an executor", *name)
+	}
 	return nil
 }
 

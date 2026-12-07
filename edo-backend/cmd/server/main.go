@@ -107,6 +107,7 @@ func run() error {
 			Files:    files,
 			Version:  cfg.App.Version,
 			DevLogin: cfg.Auth.DevLogin,
+			CORS:     cfg.CORS,
 		}),
 		ReadTimeout:  cfg.Server.ReadTimeout,
 		WriteTimeout: cfg.Server.WriteTimeout,

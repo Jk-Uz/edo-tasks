@@ -6,14 +6,14 @@ import { api, query } from '@/api/client'
 import type { Employee } from '@/api/types'
 import { inputClass } from '@/components/ui'
 
-/** Finds an active employee by name, position, unit or organisation — every word must match
- *  (FR-004). `exclude` hides people already chosen. */
+/** Finds an active employee who can execute tasks (ijrochi or rais o'rinbosari) by name or
+ *  bo'lim — every word must match (FR-004). `exclude` hides people already chosen. */
 export function EmployeePicker({ onPick, exclude = [], placeholder }: { onPick: (e: Employee) => void; exclude?: number[]; placeholder?: string }) {
   const { t, i18n } = useTranslation()
   const [text, setText] = useState('')
   const found = useQuery({
     queryKey: ['employees', 'pick', text, i18n.language],
-    queryFn: () => api.page<Employee>('/employees' + query({ q: text, status: 'ACTIVE', size: 8 })),
+    queryFn: () => api.page<Employee>('/employees' + query({ q: text, status: 'ACTIVE', executors: true, size: 8 })),
     enabled: text.trim().length >= 2,
   })
   const options = (found.data?.items ?? []).filter((e) => !exclude.includes(e.id))
@@ -34,7 +34,7 @@ export function EmployeePicker({ onPick, exclude = [], placeholder }: { onPick: 
                 }}
               >
                 {e.fullName}
-                <span className="muted small block">{[e.positionName, e.unitName, e.organizationName].filter(Boolean).join(' · ')}</span>
+                <span className="muted small block">{[e.unitName, e.blockName !== e.unitName && e.blockName].filter(Boolean).join(' · ')}</span>
               </button>
             </li>
           ))}

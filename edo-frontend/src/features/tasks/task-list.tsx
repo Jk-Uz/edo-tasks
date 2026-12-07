@@ -81,11 +81,9 @@ export function TaskListPage() {
   const me = useMe()
   const seesStructure = hasRole(me.data, 'GIVER', 'HEAD', 'ADMIN')
   const isGiver = hasRole(me.data, 'GIVER')
-  // A unit filter is "ours" only when it came with its organisation (chosen here); one the
-  // dashboard added on its own is shown as an outside filter.
   const own = [
     ...OWN_KEYS,
-    ...(seesStructure ? ['executorId', 'org', ...(params.get('org') ? ['unitId'] : [])] : []),
+    ...(seesStructure ? ['executorId', 'unitId'] : []),
     ...filterable.map((d) => `cf.${d.code}`),
   ]
   // Until the field definitions arrive, a cf.* key cannot be told apart from an outside filter.
@@ -204,8 +202,8 @@ export function TaskListPage() {
                     <ColumnHead
                       className="b c-ex"
                       title={t('tasks.col.executors')}
-                      on={seesStructure && !!(params.get('executorId') || params.get('org') || params.get('unitId'))}
-                      onClear={seesStructure ? () => set({ executorId: '', org: '', unitId: '' }) : undefined}
+                      on={seesStructure && !!(params.get('executorId') || params.get('unitId'))}
+                      onClear={seesStructure ? () => set({ executorId: '', unitId: '' }) : undefined}
                     >
                       {seesStructure && <StructureFilter params={params} set={set} />}
                     </ColumnHead>

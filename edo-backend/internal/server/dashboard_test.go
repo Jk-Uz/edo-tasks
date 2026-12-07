@@ -169,12 +169,6 @@ func TestDashboard(t *testing.T) {
 		HasChildren bool
 		countsT
 	}
-	var root struct{ Units []unitT }
-	g.ok("GET", "/dashboard/by-unit", nil, &root)
-	// The subordinate organisation is not a top unit of its own: it sits under its curator.
-	if len(root.Units) != 1 || root.Units[0].UnitID != w.structure.rais || root.Units[0].Total != 6 || !root.Units[0].HasChildren {
-		t.Fatalf("top units: %+v", root.Units)
-	}
 	var lvl struct {
 		Units  []unitT
 		People []struct {
@@ -182,16 +176,18 @@ func TestDashboard(t *testing.T) {
 			countsT
 		}
 	}
-	g.ok("GET", fmt.Sprintf("/dashboard/by-unit?parentId=%d", w.structure.rais), nil, &lvl)
-	if len(lvl.Units) != 2 || lvl.Units[0].UnitID != w.depA || lvl.Units[0].Total != 4 || lvl.Units[1].UnitID != w.depB || lvl.Units[1].Total != 3 {
-		t.Fatalf("under the Chairman: %+v", lvl.Units)
+	// The top level is the blocks; the Rais block has no tasks and is left out.
+	g.ok("GET", "/dashboard/by-unit", nil, &lvl)
+	if len(lvl.Units) != 2 || lvl.Units[0].UnitID != w.depA || lvl.Units[0].Total != 4 || !lvl.Units[0].HasChildren ||
+		lvl.Units[1].UnitID != w.depB || lvl.Units[1].Total != 3 {
+		t.Fatalf("top units: %+v", lvl.Units)
 	}
 	for _, u := range lvl.Units {
 		if n := listTotal(g, fmt.Sprintf("unitId=%d&responsible=true", u.UnitID)); n != u.Total {
 			t.Errorf("unit %s: list has %d, dashboard %d", u.Label, n, u.Total)
 		}
 	}
-	// Under Deputy B: its own department and the organisation it curates.
+	// Under Deputy B: its bo'lims, the former agency among them.
 	g.ok("GET", fmt.Sprintf("/dashboard/by-unit?parentId=%d", w.depB), nil, &lvl)
 	if len(lvl.Units) != 2 || lvl.Units[0].UnitID != w.deptB || lvl.Units[0].Total != 2 || lvl.Units[1].UnitID != w.kadUnit || lvl.Units[1].Total != 1 {
 		t.Fatalf("under Deputy B: %+v", lvl.Units)
@@ -206,10 +202,10 @@ func TestDashboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := w.e.pool.Exec(context.Background(),
-		`insert into employment (employee_id, unit_id, position_id, start_date) values ($1, $2, $3, edo_today())`, w.karimovID, w.deptB, w.specPos); err != nil {
+		`insert into employment (employee_id, unit_id, position_id, start_date) values ($1, $2, (select id from job_position where code = 'XODIM'), edo_today())`, w.karimovID, w.deptB); err != nil {
 		t.Fatal(err)
 	}
-	g.ok("GET", fmt.Sprintf("/dashboard/by-unit?parentId=%d", w.structure.rais), nil, &lvl)
+	g.ok("GET", "/dashboard/by-unit", nil, &lvl)
 	// Deputy A keeps the two closed tasks; the two open ones move to Deputy B with him
 	// (Deputy B: t1 counted once although both its executors are there now, t2, t3, t4).
 	if lvl.Units[0].Total != 2 || lvl.Units[0].Done != 2 || lvl.Units[1].Total != 4 {

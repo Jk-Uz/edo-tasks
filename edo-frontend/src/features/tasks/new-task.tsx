@@ -589,7 +589,7 @@ export function NewTaskForm({ draftId, onClose, onDraftCreated }: { draftId: num
                             <td>{e.fullName}</td>
                             <td>
                               {e.unitName}
-                              {e.organizationName && <span className="small muted block">{e.organizationName}</span>}
+                              {e.blockName && e.blockName !== e.unitName && <span className="small muted block">{e.blockName}</span>}
                             </td>
                             <td>{t(`exRole.${e.role}`)}</td>
                             <td className="ex-act">

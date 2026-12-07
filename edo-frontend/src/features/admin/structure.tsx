@@ -1,15 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import clsx from 'clsx'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 
 import { api } from '@/api/client'
-import { Button, Card, ErrorNote, Field, Pill, QueryState, inputClass } from '@/components/ui'
+import type { UserRole } from '@/api/types'
+import { Button, Card, Field, Modal, Pill, QueryState, inputClass } from '@/components/ui'
 
-import { ActivePill, Ask, Check, FormModal, NameFields, type Names, Tabs, cleanNames } from './common'
-import { StructureImportCard } from './structure-import'
+import { ActivePill, Check, FormModal, NameFields, type Names, cleanNames } from './common'
 
-type RefItem = { id: number; label: string }
-export type Org = { id: number; code: string; name: Names; label: string; shortLabel?: string; typeId: number; parentId: number | null; curatorUnitId: number | null; inStaff: boolean; active: boolean }
+/** A unit of the one two-level tree: depth 0 is a block, depth 1 a bo'lim (spec §4.3).
+ *  actualCount is the number of people whose primary workplace is the unit. */
 export type Unit = {
   id: number
   organizationId: number
@@ -24,7 +26,6 @@ export type Unit = {
   active: boolean
   depth: number
 }
-export type Position = { id: number; code: string; name: Names; label: string; category: string; rank: number; defaultRole: string | null; active: boolean }
 
 /** Orders a flat unit list as a tree: each unit followed by its sub-units. */
 export function asTree(units: Unit[]): Unit[] {
@@ -44,60 +45,52 @@ export function asTree(units: Unit[]): Unit[] {
   return out
 }
 
-export function useOrgData(lang: string) {
-  const orgs = useQuery({ queryKey: ['admin', 'orgs', lang], queryFn: () => api.get<Org[]>('/organizations') })
-  const positions = useQuery({ queryKey: ['admin', 'positions', lang], queryFn: () => api.get<Position[]>('/positions?all=true') })
-  return { orgs, positions }
+/** The structure tree. Administrators pass `all` to see inactive units too. */
+export function unitsQuery(lang: string, all = false) {
+  return {
+    queryKey: [...(all ? ['admin'] : []), 'units', all, lang],
+    queryFn: async () => asTree(await api.get<Unit[]>(all ? '/org-units?all=true' : '/org-units')),
+  }
 }
 
-export function useUnits(orgId: number | undefined, lang: string) {
-  return useQuery({
-    queryKey: ['admin', 'units', orgId, lang],
-    queryFn: async () => asTree(await api.get<Unit[]>(`/org-units?organizationId=${orgId}&all=true`)),
-    enabled: !!orgId,
-  })
+export function useUnits(lang: string) {
+  return useQuery(unitsQuery(lang, true))
 }
 
 export const indent = (depth: number) => '    '.repeat(depth)
 
-export function StructurePage() {
-  const { t } = useTranslation()
-  const [tab, setTab] = useState<'units' | 'organizations' | 'positions'>('units')
+/** Units as select options: blocks in bold, bo'lims indented under them. Both can be chosen. */
+export function UnitOptions({ units, keep }: { units: Unit[] | undefined; keep?: number | null }) {
   return (
-    <Card title={t('admin.section.structure')}>
-      <StructureImportCard />
-      <Tabs value={tab} onChange={setTab} items={(['units', 'organizations', 'positions'] as const).map((k) => ({ key: k, label: t(`admin.st.${k}`) }))} />
-      {tab === 'units' && <Units />}
-      {tab === 'organizations' && <Organizations />}
-      {tab === 'positions' && <Positions />}
-    </Card>
+    <>
+      {units
+        ?.filter((u) => u.active || u.id === keep)
+        .map((u) => (
+          <option key={u.id} value={u.id} style={u.depth === 0 ? { fontWeight: 600 } : undefined}>
+            {indent(u.depth)}
+            {u.label}
+          </option>
+        ))}
+    </>
   )
 }
 
-function useRefs(list: string, lang: string) {
-  return useQuery({ queryKey: ['admin', 'references', list, lang, 'active'], queryFn: () => api.get<RefItem[]>(`/references/${list}/`) })
-}
+type UnitDraft = { id?: number; parentId: number | null; name: Names; sortOrder: number; active: boolean }
 
-// ---------- units ----------
-
-type UnitDraft = { id?: number; parentId: number | null; name: Names; typeId: number | ''; headPositionId: number | ''; staffCount: string; sortOrder: number; active: boolean }
-
-function Units() {
+/** The structure: one tree of blocks and their bo'lims (spec §4.3). */
+export function StructurePage() {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
-  const { orgs, positions } = useOrgData(i18n.language)
-  const types = useRefs('unit-types', i18n.language)
-  const [orgId, setOrgId] = useState<number>()
-  const org = orgId ?? orgs.data?.[0]?.id
-  const units = useUnits(org, i18n.language)
+  const units = useUnits(i18n.language)
   const [editing, setEditing] = useState<UnitDraft | null>(null)
-  const [moving, setMoving] = useState<{ unit: Unit; parentId: number | null } | null>(null)
+  const [moving, setMoving] = useState<{ unit: Unit; parentId: number | '' } | null>(null)
+  const [members, setMembers] = useState<Unit | null>(null)
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ['admin', 'units'] })
   const save = useMutation({
     mutationFn: (d: UnitDraft) => {
-      const body = { name: cleanNames(d.name), typeId: d.typeId || undefined, headPositionId: d.headPositionId || 0, staffCount: d.staffCount === '' ? undefined : Number(d.staffCount), sortOrder: d.sortOrder, active: d.active }
-      return d.id ? api.patch(`/org-units/${d.id}`, body) : api.post('/org-units', { ...body, organizationId: org, parentId: d.parentId ?? undefined })
+      const body = { name: cleanNames(d.name), sortOrder: d.sortOrder }
+      return d.id ? api.patch(`/org-units/${d.id}`, { ...body, active: d.active }) : api.post('/org-units', { ...body, parentId: d.parentId })
     },
     onSuccess: () => {
       refresh()
@@ -105,85 +98,75 @@ function Units() {
     },
   })
   const move = useMutation({
-    mutationFn: (m: { unit: Unit; parentId: number | null }) => api.post(`/org-units/${m.unit.id}/move`, { parentId: m.parentId }),
+    mutationFn: (m: { unit: Unit; parentId: number | '' }) => api.post(`/org-units/${m.unit.id}/move`, { parentId: m.parentId }),
     onSuccess: () => {
       refresh()
       setMoving(null)
     },
   })
-  // A unit cannot go under itself or anything below it.
-  const below = useMemo(() => {
-    if (!moving || !units.data) return new Set<number>()
-    const set = new Set<number>([moving.unit.id])
-    for (const u of units.data) if (u.parentId !== null && set.has(u.parentId)) set.add(u.id)
-    return set
-  }, [moving, units.data])
 
-  const blank = (parentId: number | null): UnitDraft => ({ parentId, name: {}, typeId: '', headPositionId: '', staffCount: '', sortOrder: 0, active: true })
+  const blank = (parentId: number | null): UnitDraft => ({ parentId, name: {}, sortOrder: 0, active: true })
+  const blocks = units.data?.filter((u) => u.depth === 0) ?? []
 
   return (
-    <>
-      <div className="row mb-3">
-        <select className={inputClass + ' max-w-sm'} aria-label={t('admin.st.organization')} value={org ?? ''} onChange={(e) => setOrgId(Number(e.target.value))}>
-          {orgs.data?.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <Button variant="primary" disabled={!org} onClick={() => setEditing(blank(null))}>
-          {t('admin.add')}
+    <Card
+      title={t('admin.section.structure')}
+      actions={
+        <Button variant="primary" onClick={() => setEditing(blank(null))}>
+          {t('admin.st.addBlock')}
         </Button>
-      </div>
-      <QueryState loading={orgs.isLoading || units.isLoading} error={orgs.error ?? units.error} empty={units.data?.length === 0 || orgs.data?.length === 0} />
+      }
+    >
+      <QueryState loading={units.isLoading} error={units.error} empty={units.data?.length === 0} onRetry={() => void units.refetch()} />
       {!!units.data?.length && (
         <div className="ox">
           <table className="gt">
             <thead>
               <tr>
                 <th>{t('admin.name')}</th>
-                <th>{t('admin.st.staff')}</th>
-                <th>{t('admin.st.actual')}</th>
+                <th>{t('admin.order')}</th>
+                <th>{t('admin.st.members')}</th>
                 <th>{t('admin.state')}</th>
                 <th />
               </tr>
             </thead>
             <tbody>
-              {units.data.map((u) => (
-                <tr key={u.id}>
-                  <td className="whitespace-pre">
-                    {indent(u.depth)}
-                    {u.label}
-                  </td>
-                  <td className="num">{u.staffCount}</td>
-                  <td className="num">
-                    {u.actualCount}
-                    {/* Above the planned number is a warning, not an error (BR-081). */}
-                    {u.staffCount !== null && u.actualCount > u.staffCount && (
-                      <>
-                        {' '}
-                        <Pill tone="warn">{t('admin.st.overStaff')}</Pill>
-                      </>
-                    )}
-                  </td>
-                  <td>
-                    <ActivePill active={u.active} />
-                  </td>
-                  <td>
-                    <div className="row gap-3">
-                      <Button variant="link" onClick={() => setEditing(blank(u.id))}>
-                        + {t('admin.add')}
+              {units.data.map((u) => {
+                const block = u.depth === 0
+                return (
+                  <tr key={u.id}>
+                    <td className={clsx('whitespace-pre', block && 'font-semibold')}>
+                      {indent(u.depth)}
+                      <Button variant="link" onClick={() => setMembers(u)}>
+                        {u.label}
                       </Button>
-                      <Button variant="link" onClick={() => setEditing({ id: u.id, parentId: u.parentId, name: u.name, typeId: u.typeId, headPositionId: u.headPositionId ?? '', staffCount: u.staffCount === null ? '' : String(u.staffCount), sortOrder: u.sortOrder, active: u.active })}>
-                        {t('admin.edit')}
-                      </Button>
-                      <Button variant="link" onClick={() => setMoving({ unit: u, parentId: u.parentId })}>
-                        {t('admin.st.move')}
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="num">{u.sortOrder}</td>
+                    <td className="num">{u.actualCount}</td>
+                    <td>
+                      <ActivePill active={u.active} />
+                    </td>
+                    <td>
+                      <div className="row gap-3">
+                        {block && u.active && (
+                          <Button variant="link" onClick={() => setEditing(blank(u.id))}>
+                            + {t('admin.st.addDept')}
+                          </Button>
+                        )}
+                        <Button variant="link" onClick={() => setEditing({ id: u.id, parentId: u.parentId, name: u.name, sortOrder: u.sortOrder, active: u.active })}>
+                          {t('admin.edit')}
+                        </Button>
+                        {/* Only a bo'lim moves, and only into another block: the tree stays two levels. */}
+                        {!block && (
+                          <Button variant="link" onClick={() => setMoving({ unit: u, parentId: '' })}>
+                            {t('admin.st.move')}
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -191,47 +174,22 @@ function Units() {
 
       {editing && (
         <FormModal
-          title={`${t('admin.st.units')} — ${editing.id ? t('admin.edit') : t('admin.add')}`}
+          title={`${t(editing.parentId === null ? 'admin.st.block' : 'admin.st.dept')} — ${editing.id ? t('admin.edit') : t('admin.add')}`}
           onClose={() => setEditing(null)}
           onSubmit={() => save.mutate(editing)}
           pending={save.isPending}
           error={save.error}
         >
-            {!editing.id && (
-              <Field label={t('admin.st.parent')}>
-                <input className={inputClass} readOnly value={units.data?.find((u) => u.id === editing.parentId)?.label ?? t('admin.st.top')} />
-              </Field>
-            )}
-            <NameFields label={t('admin.name')} value={editing.name} onChange={(name) => setEditing({ ...editing, name })} />
-            <div className="grid grid-cols-2 gap-2">
-              <Field label={t('admin.st.type')}>
-                <select className={inputClass} required value={editing.typeId} onChange={(e) => setEditing({ ...editing, typeId: Number(e.target.value) })}>
-                  <option value="">{t('new.choose')}</option>
-                  {types.data?.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label={t('admin.st.headPosition')}>
-                <select className={inputClass} value={editing.headPositionId} onChange={(e) => setEditing({ ...editing, headPositionId: e.target.value ? Number(e.target.value) : '' })}>
-                  <option value="">{t('admin.st.none')}</option>
-                  {positions.data?.filter((p) => p.active).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label={t('admin.st.staff')}>
-                <input type="number" min={0} className={inputClass} value={editing.staffCount} onChange={(e) => setEditing({ ...editing, staffCount: e.target.value })} />
-              </Field>
-              <Field label={t('admin.order')}>
-                <input type="number" className={inputClass} value={editing.sortOrder} onChange={(e) => setEditing({ ...editing, sortOrder: Number(e.target.value) })} />
-              </Field>
-            </div>
-            {editing.id && <Check label={t('admin.active')} checked={editing.active} onChange={(active) => setEditing({ ...editing, active })} />}
+          {editing.parentId !== null && (
+            <Field label={t('admin.st.block')}>
+              <input className={inputClass} readOnly value={units.data?.find((u) => u.id === editing.parentId)?.label ?? ''} />
+            </Field>
+          )}
+          <NameFields label={t('admin.name')} value={editing.name} onChange={(name) => setEditing({ ...editing, name })} />
+          <Field label={t('admin.order')}>
+            <input type="number" className={inputClass} value={editing.sortOrder} onChange={(e) => setEditing({ ...editing, sortOrder: Number(e.target.value) })} />
+          </Field>
+          {editing.id && <Check label={t('admin.active')} checked={editing.active} onChange={(active) => setEditing({ ...editing, active })} />}
         </FormModal>
       )}
 
@@ -245,267 +203,56 @@ function Units() {
           submitLabel={t('app.confirm')}
         >
           <Field label={t('admin.st.moveTo')}>
-            <select className={inputClass} value={moving.parentId ?? ''} onChange={(e) => setMoving({ ...moving, parentId: e.target.value ? Number(e.target.value) : null })}>
-              <option value="">{t('admin.st.top')}</option>
-              {units.data?.filter((u) => u.active && !below.has(u.id)).map((u) => (
-                <option key={u.id} value={u.id}>
-                  {indent(u.depth)}
-                  {u.label}
-                </option>
-              ))}
+            <select className={inputClass} required value={moving.parentId} onChange={(e) => setMoving({ ...moving, parentId: e.target.value ? Number(e.target.value) : '' })}>
+              <option value="">{t('new.choose')}</option>
+              {blocks
+                .filter((b) => b.active && b.id !== moving.unit.parentId)
+                .map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.label}
+                  </option>
+                ))}
             </select>
           </Field>
         </FormModal>
       )}
-    </>
+
+      {members && <Members unit={members} onClose={() => setMembers(null)} />}
+    </Card>
   )
 }
 
-// ---------- organisations ----------
+type Member = { id: number; fullName: string; role?: UserRole | null; phone?: string | null }
 
-type OrgDraft = { id?: number; code: string; name: Names; typeId: number | ''; parentId: number | null; curatorUnitId: number | ''; inStaff: boolean; active: boolean }
-
-function Organizations() {
+/** The people whose primary workplace is the unit itself. */
+function Members({ unit, onClose }: { unit: Unit; onClose: () => void }) {
   const { t, i18n } = useTranslation()
-  const qc = useQueryClient()
-  const { orgs } = useOrgData(i18n.language)
-  const types = useRefs('org-types', i18n.language)
-  const root = orgs.data?.find((o) => o.parentId === null)
-  const rootUnits = useUnits(root?.id, i18n.language)
-  const [editing, setEditing] = useState<OrgDraft | null>(null)
-
-  const save = useMutation({
-    mutationFn: (d: OrgDraft) => {
-      const body = { name: cleanNames(d.name), typeId: d.typeId || undefined, curatorUnitId: d.curatorUnitId || undefined, inStaff: d.inStaff, active: d.active }
-      return d.id ? api.patch(`/organizations/${d.id}`, body) : api.post('/organizations', { ...body, code: d.code, parentId: d.parentId ?? undefined })
-    },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['admin', 'orgs'] })
-      setEditing(null)
-    },
+  const people = useQuery({
+    queryKey: ['admin', 'unit-members', unit.id, i18n.language],
+    queryFn: () => api.get<Member[]>(`/org-units/${unit.id}/employees?recursive=false`),
   })
-  const isRoot = (d: OrgDraft) => (d.id ? d.id === root?.id : !root)
-
   return (
-    <>
-      <div className="row mb-3">
-        {/* The first organisation is the main one; every later one is subordinate to it. */}
-        <Button variant="primary" onClick={() => setEditing({ code: '', name: {}, typeId: '', parentId: root?.id ?? null, curatorUnitId: '', inStaff: !root, active: true })}>
-          {t('admin.add')}
-        </Button>
-      </div>
-      <QueryState loading={orgs.isLoading} error={orgs.error} empty={orgs.data?.length === 0} />
-      {!!orgs.data?.length && (
+    <Modal title={`${unit.label} — ${t('admin.st.members')}`} onClose={onClose} footer={<Button onClick={onClose}>{t('app.close')}</Button>}>
+      <QueryState loading={people.isLoading} error={people.error} empty={people.data?.length === 0} onRetry={() => void people.refetch()} />
+      {!!people.data?.length && (
         <div className="ox">
-        <table className="gt">
-          <thead>
-            <tr>
-              <th>{t('admin.code')}</th>
-              <th>{t('admin.name')}</th>
-              <th>{t('admin.st.curator')}</th>
-              <th>{t('admin.state')}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {orgs.data.map((o) => (
-              <tr key={o.id}>
-                <td>{o.code}</td>
-                <td>
-                  {o.label}
-                  {o.parentId === null && (
-                    <>
-                      {' '}
-                      <Pill tone="info">{t('admin.st.main')}</Pill>
-                    </>
-                  )}
-                  {!o.inStaff && <span className="small muted"> ({t('admin.st.notInStaff')})</span>}
-                </td>
-                <td>{rootUnits.data?.find((u) => u.id === o.curatorUnitId)?.label}</td>
-                <td>
-                  <ActivePill active={o.active} />
-                </td>
-                <td>
-                  <Button variant="link" onClick={() => setEditing({ ...o, curatorUnitId: o.curatorUnitId ?? '' })}>
-                    {t('admin.edit')}
-                  </Button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+          <table className="gt">
+            <tbody>
+              {people.data.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    <Link to={`/admin/employees/${p.id}`} className="t-acc font-medium">
+                      {p.fullName}
+                    </Link>
+                  </td>
+                  <td>{p.role ? <Pill tone="neutral">{t(`userRole.${p.role}`)}</Pill> : null}</td>
+                  <td className="num">{p.phone}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
-
-      {editing && (
-        <FormModal
-          title={`${t('admin.st.organizations')} — ${editing.id ? editing.code : t('admin.add')}`}
-          onClose={() => setEditing(null)}
-          onSubmit={() => save.mutate(editing)}
-          pending={save.isPending}
-          error={save.error}
-        >
-            <div className="grid grid-cols-2 gap-2">
-              <Field label={t('admin.code')}>
-                <input className={inputClass} value={editing.code} disabled={!!editing.id} required onChange={(e) => setEditing({ ...editing, code: e.target.value })} />
-              </Field>
-              <Field label={t('admin.st.type')}>
-                <select className={inputClass} required value={editing.typeId} onChange={(e) => setEditing({ ...editing, typeId: Number(e.target.value) })}>
-                  <option value="">{t('new.choose')}</option>
-                  {types.data?.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            </div>
-            <NameFields label={t('admin.name')} value={editing.name} onChange={(name) => setEditing({ ...editing, name })} />
-            {!isRoot(editing) && (
-              <Field label={t('admin.st.curator')}>
-                <select className={inputClass} required value={editing.curatorUnitId} onChange={(e) => setEditing({ ...editing, curatorUnitId: Number(e.target.value) })}>
-                  <option value="">{t('new.choose')}</option>
-                  {rootUnits.data?.filter((u) => u.active).map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {indent(u.depth)}
-                      {u.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            )}
-            <Check label={t('admin.st.inStaff')} checked={editing.inStaff} onChange={(inStaff) => setEditing({ ...editing, inStaff })} />
-            {editing.id && !isRoot(editing) && <Check label={t('admin.active')} checked={editing.active} onChange={(active) => setEditing({ ...editing, active })} />}
-        </FormModal>
-      )}
-    </>
-  )
-}
-
-// ---------- positions ----------
-
-type PositionDraft = { id?: number; code: string; name: Names; category: string; rank: number; defaultRole: string; active: boolean }
-
-function Positions() {
-  const { t, i18n } = useTranslation()
-  const qc = useQueryClient()
-  const { positions } = useOrgData(i18n.language)
-  const [editing, setEditing] = useState<PositionDraft | null>(null)
-  const [deleting, setDeleting] = useState<Position | null>(null)
-  const refresh = () => void qc.invalidateQueries({ queryKey: ['admin', 'positions'] })
-  const save = useMutation({
-    mutationFn: (d: PositionDraft) => {
-      const body = { name: cleanNames(d.name), category: d.category, rank: d.rank, defaultRole: d.defaultRole, active: d.active }
-      return d.id ? api.patch(`/positions/${d.id}`, body) : api.post('/positions', { ...body, code: d.code })
-    },
-    onSuccess: () => {
-      refresh()
-      setEditing(null)
-    },
-  })
-  const remove = useMutation({ mutationFn: (id: number) => api.del(`/positions/${id}`), onSuccess: refresh })
-
-  return (
-    <>
-      <div className="row mb-3">
-        <Button variant="primary" onClick={() => setEditing({ code: '', name: {}, category: 'SPECIALIST', rank: 5, defaultRole: 'EXECUTOR', active: true })}>
-          {t('admin.add')}
-        </Button>
-      </div>
-      <QueryState loading={positions.isLoading} error={positions.error} empty={positions.data?.length === 0} />
-      <ErrorNote error={remove.error} />
-      {!!positions.data?.length && (
-        <div className="ox">
-        <table className="gt">
-          <thead>
-            <tr>
-              <th>{t('admin.code')}</th>
-              <th>{t('admin.name')}</th>
-              <th>{t('admin.st.category')}</th>
-              <th>{t('admin.st.rank')}</th>
-              <th>{t('admin.st.defaultRole')}</th>
-              <th>{t('admin.state')}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {positions.data.map((p) => (
-              <tr key={p.id}>
-                <td>{p.code}</td>
-                <td>{p.label}</td>
-                <td>{t(`admin.st.categories.${p.category}`)}</td>
-                <td className="num">{p.rank}</td>
-                <td>{p.defaultRole ? t(`role.${p.defaultRole}`) : ''}</td>
-                <td>
-                  <ActivePill active={p.active} />
-                </td>
-                <td>
-                  <div className="row gap-3">
-                    <Button variant="link" onClick={() => setEditing({ ...p, defaultRole: p.defaultRole ?? '' })}>
-                      {t('admin.edit')}
-                    </Button>
-                    <Button variant="link" disabled={remove.isPending} onClick={() => setDeleting(p)}>
-                      {t('admin.delete')}
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        </div>
-      )}
-
-      {deleting && (
-        <Ask
-          danger
-          title={t('admin.confirmDelete')}
-          text={`${deleting.code} — ${deleting.label}`}
-          okText={t('admin.delete')}
-          onClose={() => setDeleting(null)}
-          onOk={() => remove.mutate(deleting.id)}
-        />
-      )}
-
-      {editing && (
-        <FormModal
-          title={`${t('admin.st.positions')} — ${editing.id ? editing.code : t('admin.add')}`}
-          onClose={() => setEditing(null)}
-          onSubmit={() => save.mutate(editing)}
-          pending={save.isPending}
-          error={save.error}
-        >
-            <Field label={t('admin.code')}>
-              <input className={inputClass} value={editing.code} disabled={!!editing.id} required onChange={(e) => setEditing({ ...editing, code: e.target.value })} />
-            </Field>
-            <NameFields label={t('admin.name')} value={editing.name} onChange={(name) => setEditing({ ...editing, name })} />
-            <div className="grid grid-cols-3 gap-2">
-              <Field label={t('admin.st.category')}>
-                <select className={inputClass} value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value })}>
-                  {['HEAD', 'SPECIALIST', 'ASSISTANT'].map((c) => (
-                    <option key={c} value={c}>
-                      {t(`admin.st.categories.${c}`)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label={t('admin.st.rank')}>
-                <input type="number" className={inputClass} value={editing.rank} onChange={(e) => setEditing({ ...editing, rank: Number(e.target.value) })} />
-              </Field>
-              <Field label={t('admin.st.defaultRole')}>
-                <select className={inputClass} value={editing.defaultRole} onChange={(e) => setEditing({ ...editing, defaultRole: e.target.value })}>
-                  <option value="">{t('admin.st.none')}</option>
-                  {['GIVER', 'EXECUTOR', 'HEAD', 'ADMIN'].map((r) => (
-                    <option key={r} value={r}>
-                      {t(`role.${r}`)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            </div>
-            {editing.id && <Check label={t('admin.active')} checked={editing.active} onChange={(active) => setEditing({ ...editing, active })} />}
-        </FormModal>
-      )}
-    </>
+    </Modal>
   )
 }

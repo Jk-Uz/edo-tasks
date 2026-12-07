@@ -6,7 +6,7 @@ import { api } from '@/api/client'
 import type { Employee } from '@/api/types'
 import { Icon } from '@/components/icons'
 import { ErrorNote, QueryState } from '@/components/ui'
-import { type Org, type Unit, asTree } from '@/features/admin/structure'
+import { type Unit, unitsQuery } from '@/features/admin/structure'
 
 const depthStyle = (d: number) => ({ '--d': d }) as CSSProperties
 const initials = (name: string) =>
@@ -17,24 +17,16 @@ const initials = (name: string) =>
     .join('')
     .toUpperCase()
 
-/** Choosing executors through the structure (FR-004): the organisation in a select, its units
- *  as a tree; an opened unit lists its own people, each added with «Добавить» and taken off
- *  again from the list. A unit can be taken whole, with everyone below it (BR-013). */
+/** Choosing executors through the structure (FR-004): the one tree of blocks and bo'lims; an
+ *  opened unit lists its own people who can execute (ijrochi and rais o'rinbosari), each added
+ *  with «Добавить» and taken off again from the list. A unit can be taken whole, with everyone
+ *  below it (BR-013). */
 export function StructurePicker({ chosen, onAdd, onRemove }: { chosen: number[]; onAdd: (people: Employee[]) => void; onRemove: (ids: number[]) => void }) {
   const { t, i18n } = useTranslation()
   const lang = i18n.language
   const qc = useQueryClient()
-  const orgs = useQuery({ queryKey: ['orgs', lang], queryFn: () => api.get<Org[]>('/organizations') })
-  const [orgPick, setOrgPick] = useState<number>()
-  // The main organisation first, then the subordinate ones.
-  const orgList = [...(orgs.data ?? [])].filter((o) => o.active).sort((a, b) => Number(a.parentId !== null) - Number(b.parentId !== null))
-  const orgId = orgPick ?? orgList[0]?.id
-  const units = useQuery({
-    queryKey: ['units', String(orgId), lang],
-    queryFn: async () => asTree(await api.get<Unit[]>(`/org-units?organizationId=${orgId}`)),
-    enabled: !!orgId,
-  })
-  // The top level starts open; deeper ones open on demand.
+  const units = useQuery(unitsQuery(lang))
+  // The blocks start open; bo'lims open on demand.
   const [closed, setClosed] = useState<Set<number>>(() => new Set())
   const [opened, setOpened] = useState<Set<number>>(() => new Set())
   const [note, setNote] = useState<{ text: string; added: number[] } | null>(null)
@@ -78,7 +70,7 @@ export function StructurePicker({ chosen, onAdd, onRemove }: { chosen: number[];
     try {
       const people = await qc.fetchQuery({
         queryKey: ['unit-people', u.id, true, lang],
-        queryFn: () => api.get<Employee[]>(`/org-units/${u.id}/employees?recursive=true`),
+        queryFn: () => api.get<Employee[]>(`/org-units/${u.id}/employees?recursive=true&executors=true`),
         staleTime: 60_000,
       })
       const fresh = people.filter((p) => !chosen.includes(p.id))
@@ -91,25 +83,7 @@ export function StructurePicker({ chosen, onAdd, onRemove }: { chosen: number[];
 
   return (
     <div className="spk">
-      <select
-        className="inp"
-        aria-label={t('tasks.f.org')}
-        title={t('tasks.f.org')}
-        value={orgId ?? ''}
-        onChange={(e) => {
-          setOrgPick(Number(e.target.value))
-          setClosed(new Set())
-          setOpened(new Set())
-          setNote(null)
-        }}
-      >
-        {orgList.map((o, i) => (
-          <option key={o.id} value={o.id}>
-            {i + 1}. {o.label}
-          </option>
-        ))}
-      </select>
-      <QueryState loading={orgs.isLoading || units.isLoading} error={orgs.error ?? units.error} />
+      <QueryState loading={units.isLoading} error={units.error} />
       {units.data && (
         <ul className="stree" aria-label={t('new.pick.units')}>
           {visible.map((u) => (
@@ -176,7 +150,7 @@ function UnitRow({
   const { t, i18n } = useTranslation()
   const people = useQuery({
     queryKey: ['unit-people', unit.id, false, i18n.language],
-    queryFn: () => api.get<Employee[]>(`/org-units/${unit.id}/employees?recursive=false`),
+    queryFn: () => api.get<Employee[]>(`/org-units/${unit.id}/employees?recursive=false&executors=true`),
     enabled: open,
     staleTime: 60_000,
   })
@@ -234,7 +208,6 @@ function UnitRow({
               </span>
               <span className="st-pn">
                 <span>{p.fullName}</span>
-                {p.positionName && <small>{p.positionName}</small>}
               </span>
               {on ? (
                 <>

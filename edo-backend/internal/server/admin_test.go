@@ -4,11 +4,16 @@ package server_test
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -64,13 +69,25 @@ func asAdmin(t *testing.T, e *env) api {
 	return api{t: t, c: adminClient(t, e), base: e.url + "/api/v1"}
 }
 
-// signInAs creates a session for an employee with the given password.
-func signInAs(t *testing.T, e *env, login, password string) api {
+// signInAs opens a session for an employee straight in the database. Only administrators
+// sign in with a password now (the rest use urban.uz), so the people of a test have none;
+// the password argument is ignored.
+func signInAs(t *testing.T, e *env, login, _ string) api {
 	t.Helper()
-	c := client(t)
-	if resp, env := call(t, c, "POST", e.url+"/api/v1/auth/login", "", loginBody(login, password)); resp.StatusCode != 200 {
-		t.Fatalf("login as %s: %d %+v", login, resp.StatusCode, env)
+	ctx := context.Background()
+	raw := make([]byte, 32)
+	rand.Read(raw)
+	token := hex.EncodeToString(raw)
+	sum := sha256.Sum256([]byte(token))
+	if _, err := e.pool.Exec(ctx,
+		`insert into auth_session (employee_id, provider_id, token_hash, expires_at)
+		 values ((select id from employee where lower(login) = lower($1)), (select id from auth_provider where code = 'local'), $2, now() + interval '1 hour')`,
+		login, sum[:]); err != nil {
+		t.Fatalf("session for %s: %v", login, err)
 	}
+	c := client(t)
+	u, _ := url.Parse(e.url)
+	c.Jar.SetCookies(u, []*http.Cookie{{Name: "edo_session", Value: token, Path: "/", Secure: true, HttpOnly: true}})
 	return api{t: t, c: c, base: e.url + "/api/v1"}
 }
 
@@ -153,11 +170,9 @@ func TestOnlyAdministratorsChangeAdministrationData(t *testing.T) {
 	e := setup(t)
 	a := asAdmin(t, e)
 
-	pw := "executor-" + randomHex(6)
-	var ex idOnly
-	a.ok("POST", "/employees", map[string]any{"fullName": "Karimov A.", "login": "karimov.a", "password": pw}, &ex)
-	a.ok("POST", fmt.Sprintf("/employees/%d/roles", ex.ID), map[string]any{"role": "EXECUTOR"}, nil)
-	x := signInAs(t, e, "karimov.a", pw)
+	s := buildStructure(t, a)
+	ex := addPerson(t, a, "Karimov A.", "EXECUTOR", s.deptA)
+	x := signInAs(t, e, ex.Login, "")
 
 	// An executor reads the lists the task form needs...
 	x.ok("GET", "/references/doc-types/", nil, nil)
@@ -167,8 +182,8 @@ func TestOnlyAdministratorsChangeAdministrationData(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{"POST", "/references/doc-types/"}, {"POST", "/custom-fields/"}, {"GET", "/settings/"},
 		{"PUT", "/settings/task.max_executors"}, {"GET", "/employees"}, {"GET", "/organizations"},
-		{"GET", "/positions"}, {"POST", "/employees"}, {"POST", "/org-units"},
-		{"POST", fmt.Sprintf("/employees/%d/roles", ex.ID)}, {"POST", fmt.Sprintf("/employees/%d/password", ex.ID)},
+		{"POST", "/employees"}, {"POST", "/org-units"},
+		{"PATCH", fmt.Sprintf("/employees/%d", ex.ID)}, {"POST", fmt.Sprintf("/employees/%d/password", ex.ID)},
 		{"GET", "/admin/auth-providers/"},
 	} {
 		x.fails("executor "+c.method+" "+c.path, c.method, c.path, map[string]any{}, 403, "AUTH-FORBIDDEN")
@@ -418,39 +433,41 @@ func TestCustomFields(t *testing.T) {
 //
 //	└─ Deputy B ─── Dept B
 type structure struct {
-	org, orgType, unitType                    int64
+	org                                       int64
 	rais, depA, depB, deptA, deptB, sectionA1 int64
-	headPos, specPos                          int64
 }
 
+// buildStructure makes the two-level tree: blocks Rais, Deputy A and Deputy B, with the
+// bo'lims Boshqarma A and Bo'lim A1 under Deputy A and Boshqarma B under Deputy B.
 func buildStructure(t *testing.T, a api) structure {
 	t.Helper()
 	var s structure
-	mk := func(path string, body map[string]any) int64 {
-		var out idOnly
-		a.ok("POST", path, body, &out)
-		return out.ID
-	}
-	s.orgType = mk("/references/org-types/", map[string]any{"code": "GOV", "name": name("Davlat organi")})
-	s.unitType = mk("/references/unit-types/", map[string]any{"code": "DEPT", "name": name("Bo'lim")})
-	s.org = mk("/organizations", map[string]any{"code": "QOMITA", "name": name("Qo'mita"), "typeId": s.orgType})
-	s.headPos = mk("/positions", map[string]any{"code": "HEAD", "name": name("Boshliq"), "category": "HEAD", "rank": 1, "defaultRole": "HEAD"})
-	s.specPos = mk("/positions", map[string]any{"code": "SPEC", "name": name("Mutaxassis"), "category": "SPECIALIST", "rank": 5, "defaultRole": "EXECUTOR"})
 	unit := func(label string, parent int64) int64 {
-		body := map[string]any{"organizationId": s.org, "name": name(label), "typeId": s.unitType, "headPositionId": s.headPos}
+		body := map[string]any{"name": name(label)}
 		if parent != 0 {
 			body["parentId"] = parent
 		}
-		return mk("/org-units", body)
+		var out struct {
+			ID             int64 `json:"id"`
+			OrganizationID int64 `json:"organizationId"`
+		}
+		a.ok("POST", "/org-units", body, &out)
+		s.org = out.OrganizationID
+		return out.ID
 	}
 	s.rais = unit("Rais", 0)
-	s.depA = unit("Rais o'rinbosari A", s.rais)
-	s.depB = unit("Rais o'rinbosari B", s.rais)
+	s.depA = unit("Rais o'rinbosari A", 0)
+	s.depB = unit("Rais o'rinbosari B", 0)
 	s.deptA = unit("Boshqarma A", s.depA)
 	s.deptB = unit("Boshqarma B", s.depB)
-	s.sectionA1 = unit("Bo'lim A1", s.deptA)
+	s.sectionA1 = unit("Bo'lim A1", s.depA)
 	return s
 }
+
+var pinflSeq atomic.Int64
+
+// newPINFL is a unique 14-digit PINFL for a test person.
+func newPINFL() string { return fmt.Sprintf("3%013d", pinflSeq.Add(1)) }
 
 // closure returns the closure table as "ancestor>descendant:depth" strings for unit ids
 // mapped to short names.
@@ -468,6 +485,40 @@ func closureOf(t *testing.T, e *env, names map[int64]string) map[string]bool {
 		return nil
 	})
 	return out
+}
+
+// person is an employee as the administration endpoints return them.
+type person struct {
+	ID          int64
+	Login       string
+	Phone       *string
+	PINFL       *string
+	Status      string
+	HasPassword bool
+	UnitID      *int64
+	BlockID     *int64
+	Role        *string
+	Employments []struct {
+		ID        int64
+		UnitID    int64
+		StartDate string
+		EndDate   *string
+		IsPrimary bool
+	}
+	Roles []struct {
+		ID          int64
+		Role        string
+		ScopeUnitID *int64
+	}
+}
+
+// addPerson registers someone through the add form: name, phone, PINFL, role and unit.
+func addPerson(t *testing.T, a api, fullName, role string, unit int64) person {
+	t.Helper()
+	var p person
+	a.ok("POST", "/employees", map[string]any{"fullName": fullName, "phone": "90 123 45 67", "pinfl": newPINFL(),
+		"role": role, "unitId": unit}, &p)
+	return p
 }
 
 func TestUnitTree(t *testing.T) {
@@ -497,54 +548,44 @@ func TestUnitTree(t *testing.T) {
 		}
 	}
 	self := []string{"R>R:0", "A>A:0", "B>B:0", "dA>dA:0", "dB>dB:0", "A1>A1:0"}
-	same("after creation", closureOf(t, e, names), want(append(self,
-		"R>A:1", "R>B:1", "R>dA:2", "R>dB:2", "R>A1:3", "A>dA:1", "A>A1:2", "B>dB:1", "dA>A1:1")...))
+	same("after creation", closureOf(t, e, names), want(append(self, "A>dA:1", "A>A1:1", "B>dB:1")...))
 
+	// One tree, no organisation to choose: blocks first, then bo'lims.
 	var units []struct {
-		ID    int64
-		Depth int
-		Label string
+		ID     int64
+		Depth  int
+		TypeID int64
 	}
-	a.ok("GET", fmt.Sprintf("/org-units?organizationId=%d", s.org), nil, &units)
-	if len(units) != 6 || units[0].ID != s.rais || units[0].Depth != 0 || units[5].ID != s.sectionA1 || units[5].Depth != 3 {
+	a.ok("GET", "/org-units", nil, &units)
+	if len(units) != 6 || units[0].ID != s.rais || units[0].Depth != 0 || units[5].ID != s.sectionA1 || units[5].Depth != 1 {
 		t.Fatalf("unit list: %+v", units)
 	}
+	if units[0].TypeID == units[5].TypeID {
+		t.Errorf("a block and a bo'lim share the unit type %d", units[0].TypeID)
+	}
+	var orgs []struct{ ID int64 }
+	a.ok("GET", "/organizations", nil, &orgs)
+	if len(orgs) != 1 || orgs[0].ID != s.org {
+		t.Fatalf("organisations: %+v", orgs)
+	}
 
-	// A unit cannot go under itself or its own descendant.
-	a.fails("move under itself", "POST", fmt.Sprintf("/org-units/%d/move", s.depA), map[string]any{"parentId": s.depA}, 400, "MSG-15")
-	a.fails("move under own descendant", "POST", fmt.Sprintf("/org-units/%d/move", s.depA), map[string]any{"parentId": s.sectionA1}, 400, "MSG-15")
-	same("after refused moves", closureOf(t, e, names), want(append(self,
-		"R>A:1", "R>B:1", "R>dA:2", "R>dB:2", "R>A1:3", "A>dA:1", "A>A1:2", "B>dB:1", "dA>A1:1")...))
+	// Two levels only.
+	a.fails("bo'lim under a bo'lim", "POST", "/org-units", map[string]any{"name": name("x"), "parentId": s.deptA}, 400, "ERR-VALIDATION")
+	a.fails("move a block", "POST", fmt.Sprintf("/org-units/%d/move", s.depA), map[string]any{"parentId": s.depB}, 400, "ERR-VALIDATION")
+	a.fails("move a bo'lim under a bo'lim", "POST", fmt.Sprintf("/org-units/%d/move", s.deptA), map[string]any{"parentId": s.deptB}, 400, "ERR-VALIDATION")
+	a.fails("move a bo'lim to the top", "POST", fmt.Sprintf("/org-units/%d/move", s.deptA), map[string]any{"parentId": nil}, 400, "ERR-VALIDATION")
 
-	// Move Dept A (with Section A1) from Deputy A to Deputy B.
+	// Move Dept A from Deputy A to Deputy B.
 	a.ok("POST", fmt.Sprintf("/org-units/%d/move", s.deptA), map[string]any{"parentId": s.depB}, nil)
-	same("after move", closureOf(t, e, names), want(append(self,
-		"R>A:1", "R>B:1", "R>dA:2", "R>dB:2", "R>A1:3", "B>dA:1", "B>A1:2", "B>dB:1", "dA>A1:1")...))
+	same("after move", closureOf(t, e, names), want(append(self, "B>dA:1", "A>A1:1", "B>dB:1")...))
 
-	// Move it to the top of the organisation.
-	a.ok("POST", fmt.Sprintf("/org-units/%d/move", s.deptA), map[string]any{"parentId": nil}, nil)
-	same("after move to top", closureOf(t, e, names), want(append(self,
-		"R>A:1", "R>B:1", "R>dB:2", "B>dB:1", "dA>A1:1")...))
-
-	// A unit with active sub-units or staff cannot be made inactive (BR-080).
-	a.fails("deactivate a unit with sub-units", "PATCH", fmt.Sprintf("/org-units/%d", s.deptA), map[string]any{"active": false}, 409, "MSG-14")
-	var emp idOnly
-	a.ok("POST", "/employees", map[string]any{"fullName": "Saidov O.", "login": "saidov.o"}, &emp)
-	a.ok("POST", fmt.Sprintf("/employees/%d/employments", emp.ID), map[string]any{"unitId": s.sectionA1, "positionId": s.specPos}, nil)
-	a.fails("deactivate a unit with staff", "PATCH", fmt.Sprintf("/org-units/%d", s.sectionA1), map[string]any{"active": false}, 409, "MSG-14")
-	a.ok("PATCH", fmt.Sprintf("/org-units/%d", s.depA), map[string]any{"active": false, "staffCount": 4}, nil)
-	a.fails("new unit under an inactive parent", "POST", "/org-units",
-		map[string]any{"organizationId": s.org, "name": name("x"), "typeId": s.unitType, "parentId": s.depA}, 400, "ERR-VALIDATION")
-
-	// Organisations: one main organisation; a subordinate one needs a curator unit of the main one.
-	a.fails("second main organisation", "POST", "/organizations", map[string]any{"code": "X", "name": name("x"), "typeId": s.orgType}, 400, "ERR-VALIDATION")
-	a.fails("subordinate without curator", "POST", "/organizations", map[string]any{"code": "KAD", "name": name("Kadastr"), "typeId": s.orgType, "parentId": s.org}, 400, "ERR-VALIDATION")
-	var kad idOnly
-	a.ok("POST", "/organizations", map[string]any{"code": "KAD", "name": name("Kadastr agentligi"), "typeId": s.orgType,
-		"parentId": s.org, "curatorUnitId": s.depB, "inStaff": false}, &kad)
-	a.fails("deactivate the main organisation", "PATCH", fmt.Sprintf("/organizations/%d", s.org), map[string]any{"active": false}, 400, "ERR-VALIDATION")
-	a.fails("unit parent from another organisation", "POST", "/org-units",
-		map[string]any{"organizationId": kad.ID, "name": name("x"), "typeId": s.unitType, "parentId": s.rais}, 400, "ERR-VALIDATION")
+	// A unit with active bo'lims or members cannot be made inactive (BR-080).
+	a.fails("deactivate a block with bo'lims", "PATCH", fmt.Sprintf("/org-units/%d", s.depA), map[string]any{"active": false}, 409, "MSG-14")
+	addPerson(t, a, "Saidov O.", "EXECUTOR", s.sectionA1)
+	a.fails("deactivate a bo'lim with members", "PATCH", fmt.Sprintf("/org-units/%d", s.sectionA1), map[string]any{"active": false}, 409, "MSG-14")
+	a.ok("PATCH", fmt.Sprintf("/org-units/%d", s.rais), map[string]any{"active": false, "name": name("Rahbariyat"), "sortOrder": 9}, nil)
+	a.fails("new bo'lim under an inactive block", "POST", "/org-units", map[string]any{"name": name("x"), "parentId": s.rais}, 400, "ERR-VALIDATION")
+	a.fails("move to an inactive block", "POST", fmt.Sprintf("/org-units/%d/move", s.deptA), map[string]any{"parentId": s.rais}, 400, "ERR-VALIDATION")
 }
 
 func TestEmployeesWorkplacesAndRoles(t *testing.T) {
@@ -553,74 +594,88 @@ func TestEmployeesWorkplacesAndRoles(t *testing.T) {
 	s := buildStructure(t, a)
 	ctx := context.Background()
 
-	type detail struct {
-		ID          int64
-		Status      string
-		HasPassword bool
-		UnitID      *int64
-		Employments []struct {
-			ID        int64
-			UnitID    int64
-			StartDate string
-			EndDate   *string
-			IsPrimary bool
-		}
-		Roles []struct {
-			ID          int64
-			Role        string
-			ScopeUnitID *int64
-		}
-	}
+	// The add form: name, phone, PINFL, role and bo'lim, all required.
 	const pinfl = "31234567890123"
-	var k detail
-	a.ok("POST", "/employees", map[string]any{"fullName": " Karimov Alisher ", "login": "karimov.a", "pinfl": pinfl, "email": "Karimov@example.uz"}, &k)
-	if k.HasPassword || k.Status != "ACTIVE" {
+	var k person
+	a.ok("POST", "/employees", map[string]any{"fullName": " Karimov Alisher ", "phone": "+998 (90) 123-45-67", "pinfl": pinfl,
+		"role": "EXECUTOR", "unitId": s.sectionA1}, &k)
+	if k.HasPassword || k.Status != "ACTIVE" || k.Login != pinfl || *k.Phone != "+998901234567" || *k.Role != "EXECUTOR" ||
+		*k.UnitID != s.sectionA1 || *k.BlockID != s.depA || len(k.Employments) != 1 || len(k.Roles) != 1 {
 		t.Fatalf("new employee: %+v", k)
 	}
-	a.fails("login taken (other case)", "POST", "/employees", map[string]any{"fullName": "x", "login": "KARIMOV.A"}, 400, "MSG-17")
-	a.fails("pinfl taken", "POST", "/employees", map[string]any{"fullName": "x", "login": "other1", "pinfl": pinfl}, 400, "ERR-VALIDATION")
-	a.fails("email taken (other case)", "POST", "/employees", map[string]any{"fullName": "x", "login": "other2", "email": "karimov@EXAMPLE.uz"}, 400, "MSG-17")
-	a.fails("bad pinfl", "POST", "/employees", map[string]any{"fullName": "x", "login": "other3", "pinfl": "123"}, 400, "ERR-VALIDATION")
-	a.fails("short password", "POST", "/employees", map[string]any{"fullName": "x", "login": "other4", "password": "short"}, 400, "ERR-VALIDATION")
-	a.fails("login change", "PATCH", fmt.Sprintf("/employees/%d", k.ID), map[string]any{"login": "new"}, 400, "ERR-VALIDATION")
+	full := func(kv ...any) map[string]any {
+		m := map[string]any{"fullName": "x", "phone": "901234567", "pinfl": newPINFL(), "role": "EXECUTOR", "unitId": s.deptA}
+		for i := 0; i < len(kv); i += 2 {
+			if kv[i+1] == nil {
+				delete(m, kv[i].(string))
+			} else {
+				m[kv[i].(string)] = kv[i+1]
+			}
+		}
+		return m
+	}
+	for name, body := range map[string]map[string]any{
+		"no phone":            full("phone", nil),
+		"no pinfl":            full("pinfl", nil),
+		"no role":             full("role", nil),
+		"no bo'lim":           full("unitId", nil),
+		"bad phone":           full("phone", "12345"),
+		"bad pinfl":           full("pinfl", "123"),
+		"pinfl taken":         full("pinfl", pinfl),
+		"unknown role":        full("role", "GIVER"),
+		"bo'lim not existing": full("unitId", 999999),
+	} {
+		a.fails(name, "POST", "/employees", body, 400, "ERR-VALIDATION")
+	}
+	a.fails("pinfl cleared", "PATCH", fmt.Sprintf("/employees/%d", k.ID), map[string]any{"pinfl": ""}, 400, "ERR-VALIDATION")
 	a.fails("unknown employee", "GET", "/employees/999999", nil, 404, "ERR-NOT-FOUND")
 
-	// Appointment suggests the position's role; the administrator decides (BR-087).
-	var appointed struct {
-		Employee      detail
-		SuggestedRole *string
-	}
-	path := fmt.Sprintf("/employees/%d/employments", k.ID)
-	a.ok("POST", path, map[string]any{"unitId": s.sectionA1, "positionId": s.specPos, "startDate": "2026-01-10"}, &appointed)
-	if appointed.SuggestedRole == nil || *appointed.SuggestedRole != "EXECUTOR" || *appointed.Employee.UnitID != s.sectionA1 {
-		t.Fatalf("appointment: %+v", appointed)
-	}
-	// Transfer: the old primary workplace is closed the day before and kept in the history (BR-083).
-	a.fails("transfer dated before the current workplace", "POST", path, map[string]any{"unitId": s.deptB, "positionId": s.specPos, "startDate": "2026-01-10"}, 400, "ERR-VALIDATION")
-	a.ok("POST", path, map[string]any{"unitId": s.deptB, "positionId": s.specPos, "startDate": "2026-03-01"}, &appointed)
-	w := appointed.Employee.Employments
-	if len(w) != 2 || w[0].UnitID != s.deptB || w[0].EndDate != nil || w[1].UnitID != s.sectionA1 || w[1].EndDate == nil || *w[1].EndDate != "2026-02-28" {
-		t.Fatalf("after transfer: %+v", w)
-	}
-	// A second, non-primary workplace does not close the primary one.
-	a.ok("POST", path, map[string]any{"unitId": s.deptA, "positionId": s.specPos, "startDate": "2026-03-05", "isPrimary": false}, &appointed)
-	if len(appointed.Employee.Employments) != 3 || *appointed.Employee.UnitID != s.deptB {
-		t.Fatalf("after second workplace: %+v", appointed.Employee)
+	// A new bo'lim is a transfer from today: the old workplace is closed yesterday and kept.
+	e.pool.Exec(ctx, `update employment set start_date = edo_today() - 10 where employee_id = $1`, k.ID)
+	path := fmt.Sprintf("/employees/%d", k.ID)
+	a.ok("PATCH", path, map[string]any{"unitId": s.deptB}, &k)
+	if len(k.Employments) != 2 || k.Employments[0].UnitID != s.deptB || k.Employments[0].EndDate != nil ||
+		k.Employments[1].UnitID != s.sectionA1 || k.Employments[1].EndDate == nil || *k.BlockID != s.depB {
+		t.Fatalf("after transfer: %+v", k)
 	}
 
-	// The executor picker: by unit, and by unit with everything below it (BR-013).
+	// Rais o'rinbosari: executor plus head of their own unit; the scope follows a transfer.
+	a.ok("PATCH", path, map[string]any{"role": "DEPUTY", "unitId": s.depA}, &k)
+	scope := func() string {
+		var out []string
+		for _, r := range k.Roles {
+			if r.ScopeUnitID != nil {
+				out = append(out, fmt.Sprintf("%s:%d", r.Role, *r.ScopeUnitID))
+			} else {
+				out = append(out, r.Role)
+			}
+		}
+		return strings.Join(out, ",")
+	}
+	if *k.Role != "DEPUTY" || scope() != fmt.Sprintf("EXECUTOR,HEAD:%d", s.depA) {
+		t.Fatalf("deputy: role %v, rows %s", *k.Role, scope())
+	}
+	a.ok("PATCH", path, map[string]any{"unitId": s.depB}, &k)
+	if scope() != fmt.Sprintf("EXECUTOR,HEAD:%d", s.depB) {
+		t.Fatalf("deputy after transfer: %s", scope())
+	}
+
+	// The executor picker: by unit, and by unit with everything below it (BR-013); a
+	// nazoratchi is never offered.
+	ctrl := addPerson(t, a, "Nazoratchi N.", "CONTROLLER", s.deptA)
 	var people []idOnly
-	a.ok("GET", fmt.Sprintf("/org-units/%d/employees", s.depA), nil, &people)
+	a.ok("GET", fmt.Sprintf("/org-units/%d/employees?recursive=true&executors=true", s.depA), nil, &people)
 	if len(people) != 0 {
-		t.Fatalf("Deputy A itself has no staff: %+v", people)
+		t.Fatalf("block A offers %+v; the nazoratchi must not be offered", people)
 	}
 	a.ok("GET", fmt.Sprintf("/org-units/%d/employees?recursive=true", s.depA), nil, &people)
-	if len(people) != 1 || people[0].ID != k.ID {
-		t.Fatalf("Deputy A's vertical: %+v", people)
+	if len(people) != 1 || people[0].ID != ctrl.ID {
+		t.Fatalf("members of block A: %+v", people)
 	}
 	// List filters and search; "%" in the search is a literal, not a wildcard.
-	for query, wantCount := range map[string]int{"?q=karim": 1, "?q=%25": 0, "?q=" + pinfl: 1,
-		fmt.Sprintf("?unitId=%d", s.depB): 1, fmt.Sprintf("?unitId=%d", s.sectionA1): 0, "?status=LEFT": 0} {
+	for query, wantCount := range map[string]int{"?q=karim": 1, "?q=%25": 0, "?q=" + pinfl: 1, "?q=901234567": 2,
+		fmt.Sprintf("?unitId=%d", s.depB): 1, fmt.Sprintf("?unitId=%d", s.sectionA1): 0, "?status=LEFT": 0,
+		"?role=DEPUTY": 1, "?role=CONTROLLER": 1, "?role=ADMIN": 1, "?executors=true": 1} {
 		status, env := a.do("GET", "/employees"+query, nil)
 		var got []idOnly
 		json.Unmarshal(env.Data, &got)
@@ -628,44 +683,53 @@ func TestEmployeesWorkplacesAndRoles(t *testing.T) {
 			t.Errorf("employees%s: %d rows (status %d), want %d", query, len(got), status, wantCount)
 		}
 	}
+	a.fails("bad role filter", "GET", "/employees?role=GIVER", nil, 400, "ERR-VALIDATION")
 
-	// Roles.
-	roles := fmt.Sprintf("/employees/%d/roles", k.ID)
-	a.fails("unknown role", "POST", roles, map[string]any{"role": "BOSS"}, 400, "ERR-VALIDATION")
-	a.fails("executor with a scope", "POST", roles, map[string]any{"role": "EXECUTOR", "scopeUnitId": s.depA}, 400, "ERR-VALIDATION")
-	a.fails("scope that does not exist", "POST", roles, map[string]any{"role": "HEAD", "scopeUnitId": 999999}, 400, "ERR-VALIDATION")
-	a.fails("validTo before validFrom", "POST", roles, map[string]any{"role": "HEAD", "validFrom": "2026-05-01", "validTo": "2026-04-01"}, 400, "ERR-VALIDATION")
-	a.ok("POST", roles, map[string]any{"role": "HEAD", "scopeUnitId": s.depB}, &k)
-	a.fails("same role and scope twice", "POST", roles, map[string]any{"role": "HEAD", "scopeUnitId": s.depB}, 409, "ERR-CONFLICT")
-	a.ok("POST", roles, map[string]any{"role": "EXECUTOR"}, &k)
-	if len(k.Roles) != 2 {
-		t.Fatalf("roles: %+v", k.Roles)
+	// The removed endpoints are gone.
+	for _, c := range []struct{ method, path string }{
+		{"POST", path + "/employments"}, {"POST", path + "/roles"}, {"GET", "/positions"}, {"POST", "/organizations"},
+	} {
+		if status, _ := a.do(c.method, c.path, map[string]any{}); status != 404 && status != 405 {
+			t.Errorf("%s %s: %d, want it gone", c.method, c.path, status)
+		}
 	}
 
-	// Password: set by the administrator; the person can then sign in, and sees their roles.
-	pw := "karimov-" + randomHex(6)
-	a.ok("POST", fmt.Sprintf("/employees/%d/password", k.ID), map[string]any{"password": pw}, nil)
-	x := signInAs(t, e, "karimov.a", pw)
+	// Signed in (through urban.uz in real life), a deputy reads staff and changes nothing.
+	x := signInAs(t, e, pinfl, "")
 	var me auth.Principal
 	x.ok("GET", "/me", nil, &me)
-	if len(me.Roles) != 2 || me.Roles[1].Role != "HEAD" || *me.Roles[1].ScopeUnitID != s.depB {
+	if len(me.Roles) != 2 {
 		t.Fatalf("/me: %+v", me.Roles)
 	}
-	// A head reads staff and structure; changes nothing.
 	x.ok("GET", "/employees", nil, nil)
-	x.fails("head creates an employee", "POST", "/employees", map[string]any{}, 403, "AUTH-FORBIDDEN")
-	// A new password ends existing sessions.
-	a.ok("POST", fmt.Sprintf("/employees/%d/password", k.ID), map[string]any{"password": pw + "x"}, nil)
+	x.fails("deputy creates an employee", "POST", "/employees", map[string]any{}, 403, "AUTH-FORBIDDEN")
+
+	// Only administrators have a password, and only they sign in with one.
+	a.fails("password for a deputy", "POST", path+"/password", map[string]any{"password": "long-enough-1"}, 409, "ERR-CONFLICT")
+	pw := "karimov-" + randomHex(6)
+	a.ok("PATCH", path, map[string]any{"role": "ADMIN"}, &k)
+	if k.Login != pinfl || *k.Role != "ADMIN" {
+		t.Fatalf("admin: %+v", k)
+	}
+	x.ok("GET", "/settings/", nil, nil) // roles are re-read on every request
+	a.ok("POST", path+"/password", map[string]any{"password": pw}, nil)
 	x.fails("session after password reset", "GET", "/me", nil, 401, "AUTH-NO-SESSION")
+	if resp, _ := call(t, client(t), "POST", e.url+"/api/v1/auth/login", "", loginBody(pinfl, pw)); resp.StatusCode != 200 {
+		t.Fatalf("administrator's password sign-in: %d", resp.StatusCode)
+	}
+	a.ok("PATCH", path, map[string]any{"role": "EXECUTOR"}, &k)
+	if resp, env := call(t, client(t), "POST", e.url+"/api/v1/auth/login", "", loginBody(pinfl, pw)); resp.StatusCode != 401 || env.Code != "AUTH-INVALID-CREDENTIALS" {
+		t.Fatalf("non-administrator's password sign-in: %d %s", resp.StatusCode, env.Code)
+	}
 
 	// The last administrator cannot lose the role or be dismissed (BR-088).
-	var adminID, adminRole int64
-	e.pool.QueryRow(ctx, `select employee_id, id from role_assignment where role = 'ADMIN'`).Scan(&adminID, &adminRole)
-	a.fails("remove the last admin role", "DELETE", fmt.Sprintf("/role-assignments/%d", adminRole), nil, 409, "MSG-18")
+	var adminID int64
+	e.pool.QueryRow(ctx, `select employee_id from role_assignment where role = 'ADMIN'`).Scan(&adminID)
+	a.fails("last admin becomes an executor", "PATCH", fmt.Sprintf("/employees/%d", adminID), map[string]any{"role": "EXECUTOR"}, 409, "MSG-18")
 	a.fails("dismiss the last admin", "POST", fmt.Sprintf("/employees/%d/dismiss", adminID), nil, 409, "MSG-18")
 	// With a second administrator it becomes possible.
-	a.ok("POST", roles, map[string]any{"role": "ADMIN"}, nil)
-	a.ok("DELETE", fmt.Sprintf("/role-assignments/%d", adminRole), nil, nil)
+	a.ok("PATCH", path, map[string]any{"role": "ADMIN"}, nil)
+	a.ok("PATCH", fmt.Sprintf("/employees/%d", adminID), map[string]any{"role": "EXECUTOR", "unitId": s.deptA, "pinfl": newPINFL()}, nil)
 	a.fails("former admin acts", "GET", "/settings/", nil, 403, "AUTH-FORBIDDEN")
 }
 
@@ -675,12 +739,8 @@ func TestDismissal(t *testing.T) {
 	s := buildStructure(t, a)
 	ctx := context.Background()
 
-	pw := "karimov-" + randomHex(6)
-	var k idOnly
-	a.ok("POST", "/employees", map[string]any{"fullName": "Karimov A.", "login": "karimov.a", "password": pw}, &k)
-	a.ok("POST", fmt.Sprintf("/employees/%d/employments", k.ID), map[string]any{"unitId": s.deptA, "positionId": s.specPos}, nil)
-	a.ok("POST", fmt.Sprintf("/employees/%d/roles", k.ID), map[string]any{"role": "EXECUTOR"}, nil)
-	x := signInAs(t, e, "karimov.a", pw)
+	k := addPerson(t, a, "Karimov A.", "EXECUTOR", s.deptA)
+	x := signInAs(t, e, k.Login, "")
 
 	// Three tasks: one open where he is executor, one where he is already released, one completed.
 	var doc, typ, frm, giver int64
@@ -704,6 +764,12 @@ func TestDismissal(t *testing.T) {
 	released := task("RT-2", "RELEASED", false)
 	done := task("RT-3", "RELEASED", true)
 
+	// Someone who becomes a nazoratchi can no longer execute: their open tasks wait for the giver.
+	o := addPerson(t, a, "Olimov O.", "EXECUTOR", s.deptA)
+	other := task("RT-4", "IN_PROGRESS", false)
+	e.pool.Exec(ctx, `update task_executor set employee_id = $2 where task_id = $1`, other, o.ID)
+	a.ok("PATCH", fmt.Sprintf("/employees/%d", o.ID), map[string]any{"role": "CONTROLLER"}, nil)
+
 	var res struct{ TasksToReassign, SessionsEnded int64 }
 	a.ok("POST", fmt.Sprintf("/employees/%d/dismiss", k.ID), nil, &res)
 	if res.TasksToReassign != 1 || res.SessionsEnded != 1 {
@@ -713,14 +779,11 @@ func TestDismissal(t *testing.T) {
 		e.pool.QueryRow(ctx, `select needs_reassign from task where id = $1`, id).Scan(&f)
 		return
 	}
-	if !flag(open) || flag(released) || flag(done) {
-		t.Fatalf("reassign flags: open=%v released=%v done=%v", flag(open), flag(released), flag(done))
+	if !flag(open) || flag(released) || flag(done) || !flag(other) {
+		t.Fatalf("reassign flags: open=%v released=%v done=%v new nazoratchi's=%v", flag(open), flag(released), flag(done), flag(other))
 	}
-	// He is out at once and cannot come back; his record and history stay (BR-085).
+	// He is out at once; his record and history stay (BR-085).
 	x.fails("session after dismissal", "GET", "/me", nil, 401, "AUTH-NO-SESSION")
-	if resp, _ := call(t, client(t), "POST", e.url+"/api/v1/auth/login", "", loginBody("karimov.a", pw)); resp.StatusCode != 401 {
-		t.Fatalf("login after dismissal: %d", resp.StatusCode)
-	}
 	var d struct {
 		Status      string
 		Employments []struct{ EndDate *string }
@@ -731,18 +794,18 @@ func TestDismissal(t *testing.T) {
 	}
 	// He is no longer offered as an executor, and nothing more can be given to him.
 	var people []idOnly
-	a.ok("GET", fmt.Sprintf("/org-units/%d/employees?recursive=true", s.rais), nil, &people)
+	a.ok("GET", fmt.Sprintf("/org-units/%d/employees?recursive=true&executors=true", s.depA), nil, &people)
 	if len(people) != 0 {
-		t.Fatalf("picker still offers him: %+v", people)
+		t.Fatalf("picker still offers %+v", people)
 	}
 	a.fails("dismiss twice", "POST", fmt.Sprintf("/employees/%d/dismiss", k.ID), nil, 409, "ERR-CONFLICT")
-	a.fails("role for someone who left", "POST", fmt.Sprintf("/employees/%d/roles", k.ID), map[string]any{"role": "GIVER"}, 409, "ERR-CONFLICT")
-	a.fails("workplace for someone who left", "POST", fmt.Sprintf("/employees/%d/employments", k.ID), map[string]any{"unitId": s.deptA, "positionId": s.specPos}, 409, "ERR-CONFLICT")
+	a.fails("role for someone who left", "PATCH", fmt.Sprintf("/employees/%d", k.ID), map[string]any{"role": "CONTROLLER"}, 409, "ERR-CONFLICT")
+	a.fails("bo'lim for someone who left", "PATCH", fmt.Sprintf("/employees/%d", k.ID), map[string]any{"unitId": s.deptB}, 409, "ERR-CONFLICT")
 
 	// Every administration change above is in the audit log.
 	var n int
 	e.pool.QueryRow(ctx, `select count(*) from audit_log where action = 'ORG_CHANGED' and details ->> 'op' = 'dismissed'`).Scan(&n)
-	if n != 1 || !strings.Contains(auditActions(t, e), "REFERENCE_CHANGED") {
+	if n != 1 || !strings.Contains(auditActions(t, e), "ORG_CHANGED") {
 		t.Fatalf("audit: %d dismissals logged; actions: %s", n, auditActions(t, e))
 	}
 }
@@ -750,12 +813,12 @@ func TestDismissal(t *testing.T) {
 func TestLinkingAnAccountByHand(t *testing.T) {
 	e := setup(t, withSSO)
 	a := asAdmin(t, e)
+	s := buildStructure(t, a)
 	sso := newFakeUrban(t)
 	p := createProvider(t, e, a.c, "urban", "CUSTOM", sso.config(map[string]any{"auto_link": ""}))
 
-	var k, other idOnly
-	a.ok("POST", "/employees", map[string]any{"fullName": "Karimov A.", "login": "karimov.a"}, &k)
-	a.ok("POST", "/employees", map[string]any{"fullName": "Other", "login": "other"}, &other)
+	k := addPerson(t, a, "Karimov A.", "EXECUTOR", s.deptA)
+	other := addPerson(t, a, "Other", "EXECUTOR", s.deptA)
 	const subject = "31234567890123"
 
 	var localID int64

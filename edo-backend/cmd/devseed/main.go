@@ -1,11 +1,10 @@
 // Command devseed fills an empty installation with demo data, for development and demos:
-// the Committee's structure with two subordinate organisations, about twenty people in
-// every role, the reference lists, custom fields, and some thirty tasks in every state a
+// the Committee's structure as blocks and bo'lims, about twenty people in the four roles, the reference lists, custom fields, and some thirty tasks in every state a
 // task can be in — on time, near the deadline, due today, overdue, returned, completed on
 // time and late, reopened, recurring with past instances, waiting for a decision — with
 // real files attached, and the deadline jobs run once so notifications are there to read.
 //
-//	DEMO_PASSWORD=... EDO_ADMIN_LOGIN=admin EDO_ADMIN_PASSWORD=... go run ./cmd/devseed
+//	EDO_ADMIN_LOGIN=admin EDO_ADMIN_PASSWORD=... go run ./cmd/devseed
 //
 // It uses the server's configuration (configs/, DB_* variables), applies pending
 // migrations, creates the first administrator if needed, and refuses to touch an
@@ -14,7 +13,8 @@
 // Every task goes through the real services, so numbers, statuses, history and
 // notifications are exactly what the system would produce. A task that should look older
 // is then moved back in time as a whole: its deadline, history, entries and notifications
-// together. Development only: every demo person gets the same password.
+// together. Only the administrator has a password; on a development stand the demo people
+// sign in by login with EDO_DEV_LOGIN=true.
 package main
 
 import (
@@ -84,7 +84,6 @@ type seeder struct {
 	pool   *pgxpool.Pool
 	admin  int64
 	today  time.Time
-	pw     string
 	refs   *reference.Service
 	fields *customfield.Service
 	orgs   *org.Service
@@ -99,10 +98,6 @@ func run() (err error) {
 			err = fmt.Errorf("%v", r)
 		}
 	}()
-	pw := os.Getenv("DEMO_PASSWORD")
-	if len(pw) < 10 {
-		return errors.New("set DEMO_PASSWORD (at least 10 characters): every demo person gets it")
-	}
 	dir := os.Getenv("CONFIG_DIR")
 	if dir == "" {
 		dir = "configs"
@@ -131,7 +126,7 @@ func run() (err error) {
 	audit := history.NewAudit(pool)
 	authSvc := must(auth.NewService(pool, cfg.Auth, audit, nil, nil))
 	must0(authSvc.BootstrapAdmin(ctx))
-	s := &seeder{ctx: ctx, pool: pool, pw: pw, people: map[string]*person{}}
+	s := &seeder{ctx: ctx, pool: pool, people: map[string]*person{}}
 	err = pool.QueryRow(ctx,
 		`select e.id from role_assignment r join employee e on e.id = r.employee_id
 		  where r.role = 'ADMIN' and e.status = 'ACTIVE' order by e.id limit 1`).Scan(&s.admin)
@@ -184,13 +179,16 @@ func (s *seeder) who(login string) *person {
 	return p
 }
 
-// hire registers a person, appoints them and gives them roles.
-func (s *seeder) hire(login, fullName string, unit, position int64, since string, roles ...org.RoleInput) {
-	e := must(s.orgs.CreateEmployee(s.ctx, s.admin, "uz", org.EmployeeInput{FullName: &fullName, Login: &login, Password: &s.pw}))
-	must(s.orgs.AddEmployment(s.ctx, s.admin, e.ID, "uz", org.EmploymentInput{UnitID: unit, PositionID: position, StartDate: since}))
+// hire registers a person through the add form (bo'lim and role) with a made-up PINFL and
+// phone, keeps the demo login readable, and dates the workplace back to since.
+func (s *seeder) hire(login, fullName string, unit int64, role, since string) {
+	pinfl := fmt.Sprintf("4%013d", len(s.people)+1)
+	phone := fmt.Sprintf("+99890%07d", len(s.people)+1)
+	e := must(s.orgs.CreateEmployee(s.ctx, s.admin, "uz", org.EmployeeInput{FullName: &fullName, Phone: &phone, PINFL: &pinfl, Role: &role, UnitID: &unit}))
+	must(s.pool.Exec(s.ctx, `update employee set login = $2 where id = $1`, e.ID, login))
+	must(s.pool.Exec(s.ctx, `update employment set start_date = $2 where employee_id = $1`, e.ID, since))
 	p := &auth.Principal{EmployeeID: e.ID, FullName: fullName, Login: login, Locale: "uz", Roles: []auth.Role{}}
-	for _, r := range roles {
-		must(s.orgs.AddRole(s.ctx, s.admin, e.ID, "uz", r))
+	for _, r := range e.Roles {
 		p.Roles = append(p.Roles, auth.Role{Role: r.Role, ScopeUnitID: r.ScopeUnitID})
 	}
 	s.people[login] = &person{id: e.ID, p: p}
@@ -412,14 +410,6 @@ func (s *seeder) seed() {
 	tq := s.ref("TASK_FORM", "TAQDIMOT", names("Taqdimot", "Тақдимот", "Презентация"), 2)
 	hs := s.ref("TASK_FORM", "HISOBOT", names("Hisobot", "Ҳисобот", "Отчёт"), 3)
 	ch := s.ref("TASK_FORM", "CHORA", names("Amaliy chora-tadbir", "Амалий чора-тадбир", "Практические меры"), 4)
-	gov := s.ref("ORG_TYPE", "GOV", names("Davlat organi", "Давлат органи", "Государственный орган"), 1)
-	s.ref("ORG_TYPE", "MUASSASA", names("Davlat muassasasi", "Давлат муассасаси", "Государственное учреждение"), 2)
-	llc := s.ref("ORG_TYPE", "MCHJ", names("Mas'uliyati cheklangan jamiyat", "Масъулияти чекланган жамият", "Общество с ограниченной ответственностью"), 3)
-	uRah := s.ref("UNIT_TYPE", "RAHBARIYAT", names("Rahbariyat", "Раҳбарият", "Руководство"), 1)
-	uDep := s.ref("UNIT_TYPE", "DEPARTAMENT", names("Departament", "Департамент", "Департамент"), 2)
-	uBoshq := s.ref("UNIT_TYPE", "BOSHQARMA", names("Boshqarma", "Бошқарма", "Управление"), 3)
-	uBol := s.ref("UNIT_TYPE", "BOLIM", names("Bo'lim", "Бўлим", "Отдел"), 4)
-	uKot := s.ref("UNIT_TYPE", "KOTIBIYAT", names("Kotibiyat", "Котибият", "Секретариат"), 5)
 
 	// Custom fields: what a buyer typically adds.
 	opt := func(code string, n i18n.Text) customfield.Option {
@@ -451,99 +441,58 @@ func (s *seeder) seed() {
 	must(s.fields.Create(ctx, admin, customfield.Input{Code: ptr("region"), Label: names("Hudud", "Ҳудуд", "Регион"),
 		Type: ptr(customfield.TypeSelect), Filterable: ptr(true), SortOrder: ptr(2), Options: &regions}))
 
-	// Positions (section 2.6).
-	pos := func(code string, n i18n.Text, cat string, rank int, role string) int64 {
-		return must(s.orgs.CreatePosition(ctx, admin, "uz", org.PositionInput{Code: &code, Name: n, Category: &cat, Rank: &rank, DefaultRole: &role})).ID
-	}
-	pRais := pos("RAIS", names("Rais", "Раис", "Председатель"), "HEAD", 1, "HEAD")
-	pBirinchi := pos("BIRINCHI_ORINBOSAR", names("Raisning birinchi o'rinbosari", "Раиснинг биринчи ўринбосари", "Первый заместитель председателя"), "HEAD", 2, "HEAD")
-	pOrinbosar := pos("ORINBOSAR", names("Rais o'rinbosari", "Раис ўринбосари", "Заместитель председателя"), "HEAD", 3, "HEAD")
-	pDirektor := pos("DIREKTOR", names("Departament direktori", "Департамент директори", "Директор департамента"), "HEAD", 4, "HEAD")
-	pBoshqarma := pos("BOSHQARMA_BOSHLIGI", names("Boshqarma boshlig'i", "Бошқарма бошлиғи", "Начальник управления"), "HEAD", 5, "HEAD")
-	pBolim := pos("BOLIM_BOSHLIGI", names("Bo'lim boshlig'i", "Бўлим бошлиғи", "Начальник отдела"), "HEAD", 6, "HEAD")
-	pBosh := pos("BOSH_MUTAXASSIS", names("Bosh mutaxassis", "Бош мутахассис", "Главный специалист"), "SPECIALIST", 7, "EXECUTOR")
-	pYetakchi := pos("YETAKCHI", names("Yetakchi mutaxassis", "Етакчи мутахассис", "Ведущий специалист"), "SPECIALIST", 8, "EXECUTOR")
-	pMutaxassis := pos("MUTAXASSIS", names("Mutaxassis", "Мутахассис", "Специалист"), "SPECIALIST", 9, "EXECUTOR")
-	pos("YORDAMCHI", names("Rais yordamchisi", "Раис ёрдамчиси", "Помощник председателя"), "ASSISTANT", 4, "EXECUTOR")
-
-	// The Committee and its structure (three verticals and the Chairman's office).
-	qomita := must(s.orgs.CreateOrganization(ctx, admin, "uz", org.OrganizationInput{Code: ptr("QOMITA"),
-		Name: names("Urbanizatsiya va uy-joy bozorini barqaror rivojlantirish milliy qo'mitasi",
-			"Урбанизация ва уй-жой бозорини барқарор ривожлантириш миллий қўмитаси",
-			"Национальный комитет по устойчивому развитию урбанизации и рынка жилья"),
-		ShortName: names("Qo'mita", "Қўмита", "Комитет"), TypeID: &gov})).ID
-	unitIn := func(orgID, parent int64, n i18n.Text, typ, head int64, staff, order int) int64 {
-		in := org.UnitInput{OrganizationID: &orgID, Name: n, TypeID: &typ, SortOrder: &order}
+	// The Committee as one tree, blok -> bo'lim (docs/employee-roles-spec.md): the Chairman's
+	// office, three deputies' blocks and the apparatus. The two former subordinate
+	// organisations are bo'lims of the block that oversees them.
+	unit := func(parent int64, n i18n.Text, order int) int64 {
+		in := org.UnitInput{Name: n, SortOrder: &order}
 		if parent != 0 {
 			in.ParentID = &parent
 		}
-		if head != 0 {
-			in.HeadPositionID = &head
-		}
-		if staff > 0 {
-			in.StaffCount = &staff
-		}
 		return must(s.orgs.CreateUnit(ctx, admin, "uz", in)).ID
 	}
-	unit := func(parent int64, n i18n.Text, typ, head int64, staff, order int) int64 {
-		return unitIn(qomita, parent, n, typ, head, staff, order)
-	}
-	rais := unit(0, names("Rais", "Раис", "Председатель"), uRah, pRais, 1, 1)
-	depA := unit(rais, names("Raisning birinchi o'rinbosari", "Раиснинг биринчи ўринбосари", "Первый заместитель председателя"), uRah, pBirinchi, 1, 1)
-	dUy := unit(depA, names("Uy-joy bozori departamenti", "Уй-жой бозори департаменти", "Департамент рынка жилья"), uDep, pDirektor, 12, 1)
-	bFond := unit(dUy, names("Uy-joy fondi boshqarmasi", "Уй-жой фонди бошқармаси", "Управление жилищного фонда"), uBoshq, pBoshqarma, 4, 1)
-	bIpo := unit(dUy, names("Ipoteka va moliyalashtirish bo'limi", "Ипотека ва молиялаштириш бўлими", "Отдел ипотеки и финансирования"), uBol, pBolim, 3, 2)
-	dUrb := unit(depA, names("Urbanizatsiya siyosati departamenti", "Урбанизация сиёсати департаменти", "Департамент политики урбанизации"), uDep, pDirektor, 12, 2)
-	bShahar := unit(dUrb, names("Shaharsozlik boshqarmasi", "Шаҳарсозлик бошқармаси", "Управление градостроительства"), uBoshq, pBoshqarma, 4, 1)
-	bHudud := unit(dUrb, names("Hududlarni rivojlantirish bo'limi", "Ҳудудларни ривожлантириш бўлими", "Отдел развития территорий"), uBol, pBolim, 3, 2)
-	depB := unit(rais, names("Rais o'rinbosari (raqamlashtirish va monitoring)", "Раис ўринбосари (рақамлаштириш ва мониторинг)", "Заместитель председателя (цифровизация и мониторинг)"), uRah, pOrinbosar, 1, 2)
-	bRaqam := unit(depB, names("Raqamlashtirish boshqarmasi", "Рақамлаштириш бошқармаси", "Управление цифровизации"), uBoshq, pBoshqarma, 4, 1)
-	bAT := unit(bRaqam, names("Axborot tizimlari bo'limi", "Ахборот тизимлари бўлими", "Отдел информационных систем"), uBol, pBolim, 3, 1)
-	bMon := unit(depB, names("Monitoring va tahlil boshqarmasi", "Мониторинг ва таҳлил бошқармаси", "Управление мониторинга и анализа"), uBoshq, pBoshqarma, 4, 2)
-	depC := unit(rais, names("Rais o'rinbosari (huquq va xalqaro hamkorlik)", "Раис ўринбосари (ҳуқуқ ва халқаро ҳамкорлик)", "Заместитель председателя (право и международное сотрудничество)"), uRah, pOrinbosar, 1, 3)
-	bHuq := unit(depC, names("Huquqiy ta'minot boshqarmasi", "Ҳуқуқий таъминот бошқармаси", "Управление правового обеспечения"), uBoshq, pBoshqarma, 4, 1)
-	bXal := unit(depC, names("Xalqaro hamkorlik bo'limi", "Халқаро ҳамкорлик бўлими", "Отдел международного сотрудничества"), uBol, pBolim, 3, 2)
-	app := unit(rais, names("Rais apparati", "Раис аппарати", "Аппарат председателя"), uKot, 0, 0, 4)
-	bIjro := unit(app, names("Ijro nazorati bo'limi", "Ижро назорати бўлими", "Отдел контроля исполнения"), uBol, pBolim, 1, 1) // two people: shows the over-staff warning
-	bKadr := unit(app, names("Kadrlar bo'limi", "Кадрлар бўлими", "Отдел кадров"), uBol, pBolim, 2, 2)
+	rais := unit(0, names("Rahbariyat", "Раҳбарият", "Руководство"), 0)
+	depA := unit(0, names("Raisning birinchi o'rinbosari", "Раиснинг биринчи ўринбосари", "Первый заместитель председателя"), 1)
+	dUy := unit(depA, names("Uy-joy bozori departamenti", "Уй-жой бозори департаменти", "Департамент рынка жилья"), 1)
+	bFond := unit(depA, names("Uy-joy fondi boshqarmasi", "Уй-жой фонди бошқармаси", "Управление жилищного фонда"), 2)
+	bIpo := unit(depA, names("Ipoteka va moliyalashtirish bo'limi", "Ипотека ва молиялаштириш бўлими", "Отдел ипотеки и финансирования"), 3)
+	bShahar := unit(depA, names("Shaharsozlik boshqarmasi", "Шаҳарсозлик бошқармаси", "Управление градостроительства"), 4)
+	bHudud := unit(depA, names("Hududlarni rivojlantirish bo'limi", "Ҳудудларни ривожлантириш бўлими", "Отдел развития территорий"), 5)
+	kadastr := unit(depA, names("Kadastr agentligi", "Кадастр агентлиги", "Кадастровое агентство"), 6)
+	depB := unit(0, names("Rais o'rinbosari (raqamlashtirish va monitoring)", "Раис ўринбосари (рақамлаштириш ва мониторинг)", "Заместитель председателя (цифровизация и мониторинг)"), 2)
+	bRaqam := unit(depB, names("Raqamlashtirish boshqarmasi", "Рақамлаштириш бошқармаси", "Управление цифровизации"), 1)
+	bAT := unit(depB, names("Axborot tizimlari bo'limi", "Ахборот тизимлари бўлими", "Отдел информационных систем"), 2)
+	bMon := unit(depB, names("Monitoring va tahlil boshqarmasi", "Мониторинг ва таҳлил бошқармаси", "Управление мониторинга и анализа"), 3)
+	uLab := unit(depB, names("«Urban Lab» MChJ", "«Urban Lab» МЧЖ", "ООО «Urban Lab»"), 4)
+	depC := unit(0, names("Rais o'rinbosari (huquq va xalqaro hamkorlik)", "Раис ўринбосари (ҳуқуқ ва халқаро ҳамкорлик)", "Заместитель председателя (право и международное сотрудничество)"), 3)
+	bHuq := unit(depC, names("Huquqiy ta'minot boshqarmasi", "Ҳуқуқий таъминот бошқармаси", "Управление правового обеспечения"), 1)
+	bXal := unit(depC, names("Xalqaro hamkorlik bo'limi", "Халқаро ҳамкорлик бўлими", "Отдел международного сотрудничества"), 2)
+	app := unit(0, names("Rais apparati", "Раис аппарати", "Аппарат председателя"), 4)
+	bIjro := unit(app, names("Ijro nazorati bo'limi", "Ижро назорати бўлими", "Отдел контроля исполнения"), 1)
+	bKadr := unit(app, names("Kadrlar bo'limi", "Кадрлар бўлими", "Отдел кадров"), 2)
 
-	// Two subordinate organisations, outside the staff, each curated by a vertical (BR-078).
-	kadastr := must(s.orgs.CreateOrganization(ctx, admin, "uz", org.OrganizationInput{Code: ptr("KADASTR"),
-		Name: names("Kadastr agentligi", "Кадастр агентлиги", "Кадастровое агентство"), TypeID: &gov,
-		ParentID: &qomita, CuratorUnitID: &depA, InStaff: ptr(false)})).ID
-	kRah := unitIn(kadastr, 0, names("Agentlik rahbariyati", "Агентлик раҳбарияти", "Руководство агентства"), uRah, 0, 0, 1)
-	kRey := unitIn(kadastr, kRah, names("Davlat reyestri boshqarmasi", "Давлат реестри бошқармаси", "Управление государственного реестра"), uBoshq, pBoshqarma, 0, 1)
-	urbanLab := must(s.orgs.CreateOrganization(ctx, admin, "uz", org.OrganizationInput{Code: ptr("URBANLAB"),
-		Name: names("«Urban Lab» MChJ", "«Urban Lab» МЧЖ", "ООО «Urban Lab»"), TypeID: &llc,
-		ParentID: &qomita, CuratorUnitID: &depB, InStaff: ptr(false)})).ID
-	uLab := unitIn(urbanLab, 0, names("Tahlil markazi", "Таҳлил маркази", "Аналитический центр"), uBol, 0, 0, 1)
-
-	// People.
-	head := func(scope int64) org.RoleInput { return org.RoleInput{Role: auth.RoleHead, ScopeUnitID: &scope} }
-	exec := org.RoleInput{Role: auth.RoleExecutor}
-	giver := org.RoleInput{Role: auth.RoleGiver}
-	s.hire("rais", "Rahimov Bahodir", rais, pRais, "2023-02-01", org.RoleInput{Role: auth.RoleHead})
-	s.hire("saidov", "Saidov Otabek", depA, pBirinchi, "2023-03-15", head(depA))
-	s.hire("hasanov", "Hasanov Jamshid", depB, pOrinbosar, "2024-01-10", head(depB))
-	s.hire("ismoilov", "Ismoilov Rustam", depC, pOrinbosar, "2023-09-01", head(depC))
-	s.hire("abdullayev", "Abdullayev Sherzod", dUy, pDirektor, "2024-05-20", head(dUy), exec)
-	s.hire("holiqov", "Holiqov Anvar", bRaqam, pBoshqarma, "2024-02-12", head(bRaqam), exec)
-	s.hire("yusupova", "Yusupova Dilnoza", bIjro, pBosh, "2023-04-03", giver)
-	s.hire("xolmatova", "Xolmatova Nigora", bIjro, pYetakchi, "2024-08-01", giver)
-	s.hire("karimov", "Karimov Alisher", bFond, pBosh, "2023-06-01", exec)
-	s.hire("rahimova", "Rahimova Feruza", bIpo, pBosh, "2023-11-20", exec)
-	s.hire("nazarova", "Nazarova Malika", bShahar, pBosh, "2023-07-17", exec)
-	s.hire("aliyev", "Aliyev Jasur", bHudud, pYetakchi, "2024-03-04", exec)
-	s.hire("tursunov", "Tursunov Sardor", bAT, pBosh, "2023-10-09", exec)
-	s.hire("umarov", "Umarov Bekzod", bMon, pBosh, "2023-05-22", exec)
-	s.hire("toshmatov", "Toshmatov Ulug'bek", bMon, pMutaxassis, "2025-01-13", exec)
-	s.hire("qodirova", "Qodirova Zarina", bHuq, pBosh, "2023-08-14", exec)
-	s.hire("ergashev", "Ergashev Doniyor", bXal, pYetakchi, "2024-06-03", exec)
-	s.hire("jurayev", "Jo'rayev Akmal", bKadr, pMutaxassis, "2025-02-10", exec)
-	s.hire("sobirov", "Sobirov Farrux", kRey, pBosh, "2024-04-01", exec)
-	s.hire("mirzayeva", "Mirzayeva Gulnoza", uLab, pYetakchi, "2024-09-16", exec)
-	// A task giver limited to the third vertical: sees and manages only what reaches it.
-	s.hire("rasulova", "Rasulova Madina", bHuq, pYetakchi, "2024-11-04", org.RoleInput{Role: auth.RoleGiver, ScopeUnitID: &depC})
+	// People: one role each.
+	s.hire("rais", "Rahimov Bahodir", rais, org.UserController, "2023-02-01")
+	s.hire("saidov", "Saidov Otabek", depA, org.UserDeputy, "2023-03-15")
+	s.hire("hasanov", "Hasanov Jamshid", depB, org.UserDeputy, "2024-01-10")
+	s.hire("ismoilov", "Ismoilov Rustam", depC, org.UserDeputy, "2023-09-01")
+	s.hire("abdullayev", "Abdullayev Sherzod", dUy, org.UserExecutor, "2024-05-20")
+	s.hire("holiqov", "Holiqov Anvar", bRaqam, org.UserExecutor, "2024-02-12")
+	s.hire("yusupova", "Yusupova Dilnoza", bIjro, org.UserController, "2023-04-03")
+	s.hire("xolmatova", "Xolmatova Nigora", bIjro, org.UserController, "2024-08-01")
+	s.hire("karimov", "Karimov Alisher", bFond, org.UserExecutor, "2023-06-01")
+	s.hire("rahimova", "Rahimova Feruza", bIpo, org.UserExecutor, "2023-11-20")
+	s.hire("nazarova", "Nazarova Malika", bShahar, org.UserExecutor, "2023-07-17")
+	s.hire("aliyev", "Aliyev Jasur", bHudud, org.UserExecutor, "2024-03-04")
+	s.hire("tursunov", "Tursunov Sardor", bAT, org.UserExecutor, "2023-10-09")
+	s.hire("umarov", "Umarov Bekzod", bMon, org.UserExecutor, "2023-05-22")
+	s.hire("toshmatov", "Toshmatov Ulug'bek", bMon, org.UserExecutor, "2025-01-13")
+	s.hire("qodirova", "Qodirova Zarina", bHuq, org.UserExecutor, "2023-08-14")
+	s.hire("ergashev", "Ergashev Doniyor", bXal, org.UserExecutor, "2024-06-03")
+	s.hire("jurayev", "Jo'rayev Akmal", bKadr, org.UserExecutor, "2025-02-10")
+	s.hire("sobirov", "Sobirov Farrux", kadastr, org.UserExecutor, "2024-04-01")
+	s.hire("mirzayeva", "Mirzayeva Gulnoza", uLab, org.UserExecutor, "2024-09-16")
+	s.hire("rasulova", "Rasulova Madina", bHuq, org.UserController, "2024-11-04")
 
 	// ---------- tasks ----------
 	rtUmHs, rtUmAx, rtMrHs, rtMrAx := kind{rt, um, hs}, kind{rt, um, ax}, kind{rt, mr, hs}, kind{rt, mr, ax}
@@ -757,20 +706,24 @@ func (s *seeder) report() {
 		       count(*) filter (where status = 'DONE'), count(*) filter (where completed_late)
 		  from task_v`).Scan(&total, &inProgress, &overdue, &done, &late))
 	fmt.Printf("Demo data created: %d tasks — %d in progress, %d overdue, %d done (%d late).\n", total, inProgress, overdue, done, late)
-	fmt.Println("People (all with DEMO_PASSWORD; the administrator keeps EDO_ADMIN_PASSWORD):")
+	fmt.Println("People (sign in with EDO_DEV_LOGIN=true on the stand, or through urban.uz by PINFL; only the administrator has a password):")
 	for _, login := range []string{"yusupova", "xolmatova", "rais", "saidov", "hasanov", "ismoilov", "abdullayev", "holiqov",
 		"karimov", "rahimova", "nazarova", "aliyev", "tursunov", "umarov", "qodirova", "ergashev", "jurayev", "sobirov", "mirzayeva", "toshmatov", "rasulova"} {
 		p := s.who(login)
-		roles := ""
-		for i, r := range p.p.Roles {
-			if i > 0 {
-				roles += ", "
-			}
-			roles += r.Role
-			if r.ScopeUnitID != nil {
-				roles += " (scope)"
+		var role string
+		s.pool.QueryRow(s.ctx, `select coalesce(u.name ->> 'uz', '') from employee e
+		                         left join lateral (select unit_id from employment where employee_id = e.id and is_primary order by start_date desc limit 1) w on true
+		                         left join org_unit u on u.id = w.unit_id where e.id = $1`, p.id).Scan(&role)
+		label := "Ijrochi"
+		for _, r := range p.p.Roles {
+			switch {
+			case r.Role == "GIVER":
+				label = "Nazoratchi"
+			case r.Role == "HEAD" && label != "Nazoratchi":
+				label = "Rais o'rinbosari"
 			}
 		}
+		roles := label + " — " + role
 		if login == "toshmatov" {
 			roles += " (dismissed)"
 		}

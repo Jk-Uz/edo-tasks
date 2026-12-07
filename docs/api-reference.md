@@ -119,9 +119,9 @@ Business message codes, kept under their requirement ids:
 | `MSG-09` | *confirmation question* before closing a task (see 1.6) |
 | `MSG-10` | a comment (reason) is required |
 | `MSG-12` | no right to view this task |
-| `MSG-14` | the unit still has active people or sub-units |
-| `MSG-15` | a unit can't move under its own sub-unit |
-| `MSG-17` | this code or login is already taken |
+| `MSG-14` | the unit still has active people or active bo'lims |
+| `MSG-15` | a unit can't move under its own sub-unit. No longer returned: with a two-level tree a move can't make a cycle |
+| `MSG-17` | this login is already taken |
 | `MSG-18` | the last administrator keeps the role |
 | `MSG-19` | *confirmation question* before asking to take a series off control (see 1.6) |
 | `MSG-20` | a rejection reason is required; the series continues |
@@ -155,6 +155,8 @@ as errors.
 
 ### 1.8 Roles
 
+The access rules check four **system roles**, stored as `role_assignment` rows:
+
 | Role | Uzbek | Can do |
 |---|---|---|
 | `GIVER` | topshiriq beruvchi | create tasks and series, manage their executors, due dates, closing |
@@ -162,7 +164,27 @@ as errors.
 | `HEAD` | rahbar | see the tasks of their unit and the units below it (vertical scoping) |
 | `ADMIN` | administrator | structure, employees, references, settings, audit log, SSO providers |
 
-A person can hold several roles. Roles are granted with `POST /employees/{id}/roles`.
+An administrator does not assign these directly. Each person gets **exactly one user role**
+(`role` on the employee, set with `POST`/`PATCH /employees`), and the server writes the
+system-role rows for it:
+
+| User role | Uzbek | Stored rows | Sees tasks | Gives tasks | Executes |
+|---|---|---|---|---|---|
+| `ADMIN` | Administrator | `ADMIN` | none | no | no |
+| `CONTROLLER` | Nazoratchi | `GIVER`, no scope | all | yes | no |
+| `DEPUTY` | Rais o'rinbosari | `EXECUTOR` + `HEAD` scoped to the person's own primary unit | own tasks, plus tasks with an executor in their unit or below it | no | yes |
+| `EXECUTOR` | Ijrochi | `EXECUTOR` | own tasks | no | yes |
+
+- A person's user role is derived from their rows valid today, with precedence
+  `ADMIN` > `CONTROLLER` (any `GIVER`) > `DEPUTY` (any `HEAD`) > `EXECUTOR`. It is `null` for
+  a person with no valid row.
+- Changing the role deletes all the person's rows and writes the new ones. The `HEAD` scope of
+  a `DEPUTY` follows their unit: moving a deputy to another unit moves the scope in the same
+  transaction.
+- Only `EXECUTOR` and `DEPUTY` can be task executors. A `CONTROLLER` or `ADMIN` named as an
+  executor is refused (see section 4).
+- `GET /me` and the session still carry the **system** roles (`roles[].role`), because the
+  access rules check those.
 
 Executor roles **inside a task** are a separate thing: `MAIN` (asosiy ijrochi), `CO`
 (hamijrochi) and `EQUAL` (teng huquqli ijrochi), depending on the task's distribution type.
@@ -261,6 +283,15 @@ Common path-ID rule: `{id}` is parsed by `httpx.ID`. A value that is not a posit
 
 ### Authentication (`internal/auth`)
 
+**Who signs in how.** Everyone signs in through **urban.uz SSO**. The urban.uz account is
+matched to an `ACTIVE` employee by **PINFL** (JShShIR), so every employee needs a `pinfl`
+(it is required in `POST /employees`). SSO roles are ignored: the role comes from EDO. Nobody
+is created at sign-in; an account with no matching active employee gets `AUTH-NOT-REGISTERED`.
+The local login and password form (`POST /auth/login`) is **for administrators only**: any
+other person gets `401 AUTH-INVALID-CREDENTIALS`, even with the right password. The urban.uz
+session (`urban_at` cookie or `Authorization: Bearer`, `GET /auth/ticket/{code}`) is described
+in `docs/staging-host-and-auth.md`.
+
 #### `GET /api/v1/auth/providers`
 Lists the enabled sign-in methods for the login page.
 - **Who:** Public.
@@ -283,7 +314,9 @@ Lists the enabled sign-in methods for the login page.
 - Note: the migrations seed one provider, `local` / `LOCAL`, with sort order 0.
 
 #### `POST /api/v1/auth/login`
-Signs in with login and password (the local provider) and opens a session.
+Signs in with login and password (the local provider) and opens a session. Only people whose
+user role is `ADMIN` may sign in this way (a valid `ADMIN` row today); everyone else signs in
+through urban.uz.
 - **Who:** Public.
 - **Request body** (at most 4096 bytes):
 ```json
@@ -309,7 +342,7 @@ Signs in with login and password (the local provider) and opens a session.
 |---|---|---|
 | 400 | `ERR-BAD-REQUEST` | Body is not JSON or exceeds 4096 bytes, or `login` or `password` is empty |
 | 403 | `AUTH-LOCAL-DISABLED` | The `local` provider is disabled or missing |
-| 401 | `AUTH-INVALID-CREDENTIALS` | Unknown login, employee not `ACTIVE`, no password set (SSO-only account), or wrong password. All cases give the same answer. For an unknown login a dummy hash is verified so the timing matches. |
+| 401 | `AUTH-INVALID-CREDENTIALS` | Unknown login, employee not `ACTIVE`, no password set (SSO-only account), wrong password, or a correct password for a person without a valid `ADMIN` role. All cases give the same answer, so the response does not reveal that the account exists. For an unknown login a dummy hash is verified so the timing matches. |
 | 423 | `AUTH-LOCKED` | The account is locked. Param `{minutes}` is the time left, rounded up. Checked before the password, so even a correct password gets 423 while locked. |
 | 500 | `ERR-INTERNAL` | Database error, or the stored hash is malformed |
 
@@ -317,6 +350,7 @@ Signs in with login and password (the local provider) and opens a session.
   - Success: resets `failed_logins` and `locked_until`, inserts an `auth_session` row (with IP and user agent truncated to 500 characters), and writes audit `LOGIN` with `{"provider":"local"}`.
   - Wrong password: increments `failed_logins` and writes audit `LOGIN_FAILED` (`reason: "wrong password"`). On reaching `auth.local.max-failed-logins` (default 5) the account is locked for `auth.local.lock-duration` (default 15m), the counter resets to 0, and audit `ACCOUNT_LOCKED` is written. The attempt that triggers the lock still returns 401.
   - Unknown or inactive login: audit `LOGIN_FAILED` (`reason: "unknown or inactive"`) with no actor.
+  - Correct password but not an administrator: audit `LOGIN_FAILED` with the person as actor (`reason: "password sign-in is for administrators only"`). This does not count as a failed attempt: `failed_logins` is not incremented.
   - Note: the IP is `RemoteAddr`. Behind a reverse proxy it is the proxy's address (no trusted-proxy handling).
 
 #### `POST /api/v1/auth/logout`
@@ -1348,7 +1382,9 @@ Liveness and readiness probe for Docker or Kubernetes. Mounted at the root, **no
 
 ## 3. Organisation structure
 
-The organisation module (`internal/org`) models who works where. There is exactly one **main organisation** (`parentId: null`); every other organisation is **subordinate** and has a parent organisation plus a **curator unit**, which is a unit of the main organisation. Each organisation has a **tree of units** (`org-units`). The tree is stored with a closure table, so a unit's `depth` and "this unit and everything below it" are cheap to compute. **Positions** are a global catalogue of job titles. An **employee** is a person (with a login and an optional local password). **Employments** ("workplaces") link an employee to a unit and position for a date range, and at most one open employment is *primary*. **Role assignments** give an employee a system role (`GIVER`, `EXECUTOR`, `HEAD`, `ADMIN`); `GIVER` and `HEAD` can be scoped to a unit subtree. **Identities** link an employee to an account at an outside sign-in provider (SSO). Organisations are never deleted, only made inactive. The initial structure can be loaded once from an Excel workbook (`/structure-import`).
+The organisation module (`internal/org`) models who works where. There is **one organisation**, and its units form a **two-level tree**: **blocks** (blok, `depth` 0, `parentId: null`) and **bo'lims** (`depth` 1, whose parent is a block). A person may work in either a block or a bo'lim. The tree is stored with a closure table, so "this unit and everything below it" is cheap to compute. An **employee** is a person with exactly one **user role** (`ADMIN`, `CONTROLLER`, `DEPUTY` or `EXECUTOR`, see [1.8 Roles](#18-roles)) and one current primary workplace. An administrator adds a person with five fields: full name, phone, PINFL, role and unit. Everyone signs in through urban.uz, which finds the person by PINFL; only administrators can also have a local password. **Employments** (workplaces) and **role assignments** are still stored, but the API writes them itself from the employee's `unitId` and `role`; they are returned as read-only history. Every workplace carries the built-in position `XODIM`, and positions are not part of the API any more. **Identities** link an employee to an account at an outside sign-in provider (SSO). Units are never deleted, only made inactive.
+
+The organisation itself is created automatically with the first unit (`POST /org-units`) on a fresh installation. It is named after the `branding.system_name` setting.
 
 ### Conventions for this section
 
@@ -1374,9 +1410,7 @@ The organisation module (`internal/org`) models who works where. There is exactl
 
 **Multilingual text (`i18n.Text`).** This is a JSON object keyed by language, e.g. `{"uz": "...", "uz-Cyrl": "...", "ru": "..."}`. Where a field of this type is validated: `uz` is required and non-empty, the only allowed keys are `uz`, `uz-Cyrl` and `ru`, and each value can be at most 500 bytes. Detail texts: `"<field>.uz is required"`, `"<field>: unknown language \"xx\""`, `"<field>.<lang> is longer than 500 characters"`. A `label` field holds the text in the request language, falling back to `uz`.
 
-**Dates** are `YYYY-MM-DD` strings. A malformed date gives `400 ERR-VALIDATION` with `"<field> must be a date like 2026-12-31"`. "Today" means the database function `edo_today()`, which is the current date in the `app.timezone` system setting.
-
-**Codes** (organisation and position `code`) must match `^[A-Za-z0-9][A-Za-z0-9_-]{0,29}$`, meaning 1–30 letters, digits, `-` or `_`, not starting with `-` or `_`.
+**Dates** are `YYYY-MM-DD` strings. "Today" means the database function `edo_today()`, which is the current date in the `app.timezone` system setting.
 
 **Errors common to every endpoint in this section:**
 
@@ -1388,30 +1422,34 @@ The organisation module (`internal/org`) models who works where. There is exactl
 | 400 | `ERR-BAD-REQUEST` | The JSON body is malformed or empty, a field has the wrong JSON type, or the body is over 1 MB. This applies only to endpoints that read a JSON body. Unknown fields are ignored. |
 | 500 | `ERR-INTERNAL` | An unexpected database or server error. |
 
-**Roles used for access.** Roles come from `role_assignment` rows that are valid today (`validFrom` ≤ today ≤ `validTo`, where null means unbounded). The scope of the role is **not** considered by this module, so a unit-scoped `HEAD` passes the same checks as an organisation-wide one.
+**Roles used for access.** The checks use the system roles from `role_assignment` rows that are valid today (`validFrom` ≤ today ≤ `validTo`, where null means unbounded). The scope of a role is **not** considered by this module.
 
-- **Read access** means the caller holds `GIVER`, `HEAD` or `ADMIN`. Executors without another role are refused.
+- **Read access** means the caller holds `GIVER`, `HEAD` or `ADMIN`: in user roles, a `CONTROLLER`, a `DEPUTY` or an `ADMIN`. An `EXECUTOR` (ijrochi) is refused.
 - **Admin** means the caller holds `ADMIN`.
 
 **Audit.** Every successful change writes one `audit_log` row with `action = "ORG_CHANGED"`, `actor_id` = the caller, the `object_type` and `object_id` listed per endpoint, and `details` holding at least `{"op": "<operation>"}`. Audit rows are written after the transaction commits. A failed audit write is only logged and does not fail the request.
 
-**`?all=true`** (on `GET /org-units` and `GET /positions`) includes inactive records only when the caller is an administrator. For anyone else it is silently ignored.
+**Structure lock.** Changes to units and employees (create, update, move, dismiss) run under one transaction-level advisory lock, so checks like "one administrator remains" cannot race.
+
+**`?all=true`** (on `GET /org-units`) includes inactive units only when the caller is an administrator. For anyone else it is silently ignored.
 
 ### Shared objects
 
 #### Organization object
 
+Returned only by `GET /organizations`, which is kept for older clients.
+
 ```json
 {
-  "id": 2,
-  "code": "REG-TASH",
-  "name": { "uz": "Toshkent hududiy boshqarmasi", "ru": "Ташкентское региональное управление" },
-  "shortName": { "uz": "TXB" },
-  "label": "Toshkent hududiy boshqarmasi",
-  "shortLabel": "TXB",
-  "typeId": 14,
-  "parentId": 1,
-  "curatorUnitId": 7,
+  "id": 1,
+  "code": "MAIN",
+  "name": { "uz": "Qo'mita", "ru": "Комитет" },
+  "shortName": { "uz": "Q" },
+  "label": "Qo'mita",
+  "shortLabel": "Q",
+  "typeId": 13,
+  "parentId": null,
+  "curatorUnitId": null,
   "inStaff": true,
   "active": true
 }
@@ -1420,15 +1458,15 @@ The organisation module (`internal/org`) models who works where. There is exactl
 | field | type | notes |
 |---|---|---|
 | `id` | int64 | |
-| `code` | string | Fixed after creation. |
+| `code` | string | |
 | `name` | i18n.Text | |
 | `shortName` | i18n.Text | **Omitted** when the organisation has no short name. |
 | `label` | string | `name` in the request language. |
 | `shortLabel` | string | `shortName` in the request language. `""` when there is none. |
 | `typeId` | int64 | `reference_item` of kind `ORG_TYPE`. |
-| `parentId` | int64, nullable | `null` only for the main organisation. |
-| `curatorUnitId` | int64, nullable | The unit of the main organisation that oversees this one. `null` for the main organisation. |
-| `inStaff` | bool | Whether the organisation is part of the staff. |
+| `parentId` | int64, nullable | `null` for the one organisation. A non-null value appears only on a former subordinate organisation, which the 00012 migration made inactive. |
+| `curatorUnitId` | int64, nullable | Legacy. The migration sets it to `null`. |
+| `inStaff` | bool | Legacy. |
 | `active` | bool | |
 
 #### Unit object
@@ -1441,11 +1479,11 @@ The organisation module (`internal/org`) models who works where. There is exactl
   "name": { "uz": "Moliya bo'limi" },
   "label": "Moliya bo'limi",
   "typeId": 21,
-  "headPositionId": 5,
-  "staffCount": 8,
+  "headPositionId": null,
+  "staffCount": null,
   "actualCount": 6,
   "sortOrder": 10,
-  "validFrom": "2026-01-01",
+  "validFrom": null,
   "validTo": null,
   "active": true,
   "depth": 1
@@ -1455,45 +1493,18 @@ The organisation module (`internal/org`) models who works where. There is exactl
 | field | type | notes |
 |---|---|---|
 | `id` | int64 | |
-| `organizationId` | int64 | |
-| `parentId` | int64, nullable | `null` for a top unit of the organisation. |
+| `organizationId` | int64 | Always the one organisation for units of the tree. Clients don't need it. |
+| `parentId` | int64, nullable | `null` for a block; the block's id for a bo'lim. |
 | `name` | i18n.Text | |
 | `label` | string | `name` in the request language. |
-| `typeId` | int64 | `reference_item` of kind `UNIT_TYPE`. |
-| `headPositionId` | int64, nullable | The position of the unit head. |
-| `staffCount` | int, nullable | The planned headcount, for information only. |
-| `actualCount` | int | The number of current employments (start ≤ today ≤ end or open-ended) of `ACTIVE` employees in this unit only, not including sub-units. Being above `staffCount` is not an error. Note: this counts employment rows, not distinct people. |
+| `typeId` | int64 | `reference_item` of kind `UNIT_TYPE`: `BLOCK` for a block, `DEPARTMENT` for a bo'lim. Set by the server. |
+| `headPositionId` | int64, nullable | Legacy, no longer set. |
+| `staffCount` | int, nullable | Legacy, no longer set. |
+| `actualCount` | int | The unit's **member count**: current employments (start ≤ today ≤ end or open-ended) of `ACTIVE` employees in this unit only. A block's count does not include its bo'lims. Note: this counts employment rows, not distinct people. |
 | `sortOrder` | int | |
-| `validFrom` | string (date), nullable | Informational. This module does not use it for filtering. |
-| `validTo` | string (date), nullable | Informational. |
+| `validFrom`, `validTo` | string (date), nullable | Legacy, informational. |
 | `active` | bool | |
-| `depth` | int | `0` for a top unit. |
-
-#### Position object
-
-```json
-{
-  "id": 5,
-  "code": "HEAD-DEP",
-  "name": { "uz": "Bo'lim boshlig'i" },
-  "label": "Bo'lim boshlig'i",
-  "category": "HEAD",
-  "rank": 10,
-  "defaultRole": "HEAD",
-  "active": true
-}
-```
-
-| field | type | notes |
-|---|---|---|
-| `id` | int64 | |
-| `code` | string | Fixed after creation. |
-| `name` | i18n.Text | |
-| `label` | string | |
-| `category` | string | `HEAD` \| `SPECIALIST` \| `ASSISTANT` |
-| `rank` | int | Sort order. Lower values come first. |
-| `defaultRole` | string, nullable | The role suggested when someone is appointed to this position (`GIVER` \| `EXECUTOR` \| `HEAD` \| `ADMIN`). |
-| `active` | bool | |
+| `depth` | int | `0` for a block, `1` for a bo'lim. |
 
 #### Employee object (list item)
 
@@ -1501,18 +1512,18 @@ The organisation module (`internal/org`) models who works where. There is exactl
 {
   "id": 42,
   "fullName": "Karimov Aziz Botirovich",
-  "login": "a.karimov",
-  "email": "a.karimov@example.uz",
+  "login": "12345678901234",
+  "email": null,
   "phone": "+998901234567",
   "pinfl": "12345678901234",
   "locale": "uz",
   "status": "ACTIVE",
-  "hasPassword": true,
+  "hasPassword": false,
   "unitId": 12,
   "unitName": "Moliya bo'limi",
-  "positionId": 5,
-  "positionName": "Bo'lim boshlig'i",
-  "organizationName": "Qo'mita"
+  "blockId": 3,
+  "blockName": "Raisning birinchi o'rinbosari",
+  "role": "EXECUTOR"
 }
 ```
 
@@ -1520,74 +1531,74 @@ The organisation module (`internal/org`) models who works where. There is exactl
 |---|---|---|
 | `id` | int64 | |
 | `fullName` | string | |
-| `login` | string | Fixed after creation. |
-| `email` | string, nullable | |
-| `phone` | string, nullable | |
-| `pinfl` | string, nullable | 14 digits. |
-| `locale` | string | `uz` \| `uz-Cyrl` \| `ru` |
+| `login` | string | Hidden in the interface. For everyone except an administrator it equals the PINFL and follows it when the PINFL changes. An administrator keeps their own login for the local sign-in form. |
+| `email` | string, nullable | Legacy. Not set through this API. |
+| `phone` | string, nullable | `+998XXXXXXXXX`. Older records may hold other formats. |
+| `pinfl` | string, nullable | 14 digits. `null` only for people created before the change who have not been given one yet; they cannot sign in through urban.uz. |
+| `locale` | string | `uz` \| `uz-Cyrl` \| `ru`. Default `uz`; the person changes it with `PATCH /me`. |
 | `status` | string | `ACTIVE` \| `LEFT` |
-| `hasPassword` | bool | `true` if the person can sign in with a login and password. `false` means SSO only. |
-| `unitId` | int64, nullable | The unit of the **current primary** employment. `null` if there is none. |
+| `hasPassword` | bool | `true` if the person has a local password. Only administrators can be given one. |
+| `unitId` | int64, nullable | The unit of the **current primary** employment (start ≤ today ≤ end or open-ended). `null` if there is none. |
 | `unitName` | string, nullable | The unit name in the request language, falling back to `uz`. |
-| `positionId` | int64, nullable | The position of the current primary employment. |
-| `positionName` | string, nullable | |
-| `organizationName` | string, nullable | The organisation of the primary unit. Uses the short name in the request language, then the `uz` short name, then the name in the request language, then the `uz` name. |
+| `blockId` | int64, nullable | The block of `unitId`: the unit itself for a block, its parent for a bo'lim. |
+| `blockName` | string, nullable | The block name in the request language, falling back to `uz`. |
+| `role` | string, nullable | The user role: `ADMIN` \| `CONTROLLER` \| `DEPUTY` \| `EXECUTOR`. Derived from the role rows valid today with precedence `ADMIN` > `CONTROLLER` > `DEPUTY` > `EXECUTOR`. `null` for a person with no valid role row. |
 
 #### Employee detail object
 
-This is the Employee object with three arrays added. The employee fields are inlined at the top level, not nested.
+This is the Employee object with three read-only arrays added. The employee fields are inlined at the top level, not nested.
 
 ```json
 {
   "id": 42,
   "fullName": "Karimov Aziz Botirovich",
-  "login": "a.karimov",
+  "login": "12345678901234",
   "email": null,
-  "phone": null,
-  "pinfl": null,
+  "phone": "+998901234567",
+  "pinfl": "12345678901234",
   "locale": "uz",
   "status": "ACTIVE",
   "hasPassword": false,
   "unitId": 12,
   "unitName": "Moliya bo'limi",
-  "positionId": 5,
-  "positionName": "Bo'lim boshlig'i",
-  "organizationName": "Qo'mita",
+  "blockId": 3,
+  "blockName": "Raisning birinchi o'rinbosari",
+  "role": "DEPUTY",
   "employments": [
-    { "id": 77, "unitId": 12, "unitName": "Moliya bo'limi", "positionId": 5, "positionName": "Bo'lim boshlig'i",
-      "startDate": "2026-03-01", "endDate": null, "isPrimary": true }
+    { "id": 78, "unitId": 12, "unitName": "Moliya bo'limi", "startDate": "2026-12-07", "endDate": null, "isPrimary": true },
+    { "id": 77, "unitId": 9, "unitName": "Kadrlar bo'limi", "startDate": "2026-03-01", "endDate": "2026-12-06", "isPrimary": true }
   ],
   "roles": [
-    { "id": 301, "role": "HEAD", "scopeUnitId": 12, "scopeName": "Moliya bo'limi", "validFrom": null, "validTo": null }
+    { "id": 301, "role": "EXECUTOR", "scopeUnitId": null, "scopeName": null, "validFrom": null, "validTo": null },
+    { "id": 302, "role": "HEAD", "scopeUnitId": 12, "scopeName": "Moliya bo'limi", "validFrom": null, "validTo": null }
   ],
   "identities": [
-    { "id": 9, "providerId": 2, "providerCode": "oneid", "externalSubject": "a1b2c3" }
+    { "id": 9, "providerId": 2, "providerCode": "keycloak", "externalSubject": "a1b2c3" }
   ]
 }
 ```
 
-`employments[]`: every employment, past, current and future. Open ones are listed first, then by `startDate` descending, then by `id` descending.
+`employments[]`: the workplace history ("Ish joyi tarixi"), past, current and future. Open ones are listed first, then by `startDate` descending, then by `id` descending.
 
 | field | type | notes |
 |---|---|---|
-| `id` | int64 | The employment id. Used by `PATCH /employments/{id}`. |
+| `id` | int64 | The employment id. |
 | `unitId`, `unitName` | int64, string | |
-| `positionId`, `positionName` | int64, string | |
 | `startDate` | string (date) | |
 | `endDate` | string (date), nullable | `null` means open. Inclusive. |
 | `isPrimary` | bool | |
 
-`roles[]`: every role assignment, including expired and future ones, ordered by `role` then `id`.
+`roles[]`: the stored system-role rows behind `role` (see [1.8 Roles](#18-roles)), ordered by `role` then `id`. Read-only.
 
 | field | type | notes |
 |---|---|---|
-| `id` | int64 | The assignment id. Used by `DELETE /role-assignments/{id}`. |
+| `id` | int64 | The assignment id. |
 | `role` | string | `GIVER` \| `EXECUTOR` \| `HEAD` \| `ADMIN` |
-| `scopeUnitId` | int64, nullable | `null` means the whole organisation. |
+| `scopeUnitId` | int64, nullable | `null` means the whole organisation. A `DEPUTY`'s `HEAD` row is scoped to their own unit. |
 | `scopeName` | string, nullable | The scope unit name in the request language. |
-| `validFrom`, `validTo` | string (date), nullable | |
+| `validFrom`, `validTo` | string (date), nullable | Rows written by this API have neither. |
 
-`identities[]`: linked SSO accounts, ordered by `id`.
+`identities[]`: linked SSO accounts, ordered by `id`. An SSO provider with `auto_link` creates them at first sign-in. urban.uz sign-in matches by PINFL and needs none.
 
 | field | type | notes |
 |---|---|---|
@@ -1598,177 +1609,70 @@ This is the Employee object with three arrays added. The employee fields are inl
 
 The arrays are `[]` when empty, never `null`.
 
-### Organisations
+### Organisation
 
 #### `GET /api/v1/organizations`
-Lists all organisations, both active and inactive.
+Lists every organisation row, active and inactive. Kept for older clients: the structure is one organisation, and the former subordinate organisations remain only as inactive rows. Organisations can no longer be created or changed through the API.
 - **Who:** Read access (`GIVER`, `HEAD` or `ADMIN`).
-- **Path / query parameters:** none. Note: there is no `all` parameter, and inactive organisations are always included.
+- **Path / query parameters:** none.
 - **Request body:** none.
-- **Response:** an array of [Organization objects](#organization-object). The main organisation comes first (`parentId` nulls first), then the rest ordered by `parentId` and `id`.
+- **Response:** an array of [Organization objects](#organization-object). The one organisation comes first (`parentId` nulls first), then the rest ordered by `parentId` and `id`. On a fresh installation with no units yet, `[]`.
   ```json
-  [ { "id": 1, "code": "QOMITA", "name": { "uz": "Qo'mita" }, "label": "Qo'mita", "shortLabel": "", "typeId": 13,
+  [ { "id": 1, "code": "MAIN", "name": { "uz": "Qo'mita" }, "label": "Qo'mita", "shortLabel": "", "typeId": 13,
       "parentId": null, "curatorUnitId": null, "inStaff": true, "active": true } ]
   ```
 - **Errors:** only the common errors.
 - **Side effects:** none.
 
-#### `POST /api/v1/organizations`
-Creates an organisation, either the main one or a subordinate one.
-- **Who:** Admin.
-- **Path / query parameters:** none.
-- **Request body:**
-  ```json
-  {
-    "code": "REG-TASH",
-    "name": { "uz": "Toshkent hududiy boshqarmasi", "ru": "Ташкентское региональное управление" },
-    "shortName": { "uz": "TXB" },
-    "typeId": 14,
-    "parentId": 1,
-    "curatorUnitId": 7,
-    "inStaff": true,
-    "active": true
-  }
-  ```
-
-  | field | type | required | rules |
-  |---|---|---|---|
-  | `code` | string | yes | Must match the code pattern. Must be unique across organisations. |
-  | `name` | i18n.Text | yes | i18n.Text rules. |
-  | `shortName` | i18n.Text | no | If present (even `{}`), it is validated with the i18n.Text rules, so `uz` is required. |
-  | `typeId` | int64 | yes | Must be an active `reference_item` of kind `ORG_TYPE`. |
-  | `parentId` | int64 \| null | conditional | `null` or omitted creates the **main** organisation, which is allowed only if no main organisation exists yet. Otherwise it must be an active organisation. |
-  | `curatorUnitId` | int64 \| null | conditional | Must be null or omitted for the main organisation. **Required** for a subordinate one, where it must be an active unit of the main organisation. |
-  | `inStaff` | bool | no | Default `true`. |
-  | `active` | bool | no | Default `true`. |
-- **Response:** the created [Organization object](#organization-object).
-- **Errors:**
-
-  | HTTP | code | When |
-  |---|---|---|
-  | 400 | `ERR-VALIDATION` | `"code: 1–30 letters, digits, '-' or '_'"`, which also covers a missing code |
-  | 400 | `ERR-VALIDATION` | i18n.Text errors for `name` or `shortName` |
-  | 400 | `ERR-VALIDATION` | `"typeId is required"` |
-  | 400 | `ERR-VALIDATION` | `"typeId: no such active value"` |
-  | 400 | `ERR-VALIDATION` | `"parentId is required: the main organisation already exists"` |
-  | 400 | `ERR-VALIDATION` | `"the main organisation has no curator unit"`: a `curatorUnitId` was given while creating the main organisation |
-  | 400 | `ERR-VALIDATION` | `"parentId: no such active organisation"` |
-  | 400 | `ERR-VALIDATION` | `"curatorUnitId is required for a subordinate organisation"` |
-  | 400 | `ERR-VALIDATION` | `"curatorUnitId must be an active unit of the main organisation"` |
-  | 400 | `MSG-17` | The `code` is already used by another organisation. Note: this is 400, not 409. |
-- **Side effects:** audit `object_type = "organization"`, `object_id` = the new id, `details = {"op": "created", "code": "<code>"}`. The change runs under the structure advisory lock.
-
-#### `PATCH /api/v1/organizations/{id}`
-Changes an organisation. Fields that are omitted or `null` are left unchanged.
-- **Who:** Admin.
-- **Path / query parameters:**
-
-  | name | type | required | meaning |
-  |---|---|---|---|
-  | `id` | int64 (path) | yes | The organisation id. |
-- **Request body:**
-  ```json
-  { "name": { "uz": "Yangi nom" }, "shortName": { "uz": "YN" }, "typeId": 14, "curatorUnitId": 8, "inStaff": false, "active": false }
-  ```
-
-  | field | type | required | rules |
-  |---|---|---|---|
-  | `code` | — | — | **Must not be sent.** Any non-null value gives a 400. |
-  | `parentId` | — | — | **Must not be sent.** Any non-null value gives a 400. |
-  | `name` | i18n.Text | no | Replaces the whole object. i18n.Text rules. |
-  | `shortName` | i18n.Text | no | Replaces the whole object. i18n.Text rules. Note: a short name cannot be cleared, because `{}` fails validation and `null` means "unchanged". |
-  | `typeId` | int64 | no | Must be an active `ORG_TYPE`. |
-  | `curatorUnitId` | int64 | no | Not allowed for the main organisation. Otherwise it must be an active unit of the main organisation. Note: it cannot be cleared to `null`. |
-  | `inStaff` | bool | no | |
-  | `active` | bool | no | `false` is refused for the main organisation. Note: deactivating a subordinate organisation does not check for its units or staff. |
-- **Response:** the updated [Organization object](#organization-object).
-- **Errors:**
-
-  | HTTP | code | When |
-  |---|---|---|
-  | 400 | `ERR-VALIDATION` | `"code and parentId cannot be changed"` |
-  | 400 | `ERR-VALIDATION` | i18n.Text errors for `name` or `shortName` |
-  | 404 | `ERR-NOT-FOUND` | No organisation has this id. Checked after the body validation above. |
-  | 400 | `ERR-VALIDATION` | `"typeId: no such active value"` |
-  | 400 | `ERR-VALIDATION` | `"the main organisation has no curator unit"` |
-  | 400 | `ERR-VALIDATION` | `"curatorUnitId must be an active unit of the main organisation"` |
-  | 400 | `ERR-VALIDATION` | `"the main organisation cannot be made inactive"` |
-- **Side effects:** audit `object_type = "organization"`, `details = {"op": "updated"}`. The change runs under the structure lock.
-
 ### Units
 
 #### `GET /api/v1/org-units`
-Lists the units of one organisation as a flat list. The client builds the tree from `parentId`.
+Lists the units of the tree as a flat list. The client builds the tree from `parentId`.
 - **Who:** Read access.
 - **Path / query parameters:**
 
   | name | type | required | meaning |
   |---|---|---|---|
-  | `organizationId` | int64 (query) | yes | The organisation whose units to list. A missing, malformed or `0` value gives a 400. |
   | `all` | `"true"` (query) | no | Include inactive units. Applies to administrators only and is ignored for others. |
+  | `organizationId` | — | — | No longer needed and ignored. |
 - **Request body:** none.
-- **Response:** an array of [Unit objects](#unit-object), ordered by `depth`, then `sortOrder`, then `id`, so parents come before children. An unknown organisation gives `[]`.
+- **Response:** an array of [Unit objects](#unit-object), blocks first, then bo'lims, each ordered by `sortOrder`, then `id`. Only units of the one organisation are listed. `[]` on a fresh installation.
   ```json
   [ { "id": 3, "organizationId": 1, "parentId": null, "name": { "uz": "Rahbariyat" }, "label": "Rahbariyat", "typeId": 20,
       "headPositionId": null, "staffCount": null, "actualCount": 2, "sortOrder": 0, "validFrom": null, "validTo": null,
       "active": true, "depth": 0 } ]
   ```
-- **Errors:**
-
-  | HTTP | code | When |
-  |---|---|---|
-  | 400 | `ERR-VALIDATION` | `"organizationId is required"` |
+- **Errors:** only the common errors.
 - **Side effects:** none.
 
 #### `POST /api/v1/org-units`
-Creates a unit.
+Creates a block (no parent) or a bo'lim of a block.
 - **Who:** Admin.
 - **Path / query parameters:** none.
 - **Request body:**
   ```json
-  {
-    "organizationId": 1,
-    "parentId": 3,
-    "name": { "uz": "Moliya bo'limi", "ru": "Финансовый отдел" },
-    "typeId": 21,
-    "headPositionId": 5,
-    "staffCount": 8,
-    "sortOrder": 10,
-    "validFrom": "2026-01-01",
-    "validTo": "",
-    "active": true
-  }
+  { "parentId": 3, "name": { "uz": "Moliya bo'limi", "ru": "Финансовый отдел" }, "sortOrder": 10 }
   ```
 
   | field | type | required | rules |
   |---|---|---|---|
-  | `organizationId` | int64 | yes | Must be an active organisation. |
-  | `parentId` | int64 \| null | no | `null` or omitted makes a top unit. Otherwise it must be an active unit of the **same** organisation. |
+  | `parentId` | int64 \| null | no | `null` or omitted makes a **block**. Otherwise it must be an active **block** of the organisation, which makes a **bo'lim**. A bo'lim cannot be a parent. |
   | `name` | i18n.Text | yes | i18n.Text rules. |
-  | `typeId` | int64 | yes | Must be an active `reference_item` of kind `UNIT_TYPE`. |
-  | `headPositionId` | int64 | no | `0`, `null` or omitted means none. Otherwise it must be an active position. |
-  | `staffCount` | int \| null | no | Must be ≥ 0. |
   | `sortOrder` | int | no | Default `0`. |
-  | `validFrom` | string (date) | no | `""` or `null` means none. |
-  | `validTo` | string (date) | no | `""` or `null` means none. Note: it is not checked against `validFrom`. |
-  | `active` | bool | no | Default `true`. |
+  | `active` | — | — | Ignored here. A new unit is always active. |
+
+  `organizationId`, `typeId`, `headPositionId`, `staffCount`, `validFrom` and `validTo` are no longer accepted; they are ignored like any unknown field. The server sets the type to the `UNIT_TYPE` value `BLOCK` or `DEPARTMENT` by level.
 - **Response:** the created [Unit object](#unit-object).
 - **Errors:**
 
   | HTTP | code | When |
   |---|---|---|
-  | 400 | `ERR-VALIDATION` | `"organizationId and typeId are required"` |
   | 400 | `ERR-VALIDATION` | i18n.Text errors for `name` |
-  | 400 | `ERR-VALIDATION` | `"organizationId: no such active organisation"` |
-  | 400 | `ERR-VALIDATION` | `"parentId must be an active unit of the same organisation"` |
-  | 400 | `ERR-VALIDATION` | `"typeId: no such active value"` |
-  | 400 | `ERR-VALIDATION` | `"headPositionId: no such active position"` |
-  | 400 | `ERR-VALIDATION` | `"staffCount cannot be negative"` |
-  | 400 | `ERR-VALIDATION` | A `validFrom` or `validTo` date error |
-- **Side effects:** inserts the closure rows for the new unit. Audit `object_type = "org_unit"`, `details = {"op": "created"}`. Runs under the structure lock.
+  | 400 | `ERR-VALIDATION` | `"parentId must be an active block: a bo'lim cannot contain another bo'lim"`. The parent is unknown, inactive, or itself a bo'lim. |
+- **Side effects:** on a fresh installation, first creates the organisation (and the `ORG_TYPE` value `MAIN` if missing). Inserts the unit and its closure rows. Audit `object_type = "org_unit"`, `details = {"op": "created"}`. Runs under the structure lock.
 
 #### `PATCH /api/v1/org-units/{id}`
-Changes a unit's own fields. Fields that are omitted or `null` are left unchanged. To change the parent, use `/move`.
+Changes a unit's name, order or active flag. Fields that are omitted or `null` are left unchanged. To move a bo'lim to another block, use `/move`.
 - **Who:** Admin.
 - **Path / query parameters:**
 
@@ -1777,40 +1681,35 @@ Changes a unit's own fields. Fields that are omitted or `null` are left unchange
   | `id` | int64 (path) | yes | The unit id. |
 - **Request body:**
   ```json
-  { "name": { "uz": "Moliya va hisob bo'limi" }, "headPositionId": 0, "staffCount": 10, "validTo": "", "active": false }
+  { "name": { "uz": "Moliya va hisob bo'limi" }, "sortOrder": 20, "active": false }
   ```
 
   | field | type | required | rules |
   |---|---|---|---|
-  | `organizationId` | — | — | **Must not be sent.** A non-null value gives a 400. |
   | `parentId` | — | — | **Must not be sent.** A non-null value gives a 400. |
-  | `name` | i18n.Text | no | Replaces the whole object. |
-  | `typeId` | int64 | no | Must be an active `UNIT_TYPE`. |
-  | `headPositionId` | int64 | no | `0` clears it. Any other value must be an active position. |
-  | `staffCount` | int | no | Must be ≥ 0. It cannot be cleared to null. |
+  | `name` | i18n.Text | no | Replaces the whole object. i18n.Text rules. |
   | `sortOrder` | int | no | |
-  | `validFrom` | string (date) | no | `""` clears it. |
-  | `validTo` | string (date) | no | `""` clears it. |
-  | `active` | bool | no | `false` is refused while the unit has active sub-units or active staff (see Errors). Note: reactivating a unit under an inactive parent is not prevented. |
+  | `active` | bool | no | `false` is refused while the unit has members or active bo'lims. `true` is refused for a bo'lim whose block is inactive. |
 - **Response:** the updated [Unit object](#unit-object).
 - **Errors:**
 
   | HTTP | code | When |
   |---|---|---|
-  | 400 | `ERR-VALIDATION` | `"organizationId and parentId cannot be changed here; use move"` |
-  | 400 | `ERR-VALIDATION` | i18n.Text errors for `name`, `"typeId: no such active value"`, `"headPositionId: no such active position"`, `"staffCount cannot be negative"`, or a date error |
-  | 409 | `MSG-14` | `active: false` was sent while the unit has employments that are not yet ended (open, or ending today or later, including future-dated ones) for `ACTIVE` employees, or has active child units. |
+  | 400 | `ERR-VALIDATION` | `"parentId cannot be changed here; use move"` |
+  | 400 | `ERR-VALIDATION` | i18n.Text errors for `name` |
+  | 409 | `MSG-14` | `active: false` was sent while the unit has employments that are not yet ended (open, or ending today or later, including future-dated ones) for `ACTIVE` employees, or, for a block, has active bo'lims. Move the members first. |
+  | 400 | `ERR-VALIDATION` | `"move the bo'lim to an active block first"`: `active: true` for a bo'lim under an inactive block |
   | 404 | `ERR-NOT-FOUND` | No unit has this id. Checked after the checks above. |
 - **Side effects:** audit `object_type = "org_unit"`, `details = {"op": "updated"}`. Runs under the structure lock.
 
 #### `POST /api/v1/org-units/{id}/move`
-Moves a unit, with its whole subtree, under another parent in the same organisation or to the top level. Role scopes follow at once, because they are evaluated through the closure table.
+Moves a bo'lim to another block. Blocks cannot be moved: putting one under a block would make a third level. Role scopes follow at once, because they are evaluated through the closure table.
 - **Who:** Admin.
 - **Path / query parameters:**
 
   | name | type | required | meaning |
   |---|---|---|---|
-  | `id` | int64 (path) | yes | The unit to move. |
+  | `id` | int64 (path) | yes | The bo'lim to move. |
 - **Request body:**
   ```json
   { "parentId": 4 }
@@ -1818,134 +1717,36 @@ Moves a unit, with its whole subtree, under another parent in the same organisat
 
   | field | type | required | rules |
   |---|---|---|---|
-  | `parentId` | int64 \| null | no | `null` or omitted means the top of the organisation. Otherwise it must be an active unit of the same organisation and not the unit itself or one of its descendants. Note: `{}` therefore moves the unit to the top. |
-- **Response:** the moved [Unit object](#unit-object), with the new `parentId` and `depth`.
+  | `parentId` | int64 | yes | The new block. It must be an active block of the organisation. |
+- **Response:** the moved [Unit object](#unit-object), with the new `parentId`.
 - **Errors:**
 
   | HTTP | code | When |
   |---|---|---|
   | 404 | `ERR-NOT-FOUND` | No unit has this id. |
-  | 400 | `ERR-VALIDATION` | `"parentId must be an active unit of the same organisation"` |
-  | 400 | `MSG-15` | The new parent is the unit itself or is inside its subtree. |
-- **Side effects:** updates `parent_id` and rebuilds the closure rows for the subtree. Audit `object_type = "org_unit"`, `details = {"op": "moved", "from": <old parentId or null>, "to": <new parentId or null>}`. Runs under the structure lock. Note: inactive units can be moved.
+  | 400 | `ERR-VALIDATION` | `"a block cannot be moved; only a bo'lim moves to another block"` |
+  | 400 | `ERR-VALIDATION` | `"parentId must be an active block"`: `parentId` is missing, `null`, unknown, inactive, or a bo'lim |
+- **Side effects:** updates `parent_id` and rebuilds the closure rows. Audit `object_type = "org_unit"`, `details = {"op": "moved", "from": <old block id>, "to": <new block id>}`. Runs under the structure lock. Note: an inactive bo'lim can be moved, and moving a bo'lim to the block it is already in is accepted.
 
 #### `GET /api/v1/org-units/{id}/employees`
-Lists the active people who currently work in a unit, optionally including its sub-units. This is used to pick task executors.
+Lists the active people who currently work in a unit, optionally including its bo'lims. Used for the members list on the Structure page and to pick task executors.
 - **Who:** Read access.
 - **Path / query parameters:**
 
   | name | type | required | meaning |
   |---|---|---|---|
   | `id` | int64 (path) | yes | The unit id. |
-  | `recursive` | `"true"` (query) | no | Also include everyone in every unit below this one. |
+  | `recursive` | `"true"` (query) | no | Also include everyone in the units below this one (for a block, its bo'lims). |
+  | `executors` | `"true"` (query) | no | Only people who can be given tasks: those holding a valid `EXECUTOR` row, i.e. user role `EXECUTOR` or `DEPUTY`. `CONTROLLER` and `ADMIN` people are left out. The executor pickers send it. |
 - **Request body:** none.
-- **Response:** an array of [Employee objects](#employee-object-list-item), ordered by `fullName` then `id`. Only employees with `status = ACTIVE` are included, and only if they have a **current** employment, primary or not, in the unit (or subtree). An unknown unit gives `[]`, not 404. Note: `unitId`, `unitName` and the other workplace fields show the person's *primary* workplace, which may be a different unit from the one queried.
+- **Response:** an array of [Employee objects](#employee-object-list-item), ordered by `fullName` then `id`. Only employees with `status = ACTIVE` are included, and only if they have a **current** employment, primary or not, in the unit (or subtree). An unknown unit gives `[]`, not 404. Note: `unitId`, `unitName`, `blockId` and `blockName` show the person's *primary* workplace, which may be a different unit from the one queried.
   ```json
-  [ { "id": 42, "fullName": "Karimov Aziz Botirovich", "login": "a.karimov", "email": null, "phone": null, "pinfl": null,
-      "locale": "uz", "status": "ACTIVE", "hasPassword": true, "unitId": 12, "unitName": "Moliya bo'limi",
-      "positionId": 5, "positionName": "Bo'lim boshlig'i", "organizationName": "Qo'mita" } ]
+  [ { "id": 42, "fullName": "Karimov Aziz Botirovich", "login": "12345678901234", "email": null, "phone": "+998901234567",
+      "pinfl": "12345678901234", "locale": "uz", "status": "ACTIVE", "hasPassword": false, "unitId": 12,
+      "unitName": "Moliya bo'limi", "blockId": 3, "blockName": "Raisning birinchi o'rinbosari", "role": "EXECUTOR" } ]
   ```
 - **Errors:** only the common errors.
 - **Side effects:** none.
-
-### Positions
-
-#### `GET /api/v1/positions`
-Lists the job positions.
-- **Who:** Read access.
-- **Path / query parameters:**
-
-  | name | type | required | meaning |
-  |---|---|---|---|
-  | `all` | `"true"` (query) | no | Include inactive positions. Applies to administrators only. |
-- **Request body:** none.
-- **Response:** an array of [Position objects](#position-object), ordered by `rank` then `id`.
-  ```json
-  [ { "id": 5, "code": "HEAD-DEP", "name": { "uz": "Bo'lim boshlig'i" }, "label": "Bo'lim boshlig'i",
-      "category": "HEAD", "rank": 10, "defaultRole": "HEAD", "active": true } ]
-  ```
-- **Errors:** only the common errors.
-- **Side effects:** none.
-
-#### `POST /api/v1/positions`
-Creates a position.
-- **Who:** Admin.
-- **Path / query parameters:** none.
-- **Request body:**
-  ```json
-  { "code": "SPEC-1", "name": { "uz": "Bosh mutaxassis" }, "category": "SPECIALIST", "rank": 20, "defaultRole": "EXECUTOR", "active": true }
-  ```
-
-  | field | type | required | rules |
-  |---|---|---|---|
-  | `code` | string | yes | Must match the code pattern. Must be unique across positions. |
-  | `name` | i18n.Text | yes | i18n.Text rules. |
-  | `category` | string | yes | `HEAD` \| `SPECIALIST` \| `ASSISTANT`, case-sensitive. |
-  | `rank` | int | no | Default `0`. Any integer is accepted, including negative values. |
-  | `defaultRole` | string | no | `GIVER` \| `EXECUTOR` \| `HEAD` \| `ADMIN`. `""` or `null` means none. |
-  | `active` | bool | no | Default `true`. |
-- **Response:** the created [Position object](#position-object).
-- **Errors:**
-
-  | HTTP | code | When |
-  |---|---|---|
-  | 400 | `ERR-VALIDATION` | `"code: 1–30 letters, digits, '-' or '_'"` |
-  | 400 | `ERR-VALIDATION` | i18n.Text errors for `name` |
-  | 400 | `ERR-VALIDATION` | `"category must be HEAD, SPECIALIST or ASSISTANT"` |
-  | 400 | `ERR-VALIDATION` | `"defaultRole must be GIVER, EXECUTOR, HEAD or ADMIN"` |
-  | 400 | `MSG-17` | The `code` is already taken. |
-- **Side effects:** audit `object_type = "job_position"`, `details = {"op": "created", "code": "<code>"}`.
-
-#### `PATCH /api/v1/positions/{id}`
-Changes a position. Fields that are omitted or `null` are left unchanged.
-- **Who:** Admin.
-- **Path / query parameters:**
-
-  | name | type | required | meaning |
-  |---|---|---|---|
-  | `id` | int64 (path) | yes | The position id. |
-- **Request body:**
-  ```json
-  { "name": { "uz": "Yetakchi mutaxassis" }, "category": "SPECIALIST", "rank": 25, "defaultRole": "", "active": false }
-  ```
-
-  | field | type | required | rules |
-  |---|---|---|---|
-  | `code` | — | — | **Must not be sent.** A non-null value gives a 400. |
-  | `name` | i18n.Text | no | Replaces the whole object. |
-  | `category` | string | no | `HEAD` \| `SPECIALIST` \| `ASSISTANT` |
-  | `rank` | int | no | |
-  | `defaultRole` | string | no | `""` clears it. Otherwise one of `GIVER` \| `EXECUTOR` \| `HEAD` \| `ADMIN`. |
-  | `active` | bool | no | Deactivating is allowed even if the position is in use. |
-- **Response:** the updated [Position object](#position-object).
-- **Errors:**
-
-  | HTTP | code | When |
-  |---|---|---|
-  | 400 | `ERR-VALIDATION` | `"code cannot be changed"` |
-  | 400 | `ERR-VALIDATION` | i18n.Text errors for `name` |
-  | 400 | `ERR-VALIDATION` | `"category must be HEAD, SPECIALIST or ASSISTANT"` |
-  | 400 | `ERR-VALIDATION` | `"defaultRole must be GIVER, EXECUTOR, HEAD or ADMIN"` |
-  | 404 | `ERR-NOT-FOUND` | No position has this id. |
-- **Side effects:** audit `object_type = "job_position"`, `details = {"op": "updated"}`.
-
-#### `DELETE /api/v1/positions/{id}`
-Hard-deletes a position that nothing references. A position that is in use should be made inactive instead.
-- **Who:** Admin.
-- **Path / query parameters:**
-
-  | name | type | required | meaning |
-  |---|---|---|---|
-  | `id` | int64 (path) | yes | The position id. |
-- **Request body:** none.
-- **Response:** `true`
-- **Errors:**
-
-  | HTTP | code | When |
-  |---|---|---|
-  | 409 | `ERR-CONFLICT` | `"the position is in use; make it inactive instead"`. Any foreign key references the position, for example an employment (past or present) or a unit's `headPositionId`. |
-  | 404 | `ERR-NOT-FOUND` | No position has this id. |
-- **Side effects:** audit `object_type = "job_position"`, `details = {"op": "deleted"}`.
 
 ### Employees
 
@@ -1956,70 +1757,68 @@ Returns a paged, searchable list of employees.
 
   | name | type | required | meaning |
   |---|---|---|---|
-  | `q` | string (query) | no | A search text split on whitespace. Only the **first 5 words** are used, and **every** word must match. A word matches, case-insensitively and as a substring in any alphabet, if it appears in `fullName`, `login`, or the name (in any language) of the unit, organisation or position of a **current** employment. A word also matches if it equals `pinfl` exactly or equals the organisation `code` case-insensitively. `%` and `_` are treated literally. |
-  | `unitId` | int64 (query) | no | Only people with a current employment, primary or not, in this unit **or any unit below it**. A malformed value or `0` is ignored. |
+  | `q` | string (query) | no | A search text split on whitespace. Only the **first 5 words** are used, and **every** word must match. A word matches, case-insensitively and as a substring in any alphabet, if it appears in `fullName`, `login`, `phone`, or the name (in any language) of the unit of a **current** employment or of its block. A word also matches if it equals `pinfl` exactly. `%` and `_` are treated literally. |
+  | `unitId` | int64 (query) | no | Only people with a current employment, primary or not, in this unit **or any unit below it** (for a block, its bo'lims too). A malformed value or `0` is ignored. |
   | `status` | string (query) | no | `ACTIVE` or `LEFT`. If empty, both are included. |
+  | `role` | string (query) | no | `ADMIN`, `CONTROLLER`, `DEPUTY` or `EXECUTOR`: only people whose user role is this one. If empty, any role or none. |
+  | `executors` | `"true"` (query) | no | Only people who can be given tasks (a valid `EXECUTOR` row: user role `EXECUTOR` or `DEPUTY`). Combine with `status=ACTIVE` for an executor picker. |
   | `page` | int (query) | no | 0-based. Default `0`, and negative values are treated as `0`. |
   | `size` | int (query) | no | Default `20`. Values ≤ 0 become `20` and values > 200 become `200`. |
 - **Request body:** none.
 - **Response:** an array of [Employee objects](#employee-object-list-item), ordered by `fullName` then `id`. The envelope also has `paging: {"page", "size", "total"}` and `totalCount` = `total`.
   ```json
-  [ { "id": 42, "fullName": "Karimov Aziz Botirovich", "login": "a.karimov", "email": null, "phone": null,
-      "pinfl": "12345678901234", "locale": "uz", "status": "ACTIVE", "hasPassword": true, "unitId": 12,
-      "unitName": "Moliya bo'limi", "positionId": 5, "positionName": "Bo'lim boshlig'i", "organizationName": "Qo'mita" } ]
+  [ { "id": 42, "fullName": "Karimov Aziz Botirovich", "login": "12345678901234", "email": null, "phone": "+998901234567",
+      "pinfl": "12345678901234", "locale": "uz", "status": "ACTIVE", "hasPassword": false, "unitId": 12,
+      "unitName": "Moliya bo'limi", "blockId": 3, "blockName": "Raisning birinchi o'rinbosari", "role": "EXECUTOR" } ]
   ```
 - **Errors:**
 
   | HTTP | code | When |
   |---|---|---|
   | 400 | `ERR-VALIDATION` | `"status must be ACTIVE or LEFT"` |
+  | 400 | `ERR-VALIDATION` | `"role must be ADMIN, CONTROLLER, DEPUTY or EXECUTOR"` |
 - **Side effects:** none.
 
 #### `POST /api/v1/employees`
-Registers a person. If no password is given, the person can sign in only through SSO. Creating an employee does not create employments or roles; add those with the endpoints below.
+Adds a person with their unit and role in one step: the employee row, a primary workplace in the unit from today, and the role rows. The person signs in through urban.uz, which finds them by PINFL.
 - **Who:** Admin.
 - **Path / query parameters:** none.
 - **Request body:**
   ```json
-  {
-    "fullName": "Karimov Aziz Botirovich",
-    "login": "a.karimov",
-    "email": "a.karimov@example.uz",
-    "phone": "+998901234567",
-    "pinfl": "12345678901234",
-    "locale": "uz",
-    "password": "a-long-initial-password"
-  }
+  { "fullName": "Karimov Aziz Botirovich", "phone": "+998 90 123-45-67", "pinfl": "12345678901234", "role": "EXECUTOR", "unitId": 12 }
   ```
 
   | field | type | required | rules |
   |---|---|---|---|
   | `fullName` | string | yes | Trimmed. Must be 1–200 characters. |
-  | `login` | string | yes | Must match `^[A-Za-z0-9][A-Za-z0-9._@-]{2,59}$` (3–60 characters). Must be unique, case-insensitively. Stored as sent, not lower-cased. |
-  | `email` | string | no | `""` or `null` means none. Must match `^[^@\s]+@[^@\s]+\.[^@\s]+$`. Must be unique, case-insensitively. |
-  | `phone` | string | no | `""` or `null` means none. At most 30 bytes. No format check. |
-  | `pinfl` | string | no | `""` or `null` means none. Must be exactly 14 digits. Must be unique. |
-  | `locale` | string | no | `uz` \| `uz-Cyrl` \| `ru`. Default `uz`. |
-  | `password` | string | no | `""` or `null` means no local password. Otherwise at least 10 characters and at most 200 bytes. The password is stored hashed. |
-- **Response:** the [Employee detail object](#employee-detail-object) of the new employee. `employments`, `roles` and `identities` are `[]`.
+  | `phone` | string | yes | Spaces (including non-breaking ones), `-`, `(` and `)` are removed, then a leading `+`. What is left must be `998` and 9 digits, or 9 digits alone, which get `998` in front. Stored as `+998XXXXXXXXX`. Need not be unique. |
+  | `pinfl` | string | yes | Trimmed. Exactly 14 digits. Must be unique. It also becomes the person's (hidden) `login`. |
+  | `role` | string | yes | `ADMIN` \| `CONTROLLER` \| `DEPUTY` \| `EXECUTOR`, case-sensitive. |
+  | `unitId` | int64 | yes | An active unit, block or bo'lim. |
+
+  `login`, `email`, `locale` and `password` are no longer accepted; they are ignored like any unknown field. The locale starts as `uz`, and there is no password. To let an administrator use the local sign-in form, set one with `POST /employees/{id}/password`.
+- **Response:** the [Employee detail object](#employee-detail-object) of the new employee.
 - **Errors:**
 
   | HTTP | code | When |
   |---|---|---|
-  | 400 | `ERR-VALIDATION` | `"fullName and login are required"` |
-  | 400 | `ERR-VALIDATION` | `"login: 3–60 letters, digits, '.', '_', '-' or '@'"` |
+  | 400 | `ERR-VALIDATION` | `"fullName, phone, pinfl, role and unitId are required"`: a field is missing or `null` |
   | 400 | `ERR-VALIDATION` | `"fullName: 1–200 characters"` |
-  | 400 | `ERR-VALIDATION` | `"email is not a valid address"` |
-  | 400 | `ERR-VALIDATION` | `"pinfl must be 14 digits"` |
-  | 400 | `ERR-VALIDATION` | `"locale must be uz, uz-Cyrl or ru"` |
-  | 400 | `ERR-VALIDATION` | `"phone is too long"` |
-  | 400 | `ERR-VALIDATION` | `"password must be at least 10 characters"`. This is also the message when the password is over 200 bytes. |
-  | 400 | `MSG-17` | The login or email is already used by another employee. The same code is used for both. |
+  | 400 | `ERR-VALIDATION` | `"phone must be +998 and 9 digits"` |
+  | 400 | `ERR-VALIDATION` | `"pinfl is required"` (blank) or `"pinfl must be 14 digits"` |
+  | 400 | `ERR-VALIDATION` | `"role must be ADMIN, CONTROLLER, DEPUTY or EXECUTOR"` |
+  | 400 | `ERR-VALIDATION` | `"unitId: no such active unit"` |
   | 400 | `ERR-VALIDATION` | `"pinfl is already used by another employee"` |
-- **Side effects:** audit `object_type = "employee"`, `details = {"op": "created", "login": "<login>"}`.
+  | 400 | `MSG-17` | The PINFL is free but already used as another person's login (an administrator's own login). |
+- **Side effects:** in one transaction under the structure lock:
+  - inserts the `employee` with `login = pinfl`;
+  - inserts a primary employment in `unitId` from today, with position `XODIM`;
+  - inserts the role rows for `role` (see [1.8 Roles](#18-roles)); for a `DEPUTY`, the `HEAD` row is scoped to `unitId`.
+
+  Audit `object_type = "employee"`, `details = {"op": "created", "role": "<role>", "unitId": <id>}`.
 
 #### `GET /api/v1/employees/{id}`
-Returns one employee with all their employments, role assignments and linked SSO accounts.
+Returns one employee with their workplace history, role rows and linked SSO accounts.
 - **Who:** Read access.
 - **Path / query parameters:**
 
@@ -2036,7 +1835,7 @@ Returns one employee with all their employments, role assignments and linked SSO
 - **Side effects:** none.
 
 #### `PATCH /api/v1/employees/{id}`
-Changes personal data. Fields that are omitted or `null` are left unchanged. The login is fixed because the audit log uses it to name the person.
+Changes any of the five fields of the add form. Fields that are omitted or `null` are left unchanged. A new `unitId` is a transfer from today; a new `role` replaces the old one.
 - **Who:** Admin.
 - **Path / query parameters:**
 
@@ -2045,33 +1844,40 @@ Changes personal data. Fields that are omitted or `null` are left unchanged. The
   | `id` | int64 (path) | yes | The employee id. |
 - **Request body:**
   ```json
-  { "fullName": "Karimov Aziz", "email": "", "phone": "+998901112233", "pinfl": "12345678901234", "locale": "ru" }
+  { "fullName": "Karimov Aziz", "phone": "901112233", "role": "DEPUTY", "unitId": 3 }
   ```
 
   | field | type | required | rules |
   |---|---|---|---|
-  | `login` | — | — | **Must not be sent.** A non-null value gives a 400. |
-  | `password` | — | — | **Must not be sent, even as `""`.** Use `/password` instead. |
-  | `fullName` | string | no | Trimmed. Must be 1–200 characters. |
-  | `email` | string | no | `""` clears it. Otherwise the same rules as on create. |
-  | `phone` | string | no | `""` clears it. At most 30 bytes. |
-  | `pinfl` | string | no | `""` clears it. Otherwise exactly 14 digits. |
-  | `locale` | string | no | `uz` \| `uz-Cyrl` \| `ru` |
+  | `fullName` | string | no | As on create. |
+  | `phone` | string | no | As on create. It cannot be cleared. |
+  | `pinfl` | string | no | As on create. `""` is refused: a PINFL cannot be cleared. |
+  | `role` | string | no | As on create. |
+  | `unitId` | int64 | no | As on create. |
+
+  Other fields (`login`, `email`, `locale`, `password`) are ignored.
 - **Response:** the updated [Employee detail object](#employee-detail-object).
+- **Behaviour:**
+  - **`pinfl`**: the `login` follows the new PINFL, unless the person is (or becomes, in the same request) an `ADMIN`, whose login stays fixed for the local sign-in form.
+  - **`unitId`** different from the unit of the open primary workplace: a transfer. The open primary workplace is closed yesterday and a new one opens today with position `XODIM`. A workplace that starts today or later is moved to the new unit instead. For a `DEPUTY`, the `HEAD` scope moves to the new unit.
+  - **`role`** different from the current one: all the person's role rows are deleted and the rows for the new role are written. When the new role is `CONTROLLER` or `ADMIN`, the open tasks where the person is a current executor are flagged `needs_reassign` and each task giver gets `NTF-13`, as on dismissal. When the new role is not `ADMIN`, the login is set to the PINFL.
+  - The same value as the current one is not a change.
 - **Errors:**
 
   | HTTP | code | When |
   |---|---|---|
-  | 400 | `ERR-VALIDATION` | `"login cannot be changed"` |
-  | 400 | `ERR-VALIDATION` | `"use the password endpoint to set a password"` |
   | 400 | `ERR-VALIDATION` | A field rule error, with the same messages as on create |
-  | 400 | `MSG-17` | The email is already used by another employee. |
+  | 404 | `ERR-NOT-FOUND` | No employee has this id. Checked after the field rules. |
+  | 409 | `ERR-CONFLICT` | `"the employee has left"`: `role` or `unitId` changes for a `LEFT` person. Their name, phone and PINFL can still be edited. |
   | 400 | `ERR-VALIDATION` | `"pinfl is already used by another employee"` |
-  | 404 | `ERR-NOT-FOUND` | No employee has this id. |
-- **Side effects:** audit `object_type = "employee"`, `details = {"op": "updated"}`. Note: employees with status `LEFT` can also be edited.
+  | 400 | `MSG-17` | The new login (the PINFL) is already another person's login. |
+  | 400 | `ERR-VALIDATION` | `"unitId: no such active unit"` |
+  | 400 | `ERR-VALIDATION` | `"unitId is required"`: the new role is `DEPUTY` and the person has no open primary workplace and no `unitId` was sent |
+  | 409 | `MSG-18` | An `ADMIN` would become something else, and no other `ACTIVE` employee holds a valid `ADMIN` role. |
+- **Side effects:** all in one transaction under the structure lock. Audit `object_type = "employee"`, `details = {"op": "updated", ...}` with only the changed keys: `"role": "<new role>"`, `"unitId": <new unit>`, and `"fullName"`, `"phone"`, `"pinfl"` as `true` when sent. The audit entry is written even when nothing changed.
 
 #### `POST /api/v1/employees/{id}/password`
-Sets a new local password, clears any sign-in lock, and ends all of the person's sessions.
+Sets a new local password for an administrator, clears any sign-in lock, and ends all of the person's sessions. Only administrators sign in with a password.
 - **Who:** Admin.
 - **Path / query parameters:**
 
@@ -2093,12 +1899,13 @@ Sets a new local password, clears any sign-in lock, and ends all of the person's
   |---|---|---|
   | 400 | `ERR-VALIDATION` | `"password must be at least 10 characters"`. This covers missing, too short and too long passwords. |
   | 404 | `ERR-NOT-FOUND` | No employee has this id. |
+  | 409 | `ERR-CONFLICT` | `"only administrators have a password"`: the person's user role is not `ADMIN`. |
 - **Side effects:** all in one transaction:
   - `password_hash` is replaced.
   - `failed_logins` is set to `0` and `locked_until` to `null`.
   - **Every open session of the employee is revoked** (`revoked_at = now()`, and the stored provider token is cleared).
 
-  Audit `object_type = "employee"`, `details = {"op": "password set"}`. Note: if administrators set their own password, their current session is revoked as well. Note: there is no status check, so the password of a `LEFT` employee can be set, but that person still cannot sign in.
+  Audit `object_type = "employee"`, `details = {"op": "password set"}`. Note: if administrators set their own password, their current session is revoked as well. Note: there is no status check, so the password of a `LEFT` administrator can be set, but that person still cannot sign in.
 
 #### `POST /api/v1/employees/{id}/sessions/revoke`
 Signs the person out everywhere.
@@ -2152,132 +1959,11 @@ Marks the person as having left. They can no longer sign in by any method, and t
   - All of the person's notification channels are disabled (`employee_channel.enabled = false`).
   - Every open task (`completed_at` null, not already flagged) where the person is a current executor (not removed, status not `RELEASED`) is flagged `needs_reassign = true`. For each such task, an `NTF-13` notification is created for the task giver, with payload `{"number": <task number>, "employee": "<full name>"}`.
 
-  Audit `object_type = "employee"`, `details = {"op": "dismissed", "tasksToReassign": <n>}`. Note: role assignments and linked identities are **not** removed.
-
-### Employments (workplaces)
-
-#### `POST /api/v1/employees/{id}/employments`
-Appoints a person to a unit and position. A new **primary** employment is a transfer: the previous open primary employment is closed on the day before the new start date and stays in the history.
-- **Who:** Admin.
-- **Path / query parameters:**
-
-  | name | type | required | meaning |
-  |---|---|---|---|
-  | `id` | int64 (path) | yes | The employee id. |
-- **Request body:**
-  ```json
-  { "unitId": 12, "positionId": 5, "startDate": "2026-12-15", "isPrimary": true }
-  ```
-
-  | field | type | required | rules |
-  |---|---|---|---|
-  | `unitId` | int64 | yes | Must be an active unit. A missing value is `0`, which fails this check. |
-  | `positionId` | int64 | yes | Must be an active position. |
-  | `startDate` | string (date) | no | `""` or omitted means today. Past and future dates are allowed. For a primary employment, it must be later than the `startDate` of the current open primary employment. |
-  | `isPrimary` | bool | no | Default `true`. |
-  | `endDate` | — | — | Ignored here. It is used only by `PATCH /employments/{id}`. |
-- **Response:**
-  ```json
-  { "employee": { "id": 42, "fullName": "...", "employments": [ ], "roles": [ ], "identities": [ ] }, "suggestedRole": "HEAD" }
-  ```
-
-  | field | type | notes |
-  |---|---|---|
-  | `employee` | [Employee detail object](#employee-detail-object) | The employee after the change. |
-  | `suggestedRole` | string, nullable | The position's `defaultRole`. It is **not** assigned automatically: the client may offer to call `POST /employees/{id}/roles`. |
-- **Errors:**
-
-  | HTTP | code | When |
-  |---|---|---|
-  | 400 | `ERR-VALIDATION` | A `startDate` date error |
-  | 404 | `ERR-NOT-FOUND` | No employee has this id. |
-  | 409 | `ERR-CONFLICT` | `"the employee has left"` |
-  | 400 | `ERR-VALIDATION` | `"unitId: no such active unit"` |
-  | 400 | `ERR-VALIDATION` | `"positionId: no such active position"` |
-  | 400 | `ERR-VALIDATION` | `"startDate must be after the start of the current primary workplace"`. Applies to primary employments only. |
-- **Side effects:** for a primary employment, the previous open primary employment gets `end_date = startDate - 1`. Because an employment counts as current from its start to its end date inclusive, a future-dated transfer changes nothing visible until that day. The new employment row is then inserted. Audit `object_type = "employee"`, `object_id` = the employee id, `details = {"op": "workplace added", "unitId": …, "positionId": …, "primary": true|false}`. Runs under the structure lock. Note: non-primary employments are not checked for overlap with existing ones.
-
-#### `PATCH /api/v1/employments/{id}`
-Closes an open employment on a given date.
-- **Who:** Admin.
-- **Path / query parameters:**
-
-  | name | type | required | meaning |
-  |---|---|---|---|
-  | `id` | int64 (path) | yes | The employment id, as listed in `employments[].id`. |
-- **Request body:** the request is decoded as the employment input, but only `endDate` is used. A body is required: send at least `{}`.
-  ```json
-  { "endDate": "2026-12-31" }
-  ```
-
-  | field | type | required | rules |
-  |---|---|---|---|
-  | `endDate` | string (date) | no | `""`, `null` or omitted means today. Must not be before the employment's `startDate`. Future dates are allowed. |
-  | `unitId`, `positionId`, `startDate`, `isPrimary` | — | — | Ignored. |
-- **Response:** `true`
-- **Errors:**
-
-  | HTTP | code | When |
-  |---|---|---|
-  | 400 | `ERR-VALIDATION` | An `endDate` date error |
-  | 409 | `ERR-CONFLICT` | `"no open workplace with this id, or endDate is before its start"`. Note: this is also the response for an employment id that does not exist (409, not 404) and for an employment that is already closed. |
-- **Side effects:** sets `end_date`. Audit `object_type = "employee"`, `object_id` = the owning employee's id, `details = {"op": "workplace ended", "employmentId": <id>}`. Note: there is no check on the employee's status, and no structure lock is taken.
-
-### Roles
-
-#### `POST /api/v1/employees/{id}/roles`
-Gives a person a role. A scope unit limits a `GIVER` or `HEAD` role to that unit and everything below it. Without a scope, the role covers the whole organisation. The change takes effect on the person's next request, because roles are re-read for every request.
-- **Who:** Admin.
-- **Path / query parameters:**
-
-  | name | type | required | meaning |
-  |---|---|---|---|
-  | `id` | int64 (path) | yes | The employee id. |
-- **Request body:**
-  ```json
-  { "role": "HEAD", "scopeUnitId": 12, "validFrom": "2026-12-01", "validTo": null }
-  ```
-
-  | field | type | required | rules |
-  |---|---|---|---|
-  | `role` | string | yes | `GIVER` \| `EXECUTOR` \| `HEAD` \| `ADMIN`, case-sensitive. |
-  | `scopeUnitId` | int64 \| null | no | Must be an active unit. **Not allowed** for `EXECUTOR` or `ADMIN`. |
-  | `validFrom` | string (date) | no | `""` or `null` means unbounded. |
-  | `validTo` | string (date) | no | `""` or `null` means unbounded. Must not be before `validFrom`. |
-- **Response:** the updated [Employee detail object](#employee-detail-object).
-- **Errors:**
-
-  | HTTP | code | When |
-  |---|---|---|
-  | 400 | `ERR-VALIDATION` | `"role must be GIVER, EXECUTOR, HEAD or ADMIN"` |
-  | 400 | `ERR-VALIDATION` | `"the EXECUTOR role has no scope unit"` or `"the ADMIN role has no scope unit"` |
-  | 400 | `ERR-VALIDATION` | A `validFrom` or `validTo` date error |
-  | 400 | `ERR-VALIDATION` | `"validTo is before validFrom"` |
-  | 404 | `ERR-NOT-FOUND` | No employee has this id. |
-  | 409 | `ERR-CONFLICT` | `"the employee has left"` |
-  | 400 | `ERR-VALIDATION` | `"scopeUnitId: no such active unit"` |
-  | 409 | `ERR-CONFLICT` | `"the employee already has this role with this scope"`: an assignment with the same role and scope already exists and has not expired (`validTo` null or ≥ today). Future-dated assignments count as well. |
-- **Side effects:** inserts a `role_assignment` row with `created_by` = the caller. Audit `object_type = "employee"`, `object_id` = the employee id, `details = {"op": "role added", "role": "<role>", "scopeUnitId": <id or null>}`. Runs under the structure lock.
-
-#### `DELETE /api/v1/role-assignments/{id}`
-Takes a role away by hard-deleting the assignment row. The last active administrator keeps the role.
-- **Who:** Admin.
-- **Path / query parameters:**
-
-  | name | type | required | meaning |
-  |---|---|---|---|
-  | `id` | int64 (path) | yes | The role assignment id, as listed in `roles[].id`. |
-- **Request body:** none.
-- **Response:** `true`
-- **Errors:**
-
-  | HTTP | code | When |
-  |---|---|---|
-  | 404 | `ERR-NOT-FOUND` | No assignment has this id. |
-  | 409 | `MSG-18` | The assignment is `ADMIN`, and once it is removed no `ACTIVE` employee would hold an `ADMIN` assignment that is valid today. Note: this applies even when the assignment being removed is itself expired or not yet valid. |
-- **Side effects:** deletes the row. Audit `object_type = "employee"`, `object_id` = the employee who held the role, `details = {"op": "role removed", "role": "<role>"}`. Runs under the structure lock.
+  Audit `object_type = "employee"`, `details = {"op": "dismissed", "tasksToReassign": <n>}`. Note: role assignments and linked identities are **not** removed, so the person keeps their `role` in the list.
 
 ### Linked sign-in accounts (SSO identities)
+
+These two routes stay in the API but are no longer used by the interface. Linked accounts are created at sign-in by a provider with `auto_link`; urban.uz matches by PINFL and needs no link.
 
 #### `POST /api/v1/employees/{id}/identities`
 Links an account at an outside sign-in provider to this employee.
@@ -2326,7 +2012,9 @@ Removes a linked SSO account by hard-deleting it.
 
 ### Structure import (one-time Excel load)
 
-The starting structure is loaded once from a workbook. The workbook can contain organisation and unit types, positions, organisations and the unit tree. The load is allowed only while **no organisation exists**; after that, the structure is changed through the endpoints above. The whole file is checked first, and every problem is reported with its sheet, row and column. Nothing is written unless the file has no problems, and then everything is written in one transaction.
+The starting structure is loaded once from a workbook. The workbook can contain organisation and unit types, positions, organisations and the unit tree. The load is allowed only while **no organisation exists**. Because the first `POST /org-units` creates the organisation, this means: only on a fresh installation before any unit exists. After that, the structure is changed through the endpoints above. The interface no longer offers the import; a fresh installation normally creates its blocks and bo'lims on the Structure page. The whole file is checked first, and every problem is reported with its sheet, row and column. Nothing is written unless the file has no problems, and then everything is written in one transaction.
+
+> **Note:** the workbook format has not been changed for the two-level model. The import still accepts subordinate organisations with curator units, unit trees deeper than two levels, head positions and staff counts, and it does not create employees or roles. A structure loaded this way may not follow the blok → bo'lim rule, and the units of its subordinate organisations are not listed by `GET /org-units`.
 
 #### `GET /api/v1/structure-import`
 Reports whether the one-time import may still run.
@@ -2984,7 +2672,7 @@ Periodic example (only the differing fields):
 | `basisDocDate` | date/null | no | `YYYY-MM-DD` |
 | `custom` | object | depends | values by custom field code, validated against **active** definitions: required fields must have a value (`""`, `null`, `[]` count as missing); unknown or inactive codes rejected. `TEXT`/`LONG_TEXT` string (length limited per type), `NUMBER` JSON number, `DATE` `YYYY-MM-DD` string, `BOOLEAN` true/false, `SELECT` an active option code, `MULTI_SELECT` array of active option codes (duplicates removed) |
 | `distribution` | string | yes | `MAIN_WITH_CO` or `EQUAL` |
-| `executors` | array | yes | at least one (MSG-01); `employeeId` > 0, no duplicates; every employee `ACTIVE` (MSG-06); count ≤ `task.max_executors` (default 50) |
+| `executors` | array | yes | at least one (MSG-01); `employeeId` > 0, no duplicates; every employee `ACTIVE` (MSG-06) and able to execute, i.e. holding a valid `EXECUTOR` role (user role `EXECUTOR` or `DEPUTY`; a `CONTROLLER` or `ADMIN` is refused); count ≤ `task.max_executors` (default 50) |
 | `executors[].employeeId` | int64 | yes | employee id |
 | `executors[].role` | string | yes | `MAIN_WITH_CO`: exactly one `MAIN`, at least one `CO`, no other role (MSG-02). `EQUAL`: every role `EQUAL` |
 | `recurrence` | string | yes | `ONCE`, `DAILY`, `EVERY_N_DAYS`, `WEEKLY`, `MONTHLY`, `PERMANENT` |
@@ -3030,6 +2718,7 @@ Automatic number: the document type's own template, else the `task.number_templa
 | 400 | `MSG-03` | deadline before today |
 | 400 | `ERR-VALIDATION` | "a task can have at most `<n>` executors" |
 | 400 | `MSG-06` | an executor is not an `ACTIVE` employee (or does not exist) |
+| 400 | `ERR-VALIDATION` | "`<full name>` cannot be an executor": an executor holds no valid `EXECUTOR` role (a nazoratchi or an administrator). With several such people, the first by name is reported. Checked after MSG-06 |
 | 400 | `MSG-05` | manual number already used (also on a concurrent insert) |
 | 400 | `ERR-VALIDATION` | "fileIds: a file does not exist, was uploaded by someone else, or is already attached" |
 
@@ -3302,7 +2991,7 @@ All require **manage** (task visible + `GIVER` role) and return the updated task
 
 "Reason" fields are trimmed, required (`400 MSG-10` when blank) and limited to 20 000 characters (`400 ERR-VALIDATION` "text is longer than 20000 characters"). These checks run before the task is looked up.
 
-**Release and completion** (used by `release`, `executors/{executorId}/release` and an approving `series-decision`): the executor's status becomes `RELEASED` (`released_at` set); history `RELEASED` (`old` `"RESULT_SUBMITTED"`, `new` `"RELEASED"`); notification `NTF-05` to the executor (`{number}`). If no active `MAIN`/`EQUAL` executor remains unreleased, the task is completed: `completedAt` = now, `completedLate` = today is after `dueDate`, `needsReassign` cleared, each active executor's unit is frozen; history `COMPLETED` (`new` `{late}`); `NTF-06` (`{number, late}`) to the giver and all active co-executors; for a recurring instance the next instance is created (see the model above: new number, files and text copied from the series, executors from the series template, `needs_reassign` set if a template executor is no longer active, history `SENT` with actor `null` and `new` `{number, dueDate, seriesId, after: <previous number>}`, `NTF-02` `{number, dueDate}` to the giver and every executor). Only the latest instance continues the series; if the next deadline is after the series `endDate`, the series is set to `STOPPED` instead.
+**Release and completion** (used by `release`, `executors/{executorId}/release` and an approving `series-decision`): the executor's status becomes `RELEASED` (`released_at` set); history `RELEASED` (`old` `"RESULT_SUBMITTED"`, `new` `"RELEASED"`); notification `NTF-05` to the executor (`{number}`). If no active `MAIN`/`EQUAL` executor remains unreleased, the task is completed: `completedAt` = now, `completedLate` = today is after `dueDate`, `needsReassign` cleared, each active executor's unit is frozen; history `COMPLETED` (`new` `{late}`); `NTF-06` (`{number, late}`) to the giver and all active co-executors; for a recurring instance the next instance is created (see the model above: new number, files and text copied from the series, executors from the series template, `needs_reassign` set if a template executor is no longer active (note: the template executors are not checked for the `EXECUTOR` role, so a person who has since become a `CONTROLLER` or `ADMIN` is still put on the next instance, without the flag), history `SENT` with actor `null` and `new` `{number, dueDate, seriesId, after: <previous number>}`, `NTF-02` `{number, dueDate}` to the giver and every executor). Only the latest instance continues the series; if the next deadline is after the series `endDate`, the series is set to `STOPPED` instead.
 
 #### `POST /api/v1/tasks/{id}/release`
 Takes a 1-tur task off control as a whole by releasing its main executor (co-executors are never released, so the task completes).
@@ -3378,7 +3067,7 @@ Takes an executor off the task and puts another employee in the same role. What 
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
-| `employeeId` | int64 | yes | new executor; must be `ACTIVE` (missing/0 → MSG-06) and not already an active executor of the task |
+| `employeeId` | int64 | yes | new executor; must be `ACTIVE` (missing/0 → MSG-06), not already an active executor of the task, and hold a valid `EXECUTOR` role (user role `EXECUTOR` or `DEPUTY`) |
 | `reason` | string | yes | reason rules |
 | `updateSeries` | bool | no | recurring task: future instances get the new person too (ignored for non-series tasks) |
 
@@ -3393,6 +3082,7 @@ Takes an executor off the task and puts another employee in the same role. What 
 | 409 | `ERR-CONFLICT` | "a released executor cannot be replaced" |
 | 400 | `MSG-06` | new employee not active / not found |
 | 400 | `ERR-VALIDATION` | "this employee is already an executor of the task" |
+| 400 | `ERR-VALIDATION` | "`<full name>` cannot be an executor": the new employee holds no valid `EXECUTOR` role |
 
 - **Side effects:** old row removed (`removed_at`, status `REMOVED`, or null for `CO`) and linked to the new row; new row with the same role (status `IN_PROGRESS`, null for `CO`); if the role was `MAIN`, `closedByMain` cleared; `needsReassign` recomputed; with `updateSeries`, the series template's executor is swapped (skipped if the new employee is already in the template); history `EXECUTOR_REPLACED`, `executor` = old row, `old` `{employeeId}`, `new` `{employeeId, executorId}`, `comment` = reason; `NTF-12` to the old employee `{number, removed: true}` and to the new one `{number, role}`. No executor-limit check (the count is unchanged).
 
@@ -3470,7 +3160,7 @@ Adds a person to an open task: a co-executor in 1-tur, an equal executor in 2-tu
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
-| `employeeId` | int64 | yes | `ACTIVE` employee not already an active executor |
+| `employeeId` | int64 | yes | `ACTIVE` employee, not already an active executor, holding a valid `EXECUTOR` role (user role `EXECUTOR` or `DEPUTY`) |
 | `reason` | string | yes | reason rules |
 | `updateSeries` | bool | no | recurring task: add to the series template too |
 
@@ -3483,6 +3173,7 @@ Adds a person to an open task: a co-executor in 1-tur, an equal executor in 2-tu
 | 409 | `ERR-CONFLICT` | "the task is completed; reopen it first" |
 | 400 | `MSG-06` | employee not active / not found |
 | 400 | `ERR-VALIDATION` | "this employee is already an executor of the task" |
+| 400 | `ERR-VALIDATION` | "`<full name>` cannot be an executor": the employee holds no valid `EXECUTOR` role |
 | 400 | `ERR-VALIDATION` | "a task can have at most `<n>` executors" (active executors ≥ `task.max_executors`) |
 | 409 | `ERR-CONFLICT` | "the main executor has closed the task; return the result first" (1-tur, closed by main) |
 
@@ -3705,7 +3396,9 @@ Every figure and every file in this section is computed over the **same filter a
 | `GIVER` with a scope unit | tasks with at least one active executor inside the scope, **plus** tasks they gave (`giver_id` = reader) |
 | `ADMIN` | nothing through this role (only what the person sees as executor/giver/head) |
 
-"Inside the scope" is `edo_unit_in_scope(unit, scope)`: the scope unit itself, any unit below it (closure table), or any unit of a subordinate organisation whose curator unit is the scope or below it. An executor's unit is `coalesce(unit_id_at_close, edo_employee_unit(employee_id))`: the unit stored when the task was closed, otherwise the person's current primary workplace (BR-064). Roles come from `role_assignment` rows valid today.
+In user roles (see [1.8 Roles](#18-roles)): a `CONTROLLER` is an unscoped `GIVER` and sees every task; a `DEPUTY` holds `HEAD` scoped to their own unit and sees their own tasks plus every task with an active executor in that unit or below it (for a deputy placed in a block, all its bo'lims); an `EXECUTOR` sees their own tasks; an `ADMIN` sees none. Scoped `GIVER` rows and unscoped `HEAD` rows are no longer created, but the rules above still apply to any that remain.
+
+"Inside the scope" is `edo_unit_in_scope(unit, scope)`: the scope unit itself or any unit below it (closure table). Since migration 00012 there is no curated-organisation branch: former subordinate organisations are bo'lims of a block. An executor's unit is `coalesce(unit_id_at_close, edo_employee_unit(employee_id))`: the unit stored when the task was closed, otherwise the person's current primary workplace (BR-064). Roles come from `role_assignment` rows valid today.
 
 **Which executors in breakdowns (`access.ExecutorInView`)** — applied per task–executor pair:
 
@@ -3745,7 +3438,7 @@ Parsed by `task.FilterFromQuery` for every endpoint in this section and validate
 | `docType` | int64 | document type (reference item id) | malformed or `0` = ignored |
 | `taskType` | int64 | task type (reference item id) | malformed or `0` = ignored |
 | `form` | int64 | task form (reference item id) | malformed or `0` = ignored |
-| `unitId` | int64 | tasks with an active executor whose unit is inside this unit's scope (`edo_unit_in_scope`, so subordinate curated organisations count) | malformed or `0` = ignored |
+| `unitId` | int64 | tasks with an active executor whose unit is inside this unit's scope (`edo_unit_in_scope`: the unit and, for a block, its bo'lims) | malformed or `0` = ignored |
 | `executorId` | int64 | tasks where this employee is an active executor | malformed or `0` = ignored |
 | `giverId` | int64 | tasks given by this employee | malformed or `0` = ignored |
 | `responsible` | bool | with `true`, `unitId` and `executorId` match only `MAIN`/`EQUAL` executors | only the literal `true` enables |
@@ -3884,7 +3577,7 @@ Note: the service comment says "limit 0 means all" (internally 1000), but over H
 - **Errors:** [common errors](#common-errors).
 
 #### `GET /api/v1/dashboard/overview`
-The main table of the home page («Общие показатели»): task–executor pairs by vertical and unit (`view=units`) or by executor, paged (`view=executors`).
+The main table of the home page («Общие показатели»): task–executor pairs by block and bo'lim (`view=units`) or by executor, paged (`view=executors`).
 
 - **Who:** any signed-in user; tasks limited by `TaskCondition`, pairs by `ExecutorInView` (a deputy sees only his own vertical's people and units; e.g. in the test, head A's total is 4 and head B's is 3 out of 7).
 - **Query parameters:**
@@ -3936,7 +3629,7 @@ There is no `percent` and no `doneLate` in `Cells`.
   "groups": [
     {
       "unitId": 2,
-      "label": "Deputy A vertical",
+      "label": "Raisning birinchi o'rinbosari",
       "headName": "Heada",
       "cells": { "total": 4, "done": 3, "inProgress": 1, "today": 0, "near": 1, "overdue": 0, "byDocType": { "10": 4 }, "byForm": { "31": 4 } },
       "rows": [
@@ -3952,13 +3645,13 @@ There is no `percent` and no `doneLate` in `Cells`.
     },
     {
       "unitId": 3,
-      "label": "Deputy B vertical",
+      "label": "Rais o'rinbosari (B)",
       "headName": null,
       "cells": { "total": 3, "done": 0, "inProgress": 2, "today": 1, "near": 0, "overdue": 1, "byDocType": { "10": 3 }, "byForm": { "31": 3 } },
       "rows": [
         { "kind": "unit", "unitId": 6, "label": "Department B", "external": false, "people": [ { "id": 43, "fullName": "Saidov" } ],
           "cells": { "total": 2, "done": 0, "inProgress": 2, "today": 1, "near": 0, "overdue": 0, "byDocType": { "10": 2 }, "byForm": { "31": 2 } } },
-        { "kind": "unit", "unitId": 90, "label": "Kadastr agentligi", "external": true, "people": [ { "id": 44, "fullName": "Qodirov" } ],
+        { "kind": "unit", "unitId": 90, "label": "Kadastr agentligi", "external": false, "people": [ { "id": 44, "fullName": "Qodirov" } ],
           "cells": { "total": 1, "done": 0, "inProgress": 0, "today": 0, "near": 0, "overdue": 1, "byDocType": { "10": 1 }, "byForm": { "31": 1 } } }
       ]
     }
@@ -3974,18 +3667,18 @@ There is no `percent` and no `doneLate` in `Cells`.
 | `columns.docTypes` | **all active** `DOC_TYPE` reference items (whether or not they have counts), ordered by `sort_order`, `id`; `label` in request language with `uz` fallback |
 | `columns.forms` | all active `TASK_FORM` items; codes `TAQDIMOT`, `AXBOROT`, `HISOBOT`, `AMALIY` first in that order, then the rest by `sort_order`, `id` |
 | `total` | `Cells` over all pairs |
-| `groups[]` | one group per unit directly under a root unit of the main organisation (a "vertical"), ordered by root `sort_order`/id then unit `sort_order`/id; then one group per root unit of the main organisation (holding only its own people). Groups with no rows are omitted |
+| `groups[]` | one group per **block** (a top unit of the organisation), ordered by `sort_order`, id. Groups with no rows are omitted |
 | `groups[].unitId`, `label` | the group's unit and its name |
-| `groups[].headName` | an active employee whose current unit is the group's unit and who has a `HEAD` role assignment valid today (preferring one whose scope is exactly this unit, then by name, id); `null` when none |
+| `groups[].headName` | an active employee whose current unit is the block and who has a `HEAD` role assignment valid today, in practice the `DEPUTY` placed in the block (preferring one whose scope is exactly this unit, then by name, id); `null` when none |
 | `groups[].cells` | sum of the group's rows |
-| `rows[].kind` | `direct` = people whose pair unit is exactly the group's unit (always first; `label` omitted); `unit` = a sub-unit of the group's unit, or a root unit of a subordinate organisation curated by the group's unit, with everything in its scope (`edo_unit_in_scope`) |
+| `rows[].kind` | `direct` = people whose pair unit is exactly the block (always first; `label` omitted); `unit` = a bo'lim of the block, with everything in its scope (`edo_unit_in_scope`) |
 | `rows[].unitId` | the row's unit (for `direct`, the group's own unit) |
 | `rows[].label` | unit name; omitted (`omitempty`) for `direct` rows |
-| `rows[].external` | `true` for a subordinate organisation's row |
+| `rows[].external` | always `false`. Kept for older clients: former subordinate organisations are now ordinary bo'lims |
 | `rows[].people` | distinct executors counted in the row, by their pair count descending, then name, then id |
-| `rows[].cells` | `Cells` over the row's pairs. Rows with `total = 0` are omitted. Sub-unit rows come before curated-organisation rows, each by `sort_order`, id |
+| `rows[].cells` | `Cells` over the row's pairs. Rows with `total = 0` are omitted. Bo'lim rows are ordered by `sort_order`, id |
 
-Note: `total` counts every pair, but a pair appears in a group only if its unit is the group unit, inside a sub-unit row, or inside a curated-organisation row of a vertical. Pairs whose executor has no unit, or whose unit lies outside that layout (e.g. a subordinate organisation curated directly by a root unit, or a unit nested in a root unit other than via a vertical), count in `total` but in no group. The test asserts that groups add up to `total` only for its fixture.
+Note: `total` counts every pair, but a pair appears in a group only if its unit is a block or inside a bo'lim. Pairs whose executor has no unit, or whose unit lies outside the tree (for example a unit of a former subordinate organisation that the migration did not fold), count in `total` but in no group.
 
 - **Response, `view=executors`** (`groups` is `[]`, `executors` is set; `columns` and `total` as above):
 
@@ -4015,7 +3708,7 @@ Note: `total` counts every pair, but a pair appears in a group only if its unit 
 |---|---|
 | `executors.items` | one item per executor with at least one visible pair, ordered by `cells.total` descending, then `fullName`, then `employeeId`; the slice `[page × size, page × size + size)` |
 | `items[].unitName` | name of the executor's **current** primary unit; `null` when none |
-| `items[].external` | `true` when that current unit belongs to an organisation other than the main one (the one with no parent); `false` when there is no current unit |
+| `items[].external` | `true` when that current unit belongs to an organisation other than the one organisation (the one with no parent); `false` when there is no current unit. After migration 00012 it is always `false` |
 | `items[].cells` | `Cells` over the executor's pairs |
 | `executors.total` | number of executors (all pages) |
 
@@ -4030,14 +3723,14 @@ Paging is inside `data.executors`; the envelope's `paging`/`totalCount` are not 
 | 500 | `ERR-INTERNAL` | unexpected error |
 
 #### `GET /api/v1/dashboard/by-unit`
-Opens one level of the organisation structure with each unit's tasks by state, plus the people working directly in the opened unit (FR-038, BR-090).
+Opens one level of the structure (the blocks, or the bo'lims of one block) with each unit's tasks by state, plus the people working directly in the opened unit (FR-038, BR-090).
 
 - **Who:** any signed-in user; tasks limited by `TaskCondition`, executors/units by `ExecutorInView`.
 - **Query parameters:**
 
 | Name | Type | Required | Meaning | Allowed values |
 |---|---|---|---|---|
-| `parentId` | int64 | no | unit to open | absent, `0` or non-numeric → top level: root unit(s) of the main organisation. Otherwise: units whose parent is `parentId`, plus the root unit of every subordinate organisation whose curator unit is `parentId`. A non-existent id gives empty arrays, not 404 |
+| `parentId` | int64 | no | unit to open | absent, `0` or non-numeric → top level: the blocks. Otherwise: the bo'lims whose parent is `parentId`. A non-existent id gives empty arrays, not 404 |
 | all [shared filter parameters](#shared-filter-parameters) | — | no | narrow the tasks | see table above |
 
 - **Response:**
@@ -4061,7 +3754,7 @@ Opens one level of the organisation structure with each unit's tasks by state, p
     {
       "employeeId": 42,
       "fullName": "Karimov Anvar",
-      "unitName": "Deputy A vertical",
+      "unitName": "Raisning birinchi o'rinbosari",
       "total": 3,
       "done": 2,
       "doneLate": 0,
@@ -4075,10 +3768,10 @@ Opens one level of the organisation structure with each unit's tasks by state, p
 
 | Field | Meaning |
 |---|---|
-| `units[]` | child units (see `parentId`) that have at least one counted pair; units with no tasks are omitted. Ordered by organisation id, `sort_order`, id |
+| `units[]` | child units (see `parentId`) that have at least one counted pair; units with no tasks are omitted. Ordered by `sort_order`, id |
 | `units[].label` | unit name, request language with `uz` fallback |
-| `units[].hasChildren` | the unit has sub-units **or** curates a subordinate organisation |
-| `units[].total` … `percent` | **distinct tasks** having at least one visible main/equal executor whose unit is inside this unit's scope (sub-units and curated organisations included); a task counts once per unit however many of its people work there. States are task-level |
+| `units[].hasChildren` | the unit has bo'lims (a block with at least one, active or not) |
+| `units[].total` … `percent` | **distinct tasks** having at least one visible main/equal executor whose unit is inside this unit's scope (for a block, its bo'lims included); a task counts once per unit however many of its people work there. States are task-level |
 | `people[]` | only when `parentId ≠ 0` (always `[]` at top level): visible main/equal executors whose pair unit is **exactly** `parentId`, ordered by task count descending, then name |
 | `people[].unitName` | the name of the opened unit `parentId` (not the person's current unit) |
 | `people[].total` … `percent` | distinct tasks of that person (in that unit), by task status |
@@ -4151,7 +3844,7 @@ The svod (summary) report for the Chairman: tasks grouped by one or two fields, 
 |---|---|
 | `executor` | executor's full name |
 | `unit` | name of the executor's unit (at close, else current) |
-| `organization` | name of the organisation of that unit |
+| `organization` | name of the organisation of that unit. Since the structure is one organisation, this gives a single row unless some executor's unit still belongs to a former subordinate organisation; group by `unit` for blocks and bo'lims |
 | `docType` / `taskType` / `form` | reference item name |
 | `status` | task status translated (`ST-*`) |
 | `month` | month of the task's **due date**, `MM.YYYY` |
@@ -4235,7 +3928,7 @@ The same svod as `GET /reports/svod`, laid out for printing on A4.
 
 ## Endpoint index
 
-108 endpoints.
+98 endpoints.
 
 | Method | Path | Section |
 |---|---|---|
@@ -4281,17 +3974,11 @@ The same svod as `GET /reports/svod`, laid out for printing on A4.
 | GET | `/api/v1/audit-log/actions` | [Authentication, settings and supporting endpoints](#get-apiv1audit-logactions) |
 | GET | `/healthz` | [Authentication, settings and supporting endpoints](#get-healthz) |
 | GET | `/api/v1/organizations` | [Organisation structure](#get-apiv1organizations) |
-| POST | `/api/v1/organizations` | [Organisation structure](#post-apiv1organizations) |
-| PATCH | `/api/v1/organizations/{id}` | [Organisation structure](#patch-apiv1organizationsid) |
 | GET | `/api/v1/org-units` | [Organisation structure](#get-apiv1org-units) |
 | POST | `/api/v1/org-units` | [Organisation structure](#post-apiv1org-units) |
 | PATCH | `/api/v1/org-units/{id}` | [Organisation structure](#patch-apiv1org-unitsid) |
 | POST | `/api/v1/org-units/{id}/move` | [Organisation structure](#post-apiv1org-unitsidmove) |
 | GET | `/api/v1/org-units/{id}/employees` | [Organisation structure](#get-apiv1org-unitsidemployees) |
-| GET | `/api/v1/positions` | [Organisation structure](#get-apiv1positions) |
-| POST | `/api/v1/positions` | [Organisation structure](#post-apiv1positions) |
-| PATCH | `/api/v1/positions/{id}` | [Organisation structure](#patch-apiv1positionsid) |
-| DELETE | `/api/v1/positions/{id}` | [Organisation structure](#delete-apiv1positionsid) |
 | GET | `/api/v1/employees` | [Organisation structure](#get-apiv1employees) |
 | POST | `/api/v1/employees` | [Organisation structure](#post-apiv1employees) |
 | GET | `/api/v1/employees/{id}` | [Organisation structure](#get-apiv1employeesid) |
@@ -4299,10 +3986,6 @@ The same svod as `GET /reports/svod`, laid out for printing on A4.
 | POST | `/api/v1/employees/{id}/password` | [Organisation structure](#post-apiv1employeesidpassword) |
 | POST | `/api/v1/employees/{id}/sessions/revoke` | [Organisation structure](#post-apiv1employeesidsessionsrevoke) |
 | POST | `/api/v1/employees/{id}/dismiss` | [Organisation structure](#post-apiv1employeesiddismiss) |
-| POST | `/api/v1/employees/{id}/employments` | [Organisation structure](#post-apiv1employeesidemployments) |
-| PATCH | `/api/v1/employments/{id}` | [Organisation structure](#patch-apiv1employmentsid) |
-| POST | `/api/v1/employees/{id}/roles` | [Organisation structure](#post-apiv1employeesidroles) |
-| DELETE | `/api/v1/role-assignments/{id}` | [Organisation structure](#delete-apiv1role-assignmentsid) |
 | POST | `/api/v1/employees/{id}/identities` | [Organisation structure](#post-apiv1employeesididentities) |
 | DELETE | `/api/v1/identities/{id}` | [Organisation structure](#delete-apiv1identitiesid) |
 | GET | `/api/v1/structure-import` | [Organisation structure](#get-apiv1structure-import) |
