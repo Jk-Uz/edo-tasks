@@ -487,6 +487,7 @@
       "noPinfl": "Не может войти через SSO",
       "noUnit": "Подразделение не указано",
       "pinflHint": "14 цифр",
+      "roles": "Роли",
       "roleFromUrban": "Роль назначается в urban.uz и меняется там",
       "roleFromUrbanShort": "Роль: urban.uz"
     },

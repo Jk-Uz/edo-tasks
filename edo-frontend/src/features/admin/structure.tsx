@@ -222,7 +222,7 @@ export function StructurePage() {
   )
 }
 
-type Member = { id: number; fullName: string; role?: UserRole | null; phone?: string | null }
+type Member = { id: number; fullName: string; userRoles?: UserRole[]; phone?: string | null }
 
 /** The people whose primary workplace is the unit itself. */
 function Members({ unit, onClose }: { unit: Unit; onClose: () => void }) {
@@ -245,7 +245,13 @@ function Members({ unit, onClose }: { unit: Unit; onClose: () => void }) {
                       {p.fullName}
                     </Link>
                   </td>
-                  <td>{p.role ? <Pill tone="neutral">{t(`userRole.${p.role}`)}</Pill> : null}</td>
+                  <td>
+                    {p.userRoles?.map((r) => (
+                      <Pill key={r} tone="neutral">
+                        {t(`userRole.${r}`)}
+                      </Pill>
+                    ))}
+                  </td>
                   <td className="num">{p.phone}</td>
                 </tr>
               ))}

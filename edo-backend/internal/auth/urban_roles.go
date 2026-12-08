@@ -1,21 +1,23 @@
 package auth
 
-// Roles from urban.uz. The SSO administrator gives a person one of the EDO roles in user-api;
-// at sign-in the role is copied into role_assignment, because pickers, the dashboard, the
-// background jobs and the executor checks all read roles from there.
+// Roles from urban.uz. The SSO administrator gives a person EDO roles in user-api; at sign-in
+// they are copied into role_assignment, because pickers, the dashboard, the background jobs
+// and the executor checks all read roles from there.
 //
 //	EDO_ADMIN            → ADMIN
 //	EDO_NAZORATCHI       → GIVER                          (CONTROLLER in the staff form)
 //	EDO_RAIS_ORINBOSARI  → EXECUTOR + HEAD of their bo'lim (DEPUTY)
 //	EDO_IJROCHI          → EXECUTOR
 //
-// With several EDO roles the strongest wins (in the order above). An account with no EDO role
-// leaves the role set in EDO as it is, and the staff form may change it again.
+// A person may hold several of them at once (say, nazoratchi and ijrochi): every EDO role of
+// the account is copied. An account with no EDO role leaves the roles set in EDO as they are,
+// and the staff form may change them again.
 
 import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -75,62 +77,153 @@ func (r *urbanRoles) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// edoRole picks the EDO user role from the account's roles; "" when it has none of them.
-func (r urbanRoles) edoRole() string {
-	for _, m := range UrbanRoleCodes {
-		for _, c := range r {
-			c = strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(c)), "ROLE_")
+// edoRoles lists the EDO user roles of the account, strongest first; empty when it has none.
+// A deputy executes anyway, so EXECUTOR is left out next to DEPUTY (as in the staff form).
+func (r urbanRoles) edoRoles() []string {
+	have := map[string]bool{}
+	for _, c := range r {
+		c = strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(c)), "ROLE_")
+		for _, m := range UrbanRoleCodes {
 			if c == m.Code {
-				return m.Role
+				have[m.Role] = true
 			}
 		}
 	}
-	return ""
+	if have[userDeputy] {
+		delete(have, userExecutor)
+	}
+	var out []string
+	for _, m := range UrbanRoleCodes {
+		if have[m.Role] {
+			out = append(out, m.Role)
+		}
+	}
+	return out
 }
 
-// currentUserRole is org's userRoleExpr: the strongest role valid today.
-const currentUserRole = `(select case when bool_or(r.role = 'ADMIN') then 'ADMIN'
-                                     when bool_or(r.role = 'GIVER') then 'CONTROLLER'
-                                     when bool_or(r.role = 'HEAD') then 'DEPUTY'
-                                     when bool_or(r.role = 'EXECUTOR') then 'EXECUTOR' end
-                           from role_assignment r where r.employee_id = p.id
-                            and (r.valid_from is null or r.valid_from <= edo_today())
-                            and (r.valid_to is null or r.valid_to >= edo_today()))`
+type roleRow struct {
+	role  string
+	scope *int64
+}
 
-// syncUrbanRole brings the person's role in line with their urban.uz account. It runs when
+func (r roleRow) key() string {
+	if r.scope == nil {
+		return r.role
+	}
+	return r.role + ":" + strconv.FormatInt(*r.scope, 10)
+}
+
+// rowsFor gives the role_assignment rows of a set of user roles; a deputy heads unit.
+func rowsFor(roles []string, unit *int64) []roleRow {
+	var rows []roleRow
+	executor := false
+	for _, r := range roles {
+		switch r {
+		case userAdmin:
+			rows = append(rows, roleRow{"ADMIN", nil})
+		case userController:
+			rows = append(rows, roleRow{"GIVER", nil})
+		case userDeputy:
+			if unit != nil {
+				rows = append(rows, roleRow{"HEAD", unit})
+			}
+			executor = true
+		case userExecutor:
+			executor = true
+		}
+	}
+	if executor {
+		rows = append(rows, roleRow{"EXECUTOR", nil})
+	}
+	return rows
+}
+
+// userRolesOf names the rows as user roles, strongest first (DEPUTY covers EXECUTOR).
+func userRolesOf(rows []roleRow) []string {
+	have := map[string]bool{}
+	for _, r := range rows {
+		have[r.role] = true
+	}
+	var out []string
+	for _, m := range []struct{ row, role string }{{"ADMIN", userAdmin}, {"GIVER", userController}, {"HEAD", userDeputy}, {"EXECUTOR", userExecutor}} {
+		if have[m.row] && !(m.row == "EXECUTOR" && have["HEAD"]) {
+			out = append(out, m.role)
+		}
+	}
+	return out
+}
+
+func sameRows(a, b []roleRow) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	keys := map[string]int{}
+	for _, r := range a {
+		keys[r.key()]++
+	}
+	for _, r := range b {
+		if keys[r.key()] == 0 {
+			return false
+		}
+		keys[r.key()]--
+	}
+	return true
+}
+
+func hasRow(rows []roleRow, role string) bool {
+	for _, r := range rows {
+		if r.role == role {
+			return true
+		}
+	}
+	return false
+}
+
+// syncUrbanRole brings the person's roles in line with their urban.uz account. It runs when
 // the account is fetched from user-api (not on every request), and changes nothing when the
-// role already matches.
-func (s *Service) syncUrbanRole(ctx context.Context, employeeID int64, roles urbanRoles) error {
-	want := roles.edoRole()
-	var from *string
+// roles already match.
+func (s *Service) syncUrbanRole(ctx context.Context, employeeID int64, account urbanRoles) error {
+	want := account.edoRoles()
+	var from []string
 	changed := false
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		var source *string
 		var unit *int64
 		if err := tx.QueryRow(ctx,
-			`select p.role_source, `+currentUserRole+`,
+			`select p.role_source,
 			        (select unit_id from employment w where w.employee_id = p.id and w.is_primary and w.end_date is null)
-			   from employee p where p.id = $1`, employeeID).Scan(&source, &from, &unit); err != nil {
+			   from employee p where p.id = $1`, employeeID).Scan(&source, &unit); err != nil {
 			return err
 		}
-		if want == "" {
-			// No EDO role in the SSO: the role set in EDO stays, and EDO may change it again.
+		if len(want) == 0 {
+			// No EDO role in the SSO: the roles set in EDO stay, and EDO may change them again.
 			if source != nil {
 				_, err := tx.Exec(ctx, `update employee set role_source = null, updated_at = now() where id = $1`, employeeID)
 				return err
 			}
 			return nil
 		}
-		sameScope := true
-		if want == userDeputy && from != nil && *from == userDeputy {
-			// A deputy heads their own bo'lim; after a move the scope follows.
-			if err := tx.QueryRow(ctx,
-				`select exists (select 1 from role_assignment where employee_id = $1 and role = 'HEAD' and scope_unit_id is not distinct from $2)`,
-				employeeID, unit).Scan(&sameScope); err != nil {
-				return err
-			}
+		rows, err := tx.Query(ctx,
+			`select role, scope_unit_id from role_assignment
+			  where employee_id = $1
+			    and (valid_from is null or valid_from <= edo_today())
+			    and (valid_to is null or valid_to >= edo_today())`, employeeID)
+		if err != nil {
+			return err
 		}
-		if from != nil && *from == want && sameScope {
+		current, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (roleRow, error) {
+			var x roleRow
+			return x, r.Scan(&x.role, &x.scope)
+		})
+		if err != nil {
+			return err
+		}
+		from = userRolesOf(current)
+		if slices.Contains(want, userDeputy) && unit == nil {
+			slog.WarnContext(ctx, "urban sso deputy without a bo'lim: not head of any unit", "employee", employeeID)
+		}
+		target := rowsFor(want, unit) // a deputy heads their own bo'lim; after a move the scope follows
+		if sameRows(current, target) {
 			if source == nil || *source != RoleSourceUrban {
 				_, err := tx.Exec(ctx, `update employee set role_source = $2, updated_at = now() where id = $1`, employeeID, RoleSourceUrban)
 				return err
@@ -142,7 +235,8 @@ func (s *Service) syncUrbanRole(ctx context.Context, employeeID int64, roles urb
 		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('edo.org.structure'))`); err != nil {
 			return err
 		}
-		if from != nil && *from == userAdmin {
+		wantAdmin := slices.Contains(want, userAdmin)
+		if hasRow(current, "ADMIN") && !wantAdmin {
 			var others int
 			if err := tx.QueryRow(ctx,
 				`select count(distinct r.employee_id)
@@ -153,42 +247,22 @@ func (s *Service) syncUrbanRole(ctx context.Context, employeeID int64, roles urb
 				return err
 			}
 			if others == 0 {
-				slog.WarnContext(ctx, "urban sso role not applied: the last administrator", "employee", employeeID, "role", want)
+				slog.WarnContext(ctx, "urban sso roles not applied: the last administrator", "employee", employeeID, "roles", want)
 				return nil
 			}
 		}
 
-		type row struct {
-			role  string
-			scope *int64
-		}
-		var rows []row
-		switch want {
-		case userAdmin:
-			rows = []row{{"ADMIN", nil}}
-		case userController:
-			rows = []row{{"GIVER", nil}}
-		case userDeputy:
-			rows = []row{{"EXECUTOR", nil}}
-			if unit != nil {
-				rows = append(rows, row{"HEAD", unit})
-			} else {
-				slog.WarnContext(ctx, "urban sso deputy without a bo'lim: executor only", "employee", employeeID)
-			}
-		case userExecutor:
-			rows = []row{{"EXECUTOR", nil}}
-		}
 		if _, err := tx.Exec(ctx, `delete from role_assignment where employee_id = $1`, employeeID); err != nil {
 			return err
 		}
-		for _, r := range rows {
+		for _, r := range target {
 			if _, err := tx.Exec(ctx,
 				`insert into role_assignment (employee_id, role, scope_unit_id) values ($1, $2, $3)`,
 				employeeID, r.role, r.scope); err != nil {
 				return err
 			}
 		}
-		if want != userAdmin {
+		if !wantAdmin {
 			// Only administrators sign in with a password, and only they keep a login of their own.
 			if _, err := tx.Exec(ctx,
 				`update employee e set password_hash = null,
@@ -198,7 +272,7 @@ func (s *Service) syncUrbanRole(ctx context.Context, employeeID int64, roles urb
 				return err
 			}
 		}
-		if (want == userAdmin || want == userController) && (from == nil || (*from != userAdmin && *from != userController)) {
+		if hasRow(current, "EXECUTOR") && !hasRow(target, "EXECUTOR") {
 			// They no longer do tasks: the givers of their open tasks are asked to reassign them.
 			if _, err := tx.Exec(ctx,
 				`with flagged as (
@@ -224,10 +298,7 @@ func (s *Service) syncUrbanRole(ctx context.Context, employeeID int64, roles urb
 		return err
 	}
 	if changed {
-		details := map[string]any{"role": want, "source": UrbanProviderCode}
-		if from != nil {
-			details["from"] = *from
-		}
+		details := map[string]any{"role": want[0], "roles": want, "source": UrbanProviderCode, "from": from}
 		s.audit.Write(ctx, history.Entry{ActorID: &employeeID, Action: history.ActionOrgChanged,
 			ObjectType: "employee", ObjectID: strconv.FormatInt(employeeID, 10), Details: details})
 	}

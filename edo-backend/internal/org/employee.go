@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -42,6 +43,42 @@ func validUserRole(r string) bool {
 	return r == UserAdmin || r == UserController || r == UserDeputy || r == UserExecutor
 }
 
+// userRoleOrder is the precedence of the roles, strongest first.
+var userRoleOrder = []string{UserAdmin, UserController, UserDeputy, UserExecutor}
+
+// normalizeUserRoles checks a set of roles a person holds together and puts it in canonical
+// form: no repeats, strongest first, and EXECUTOR left out next to DEPUTY (a deputy executes
+// anyway). The set must not be empty.
+func normalizeUserRoles(in []string) ([]string, error) {
+	seen := map[string]bool{}
+	for _, r := range in {
+		if !validUserRole(r) {
+			return nil, httpx.Invalid("role must be ADMIN, CONTROLLER, DEPUTY or EXECUTOR")
+		}
+		seen[r] = true
+	}
+	if len(seen) == 0 {
+		return nil, httpx.Invalid("userRoles must have at least one role")
+	}
+	if seen[UserDeputy] {
+		delete(seen, UserExecutor)
+	}
+	out := make([]string, 0, len(seen))
+	for _, r := range userRoleOrder {
+		if seen[r] {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func hasRole(roles []string, r string) bool { return slices.Contains(roles, r) }
+
+// canExecute: the roles let the person be given tasks.
+func canExecute(roles []string) bool {
+	return hasRole(roles, UserDeputy) || hasRole(roles, UserExecutor)
+}
+
 // validNow is a condition on role_assignment r: valid today.
 const validNow = `(r.valid_from is null or r.valid_from <= edo_today()) and (r.valid_to is null or r.valid_to >= edo_today())`
 
@@ -50,6 +87,16 @@ const userRoleExpr = `(select case when bool_or(r.role = 'ADMIN') then 'ADMIN'
                                    when bool_or(r.role = 'GIVER') then 'CONTROLLER'
                                    when bool_or(r.role = 'HEAD') then 'DEPUTY'
                                    when bool_or(r.role = 'EXECUTOR') then 'EXECUTOR' end
+                         from role_assignment r where r.employee_id = p.id and ` + validNow + `)`
+
+// userRolesExpr lists every interface role employee p holds, strongest first, in the
+// canonical form of normalizeUserRoles (a deputy is not also listed as an executor).
+const userRolesExpr = `(select array_remove(array[
+                            case when bool_or(r.role = 'ADMIN') then 'ADMIN' end,
+                            case when bool_or(r.role = 'GIVER') then 'CONTROLLER' end,
+                            case when bool_or(r.role = 'HEAD') then 'DEPUTY' end,
+                            case when bool_or(r.role = 'EXECUTOR') and not coalesce(bool_or(r.role = 'HEAD'), false) then 'EXECUTOR' end
+                          ]::text[], null)
                          from role_assignment r where r.employee_id = p.id and ` + validNow + `)`
 
 type Employee struct {
@@ -68,8 +115,11 @@ type Employee struct {
 	UnitName  *string `json:"unitName"`
 	BlockID   *int64  `json:"blockId"`
 	BlockName *string `json:"blockName"`
-	// Role: ADMIN | CONTROLLER | DEPUTY | EXECUTOR, or null for a person with no role.
+	// Role: the strongest of UserRoles (ADMIN > CONTROLLER > DEPUTY > EXECUTOR), or null for a
+	// person with no role.
 	Role *string `json:"role"`
+	// UserRoles: every role the person holds, strongest first; [] for a person with no role.
+	UserRoles []string `json:"userRoles"`
 	// RoleSource: "URBAN" when the role comes from the person's urban.uz account (EDO_* roles,
 	// copied at sign-in) and cannot be changed here; null when it is set in EDO.
 	RoleSource *string `json:"roleSource"`
@@ -80,8 +130,11 @@ type EmployeeInput struct {
 	FullName *string `json:"fullName"`
 	Phone    *string `json:"phone"`
 	PINFL    *string `json:"pinfl"`
-	Role     *string `json:"role"`
-	UnitID   *int64  `json:"unitId"`
+	// UserRoles: the roles the person holds together. Role, a single role, is still accepted
+	// and means [Role]; when both are sent, UserRoles wins.
+	Role      *string   `json:"role"`
+	UserRoles *[]string `json:"userRoles"`
+	UnitID    *int64    `json:"unitId"`
 }
 
 type Employment struct {
@@ -124,7 +177,7 @@ const employeeSelect = `
 select p.id, p.full_name, p.login, p.email, p.phone, p.pinfl, p.locale, p.status, p.password_hash is not null,
        w.unit_id, coalesce(nullif(u.name ->> $1, ''), u.name ->> 'uz'),
        b.id, coalesce(nullif(b.name ->> $1, ''), b.name ->> 'uz'),
-       ` + userRoleExpr + `, p.role_source
+       ` + userRoleExpr + `, ` + userRolesExpr + `, p.role_source
   from employee p
   left join employment w on w.employee_id = p.id and w.is_primary and w.start_date <= edo_today() and (w.end_date is null or w.end_date >= edo_today())
   left join org_unit u on u.id = w.unit_id
@@ -134,7 +187,7 @@ select p.id, p.full_name, p.login, p.email, p.phone, p.pinfl, p.locale, p.status
 func scanEmployee(row pgx.Row) (*Employee, error) {
 	e := &Employee{}
 	err := row.Scan(&e.ID, &e.FullName, &e.Login, &e.Email, &e.Phone, &e.PINFL, &e.Locale, &e.Status, &e.HasPassword,
-		&e.UnitID, &e.UnitName, &e.BlockID, &e.BlockName, &e.Role, &e.RoleSource)
+		&e.UnitID, &e.UnitName, &e.BlockID, &e.BlockName, &e.Role, &e.UserRoles, &e.RoleSource)
 	return e, err
 }
 
@@ -185,7 +238,7 @@ func employeeWhere(f EmployeeFilter, args []any) (string, []any) {
 		conds = append(conds, "p.status = "+add(f.Status))
 	}
 	if f.Role != "" {
-		conds = append(conds, userRoleExpr+" = "+add(f.Role))
+		conds = append(conds, add(f.Role)+"::text = any("+userRolesExpr+"::text[])")
 	}
 	if f.Executors {
 		conds = append(conds, executorCond)
@@ -314,8 +367,18 @@ func checkEmployeeFields(in *EmployeeInput) error {
 		}
 		in.PINFL = &p
 	}
-	if in.Role != nil && !validUserRole(*in.Role) {
-		return httpx.Invalid("role must be ADMIN, CONTROLLER, DEPUTY or EXECUTOR")
+	switch {
+	case in.UserRoles != nil:
+		roles, err := normalizeUserRoles(*in.UserRoles)
+		if err != nil {
+			return err
+		}
+		in.UserRoles = &roles
+	case in.Role != nil:
+		if !validUserRole(*in.Role) {
+			return httpx.Invalid("role must be ADMIN, CONTROLLER, DEPUTY or EXECUTOR")
+		}
+		in.UserRoles = &[]string{*in.Role}
 	}
 	return nil
 }
@@ -363,34 +426,42 @@ func xodim(ctx context.Context, tx pgx.Tx) (int64, error) {
 	return id, err
 }
 
-// setUserRole replaces the person's role rows with those of role; a deputy's HEAD scope is unitID.
-func setUserRole(ctx context.Context, tx pgx.Tx, actor, employeeID int64, role string, unitID *int64) error {
+// setUserRoles replaces the person's role rows with those of roles; a deputy's HEAD scope is
+// unitID. Someone who is not an administrator loses any password.
+func setUserRoles(ctx context.Context, tx pgx.Tx, actor, employeeID int64, roles []string, unitID *int64) error {
 	if _, err := tx.Exec(ctx, `delete from role_assignment where employee_id = $1`, employeeID); err != nil {
 		return err
+	}
+	if !hasRole(roles, UserAdmin) {
+		// Only administrators sign in with a password (docs/employee-roles-spec.md).
+		if _, err := tx.Exec(ctx, `update employee set password_hash = null where id = $1`, employeeID); err != nil {
+			return err
+		}
 	}
 	type row struct {
 		role  string
 		scope *int64
 	}
 	var rows []row
-	if role != UserAdmin {
-		// Only administrators sign in with a password (docs/employee-roles-spec.md).
-		if _, err := tx.Exec(ctx, `update employee set password_hash = null where id = $1`, employeeID); err != nil {
-			return err
+	executor := false
+	for _, r := range roles {
+		switch r {
+		case UserAdmin:
+			rows = append(rows, row{"ADMIN", nil})
+		case UserController:
+			rows = append(rows, row{"GIVER", nil})
+		case UserDeputy:
+			if unitID == nil {
+				return httpx.Invalid("unitId is required")
+			}
+			rows = append(rows, row{"HEAD", unitID})
+			executor = true
+		case UserExecutor:
+			executor = true
 		}
 	}
-	switch role {
-	case UserAdmin:
-		rows = []row{{"ADMIN", nil}}
-	case UserController:
-		rows = []row{{"GIVER", nil}}
-	case UserDeputy:
-		if unitID == nil {
-			return httpx.Invalid("unitId is required")
-		}
-		rows = []row{{"EXECUTOR", nil}, {"HEAD", unitID}}
-	case UserExecutor:
-		rows = []row{{"EXECUTOR", nil}}
+	if executor {
+		rows = append(rows, row{"EXECUTOR", nil})
 	}
 	for _, r := range rows {
 		if _, err := tx.Exec(ctx,
@@ -438,7 +509,7 @@ func moveTo(ctx context.Context, tx pgx.Tx, employeeID, unitID int64) error {
 // CreateEmployee registers a person with their bo'lim and role in one step. They sign in
 // through urban.uz, which finds them by PINFL; the PINFL is also their (hidden) login.
 func (s *Service) CreateEmployee(ctx context.Context, actor int64, lang string, in EmployeeInput) (*EmployeeDetail, error) {
-	if in.FullName == nil || in.Phone == nil || in.PINFL == nil || in.Role == nil || in.UnitID == nil {
+	if in.FullName == nil || in.Phone == nil || in.PINFL == nil || (in.Role == nil && in.UserRoles == nil) || in.UnitID == nil {
 		return nil, httpx.Invalid("fullName, phone, pinfl, role and unitId are required")
 	}
 	if err := checkEmployeeFields(&in); err != nil {
@@ -468,12 +539,12 @@ func (s *Service) CreateEmployee(ctx context.Context, actor int64, lang string, 
 		if err := moveTo(ctx, tx, id, *in.UnitID); err != nil {
 			return err
 		}
-		return setUserRole(ctx, tx, actor, id, *in.Role, in.UnitID)
+		return setUserRoles(ctx, tx, actor, id, *in.UserRoles, in.UnitID)
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.log(ctx, actor, "employee", id, "created", map[string]any{"role": *in.Role, "unitId": *in.UnitID})
+	s.log(ctx, actor, "employee", id, "created", map[string]any{"role": (*in.UserRoles)[0], "roles": *in.UserRoles, "unitId": *in.UnitID})
 	return s.Employee(ctx, id, lang)
 }
 
@@ -490,8 +561,9 @@ func (s *Service) UpdateEmployee(ctx context.Context, actor, id int64, lang stri
 			return err
 		}
 		var status string
-		var role, roleSource *string
-		err := tx.QueryRow(ctx, `select p.status, `+userRoleExpr+`, p.role_source from employee p where p.id = $1 for update`, id).Scan(&status, &role, &roleSource)
+		var roles []string
+		var roleSource *string
+		err := tx.QueryRow(ctx, `select p.status, `+userRolesExpr+`, p.role_source from employee p where p.id = $1 for update`, id).Scan(&status, &roles, &roleSource)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpx.NotFound()
 		}
@@ -503,26 +575,27 @@ func (s *Service) UpdateEmployee(ctx context.Context, actor, id int64, lang stri
 			`select (select unit_id from employment where employee_id = $1 and is_primary and end_date is null)`, id).Scan(&unit); err != nil {
 			return err
 		}
-		newRole, newUnit := role, unit
-		if in.Role != nil && (role == nil || *role != *in.Role) {
+		newRoles, newUnit := roles, unit
+		rolesChanged := false
+		if in.UserRoles != nil && !slices.Equal(roles, *in.UserRoles) {
 			if roleSource != nil {
-				// The SSO administrator gives this person their role in urban.uz.
+				// The SSO administrator gives this person their roles in urban.uz.
 				return httpx.Conflict("the role comes from urban.uz and is changed there")
 			}
-			newRole = in.Role
-			changed["role"] = *in.Role
+			newRoles, rolesChanged = *in.UserRoles, true
+			changed["role"], changed["roles"] = newRoles[0], newRoles
 		}
 		if in.UnitID != nil && (unit == nil || *unit != *in.UnitID) {
 			newUnit = in.UnitID
 			changed["unitId"] = *in.UnitID
 		}
-		if (changed["role"] != nil || changed["unitId"] != nil) && status != "ACTIVE" {
+		if (rolesChanged || changed["unitId"] != nil) && status != "ACTIVE" {
 			return httpx.Conflict("the employee has left")
 		}
 
 		if in.FullName != nil || in.Phone != nil || in.PINFL != nil {
 			// The login follows the PINFL, except for an administrator, who keeps theirs for the login form.
-			keepLogin := newRole != nil && *newRole == UserAdmin
+			keepLogin := hasRole(newRoles, UserAdmin)
 			if _, err := tx.Exec(ctx,
 				`update employee
 				    set full_name = coalesce($2, full_name), phone = coalesce($3, phone), pinfl = coalesce($4, pinfl),
@@ -545,8 +618,8 @@ func (s *Service) UpdateEmployee(ctx context.Context, actor, id int64, lang stri
 				return err
 			}
 		}
-		if changed["role"] != nil || (changed["unitId"] != nil && newRole != nil && *newRole == UserDeputy) {
-			if role != nil && *role == UserAdmin && *newRole != UserAdmin {
+		if rolesChanged || (changed["unitId"] != nil && hasRole(newRoles, UserDeputy)) {
+			if hasRole(roles, UserAdmin) && !hasRole(newRoles, UserAdmin) {
 				left, err := activeAdmins(ctx, tx, 0, id)
 				if err != nil {
 					return err
@@ -555,16 +628,17 @@ func (s *Service) UpdateEmployee(ctx context.Context, actor, id int64, lang stri
 					return &response.AppError{Status: http.StatusConflict, Code: i18n.MsgLastAdmin}
 				}
 			}
-			if err := setUserRole(ctx, tx, actor, id, *newRole, newUnit); err != nil {
+			if err := setUserRoles(ctx, tx, actor, id, newRoles, newUnit); err != nil {
 				return err
 			}
-			if *newRole == UserAdmin || *newRole == UserController {
+			if !canExecute(newRoles) {
+				// No longer an executor: the givers of their open tasks are asked to reassign them.
 				if _, err := flagOpenTasks(ctx, tx, id); err != nil {
 					return err
 				}
-				// An administrator signs in with a password and keeps a login of their own.
 			}
-			if *newRole != UserAdmin {
+			// An administrator signs in with a password and keeps a login of their own.
+			if !hasRole(newRoles, UserAdmin) {
 				if _, err := tx.Exec(ctx,
 					`update employee set login = pinfl, updated_at = now() where id = $1 and pinfl is not null and login <> pinfl`, id); err != nil {
 					return uniqueEmployeeError(err)
@@ -611,15 +685,15 @@ func (s *Service) SetPassword(ctx context.Context, actor, id int64, password str
 		return err
 	}
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		var role *string
-		err := tx.QueryRow(ctx, `select `+userRoleExpr+` from employee p where p.id = $1`, id).Scan(&role)
+		var roles []string
+		err := tx.QueryRow(ctx, `select `+userRolesExpr+` from employee p where p.id = $1`, id).Scan(&roles)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpx.NotFound()
 		}
 		if err != nil {
 			return err
 		}
-		if role == nil || *role != UserAdmin {
+		if !hasRole(roles, UserAdmin) {
 			return httpx.Conflict("only administrators have a password")
 		}
 		if _, err := tx.Exec(ctx,

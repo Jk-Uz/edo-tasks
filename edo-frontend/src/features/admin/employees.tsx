@@ -8,7 +8,7 @@ import { USER_ROLES, type UserRole } from '@/api/types'
 import { Button, Card, Crumbs, ErrorNote, Field, FilterSelect, Pager, Pill, QueryState, formatDate, inputClass } from '@/components/ui'
 import { Icon } from '@/components/icons'
 
-import { Ask, FormModal } from './common'
+import { Ask, Check, FormModal } from './common'
 import { UnitOptions, useUnits } from './structure'
 
 type Employee = {
@@ -27,6 +27,8 @@ type Employee = {
   blockName: string | null
   /** Null only for a person the migration could not give a role. */
   role: UserRole | null
+  /** Every role the person holds, strongest first (a deputy is not also listed as executor). */
+  userRoles: UserRole[]
   /** 'URBAN': the role comes from the person's urban.uz account and is changed there. */
   roleSource: 'URBAN' | null
 }
@@ -127,7 +129,7 @@ export function EmployeesPage() {
                       <span className="t-acc font-medium">{e.fullName}</span> <Gaps e={e} />
                     </td>
                     <td>{unitText(e)}</td>
-                    <td>{e.role ? t(`userRole.${e.role}`) : '—'}</td>
+                    <td>{rolesText(e.userRoles, t)}</td>
                     <td className="num whitespace-nowrap">{e.phone}</td>
                     <td>
                       <Pill tone={e.status === 'ACTIVE' ? 'ok' : 'neutral'}>{t(`admin.emp.status.${e.status}`)}</Pill>
@@ -154,16 +156,24 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee?: Employee; onC
     fullName: employee?.fullName ?? '',
     phone: employee?.phone ?? '',
     pinfl: employee?.pinfl ?? '',
-    role: (employee?.role ?? 'EXECUTOR') as UserRole,
+    userRoles: (employee?.userRoles.length ? employee.userRoles : ['EXECUTOR']) as UserRole[],
     unitId: (employee?.unitId ?? '') as number | '',
   })
+  const fromUrban = employee?.roleSource === 'URBAN'
+  const deputy = f.userRoles.includes('DEPUTY')
+  const toggle = (r: UserRole, on: boolean) => {
+    const next = on ? [...f.userRoles, r] : f.userRoles.filter((x) => x !== r)
+    // At least one role; the server orders them and drops EXECUTOR next to DEPUTY.
+    if (next.length) setF({ ...f, userRoles: USER_ROLES.filter((x) => next.includes(x)) })
+  }
   const save = useMutation({
     mutationFn: () => {
       const body = { ...f, fullName: f.fullName.trim(), phone: f.phone.trim(), pinfl: f.pinfl.trim() }
       if (!employee) return api.post<Detail>('/employees', body)
       // On edit only what changed is sent: a role or bo'lim sent again would be a no-op at best.
-      const was: Record<string, unknown> = { fullName: employee.fullName, phone: employee.phone ?? '', pinfl: employee.pinfl ?? '', role: employee.role, unitId: employee.unitId ?? '' }
-      const changed = Object.fromEntries(Object.entries(body).filter(([k, v]) => v !== was[k]))
+      const was: Record<string, unknown> = { fullName: employee.fullName, phone: employee.phone ?? '', pinfl: employee.pinfl ?? '', userRoles: employee.userRoles, unitId: employee.unitId ?? '' }
+      const same = (a: unknown, b: unknown) => (Array.isArray(a) && Array.isArray(b) ? a.join() === b.join() : a === b)
+      const changed = Object.fromEntries(Object.entries(body).filter(([k, v]) => !same(v, was[k])))
       return api.patch<Detail>(`/employees/${employee.id}`, changed)
     },
     onSuccess: (e) => {
@@ -196,22 +206,6 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee?: Employee; onC
             onChange={(e) => setF({ ...f, pinfl: e.target.value.replace(/\D/g, '') })}
           />
         </Field>
-        <Field label={t('admin.emp.role')}>
-          <select
-            className={inputClass}
-            required
-            disabled={employee?.roleSource === 'URBAN'}
-            title={employee?.roleSource === 'URBAN' ? t('admin.emp.roleFromUrban') : undefined}
-            value={f.role}
-            onChange={(e) => setF({ ...f, role: e.target.value as UserRole })}
-          >
-            {USER_ROLES.map((r) => (
-              <option key={r} value={r}>
-                {t(`userRole.${r}`)}
-              </option>
-            ))}
-          </select>
-        </Field>
         <Field label={t('admin.emp.unit')}>
           <select className={inputClass} required value={f.unitId} onChange={(e) => setF({ ...f, unitId: e.target.value ? Number(e.target.value) : '' })}>
             <option value="">{t('new.choose')}</option>
@@ -219,6 +213,21 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee?: Employee; onC
           </select>
         </Field>
       </div>
+      <fieldset className="field" disabled={fromUrban} title={fromUrban ? t('admin.emp.roleFromUrban') : undefined}>
+        <span>{t('admin.emp.roles')}</span>
+        <div className="row flex-wrap gap-x-4 gap-y-1">
+          {USER_ROLES.map((r) => (
+            <Check
+              key={r}
+              label={t(`userRole.${r}`)}
+              // A deputy executes anyway: shown as included, not as a choice of its own.
+              checked={f.userRoles.includes(r) || (r === 'EXECUTOR' && deputy)}
+              onChange={(on) => (r === 'EXECUTOR' && deputy ? undefined : toggle(r, on))}
+            />
+          ))}
+        </div>
+        {fromUrban && <small className="t-mut">{t('admin.emp.roleFromUrban')}</small>}
+      </fieldset>
       <ErrorNote error={units.error} />
     </FormModal>
   )
@@ -258,7 +267,7 @@ export function EmployeeDetailPage() {
   if (!emp.data) return <QueryState loading={emp.isLoading} error={emp.error} onRetry={() => void emp.refetch()} />
   const e = emp.data
   const active = e.status === 'ACTIVE'
-  const admin = e.role === 'ADMIN'
+  const admin = e.userRoles.includes('ADMIN')
   const base = `/employees/${e.id}`
 
   const form = (title: string, body: ReactNode, onSubmit: () => void) => (
@@ -274,7 +283,11 @@ export function EmployeeDetailPage() {
         <div className="row gap-3">
           <h2 className="text-2xl">{e.fullName}</h2>
           <Pill tone={active ? 'ok' : 'neutral'}>{t(`admin.emp.status.${e.status}`)}</Pill>
-          {e.role && <Pill tone="info">{t(`userRole.${e.role}`)}</Pill>}
+          {e.userRoles.map((r) => (
+            <Pill key={r} tone="info">
+              {t(`userRole.${r}`)}
+            </Pill>
+          ))}
           {e.roleSource === 'URBAN' && <Pill tone="neutral">{t('admin.emp.roleFromUrbanShort')}</Pill>}
           {/* Only an administrator signs in with a password (D7); everyone else through SSO. */}
           {admin && <Pill tone="neutral">{t(e.hasPassword ? 'admin.emp.hasPassword' : 'admin.emp.noPassword')}</Pill>}
@@ -305,7 +318,7 @@ export function EmployeeDetailPage() {
             [
               [t('admin.emp.phone'), e.phone],
               [t('admin.emp.pinfl'), e.pinfl],
-              [t('admin.emp.role'), e.role ? t(`userRole.${e.role}`) : null],
+              [t('admin.emp.roles'), e.userRoles.length ? rolesText(e.userRoles, t) : null],
               [t('admin.emp.unit'), unitText(e)],
               ...(admin ? [[t('admin.emp.login'), e.login] as const] : []),
             ] as const
@@ -376,4 +389,9 @@ export function EmployeeDetailPage() {
       )}
     </>
   )
+}
+
+/** The person's roles as text, strongest first: "Nazoratchi, Ijrochi". */
+function rolesText(roles: UserRole[], t: (k: string) => string) {
+  return roles.length ? roles.map((r) => t(`userRole.${r}`)).join(', ') : '—'
 }

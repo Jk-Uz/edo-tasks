@@ -285,7 +285,9 @@ Common path-ID rule: `{id}` is parsed by `httpx.ID`. A value that is not a posit
 
 **Who signs in how.** Everyone signs in through **urban.uz SSO**. The urban.uz account is
 matched to an `ACTIVE` employee by **PINFL** (JShShIR), so every employee needs a `pinfl`
-(it is required in `POST /employees`). SSO roles are ignored: the role comes from EDO. Nobody
+(it is required in `POST /employees`). An `EDO_*` role on the urban.uz account (`EDO_ADMIN`,
+`EDO_NAZORATCHI`, `EDO_RAIS_ORINBOSARI`, `EDO_IJROCHI`) replaces the role set in EDO at sign-in,
+and the employee then has `roleSource: "URBAN"`. Without one, the role set in EDO stays. Nobody
 is created at sign-in; an account with no matching active employee gets `AUTH-NOT-REGISTERED`.
 The local login and password form (`POST /auth/login`) is **for administrators only**: any
 other person gets `401 AUTH-INVALID-CREDENTIALS`, even with the right password. The urban.uz
@@ -1785,7 +1787,7 @@ Adds a person with their unit and role in one step: the employee row, a primary 
 - **Path / query parameters:** none.
 - **Request body:**
   ```json
-  { "fullName": "Karimov Aziz Botirovich", "phone": "+998 90 123-45-67", "pinfl": "12345678901234", "role": "EXECUTOR", "unitId": 12 }
+  { "fullName": "Karimov Aziz Botirovich", "phone": "+998 90 123-45-67", "pinfl": "12345678901234", "userRoles": ["CONTROLLER", "EXECUTOR"], "unitId": 12 }
   ```
 
   | field | type | required | rules |
@@ -1793,7 +1795,10 @@ Adds a person with their unit and role in one step: the employee row, a primary 
   | `fullName` | string | yes | Trimmed. Must be 1–200 characters. |
   | `phone` | string | yes | Spaces (including non-breaking ones), `-`, `(` and `)` are removed, then a leading `+`. What is left must be `998` and 9 digits, or 9 digits alone, which get `998` in front. Stored as `+998XXXXXXXXX`. Need not be unique. |
   | `pinfl` | string | yes | Trimmed. Exactly 14 digits. Must be unique. It also becomes the person's (hidden) `login`. |
-  | `role` | string | yes | `ADMIN` \| `CONTROLLER` \| `DEPUTY` \| `EXECUTOR`, case-sensitive. |
+  | `userRoles` | string[] | yes¹ | One or more of `ADMIN` \| `CONTROLLER` \| `DEPUTY` \| `EXECUTOR`, case-sensitive. The person holds them together. Repeats are removed, and `EXECUTOR` next to `DEPUTY` is dropped (a deputy executes anyway). `[]` gives `ERR-VALIDATION` `"userRoles must have at least one role"`. |
+  | `role` | string | yes¹ | The old single role. It means `userRoles: [role]` and is ignored when `userRoles` is sent. |
+
+  ¹ One of `userRoles` and `role` is required.
   | `unitId` | int64 | yes | An active unit, block or bo'lim. |
 
   `login`, `email`, `locale` and `password` are no longer accepted; they are ignored like any unknown field. The locale starts as `uz`, and there is no password. To let an administrator use the local sign-in form, set one with `POST /employees/{id}/password`.
@@ -1869,6 +1874,7 @@ Changes any of the five fields of the add form. Fields that are omitted or `null
   | 400 | `ERR-VALIDATION` | A field rule error, with the same messages as on create |
   | 404 | `ERR-NOT-FOUND` | No employee has this id. Checked after the field rules. |
   | 409 | `ERR-CONFLICT` | `"the employee has left"`: `role` or `unitId` changes for a `LEFT` person. Their name, phone and PINFL can still be edited. |
+  | 409 | `ERR-CONFLICT` | `"the role comes from urban.uz and is changed there"`: `role` changes for a person with `roleSource = "URBAN"` |
   | 400 | `ERR-VALIDATION` | `"pinfl is already used by another employee"` |
   | 400 | `MSG-17` | The new login (the PINFL) is already another person's login. |
   | 400 | `ERR-VALIDATION` | `"unitId: no such active unit"` |

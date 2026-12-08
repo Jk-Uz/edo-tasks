@@ -487,6 +487,7 @@
       "noPinfl": "SSO orqali kira olmaydi",
       "noUnit": "Bo'lim ko'rsatilmagan",
       "pinflHint": "14 ta raqam",
+      "roles": "Rollar",
       "roleFromUrban": "Rol urban.uz da beriladi va o'sha yerda o'zgartiriladi",
       "roleFromUrbanShort": "Rol: urban.uz"
     },

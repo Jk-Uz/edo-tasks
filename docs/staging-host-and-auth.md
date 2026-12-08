@@ -74,7 +74,7 @@ The SSO administrator gives each person one of these roles in user-api (client 2
 | `EDO_IJROCHI` | Ijrochi | EXECUTOR |
 
 - **When it is copied.** The role is copied whenever EDO fetches the account from user-api: at sign-in, then at most once per `cache-ttl` (30 s). It is not copied on every request.
-- **Several roles.** The strongest wins, in the order of the table. Case and a `ROLE_` prefix are ignored, and roles of other services are skipped.
+- **Several roles.** Every `EDO_*` role of the account is copied. For example `EDO_NAZORATCHI` + `EDO_IJROCHI` gives GIVER + EXECUTOR rows. Case and a `ROLE_` prefix are ignored, and roles of other services are skipped.
 - **The staff form.** Such a person is marked `roleSource: "URBAN"`, and the role field in Boshqaruv → Xodimlar is greyed out. A `PATCH` that changes the role answers `409 ERR-CONFLICT`. Everything else (name, phone, bo'lim) is still edited in EDO. After a move, a deputy's HEAD scope follows the new bo'lim at the next sign-in.
 - **No EDO role in urban.uz.** The role set in EDO stays and becomes editable again.
 - **Side effects of a change.** These are the same as in the staff form:
