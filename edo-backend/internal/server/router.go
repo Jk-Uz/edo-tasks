@@ -89,7 +89,7 @@ func New(d Deps) http.Handler {
 		settings.NewHandler(settings.NewService(d.Pool, d.Audit, d.Box)).Routes(r)
 		reference.NewHandler(refs).Routes(r)
 		customfield.NewHandler(fields).Routes(r)
-		org.NewHandler(org.NewService(d.Pool, d.Audit, auth.HashPassword)).Routes(r)
+		org.NewHandler(org.NewService(d.Pool, d.Audit, auth.HashPassword).WithRolesFromUrban(d.Auth.UrbanEnabled())).Routes(r)
 		tasks := d.Tasks
 		if tasks == nil {
 			tasks = task.NewService(d.Pool, d.Audit, fields)

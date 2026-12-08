@@ -10,8 +10,9 @@ package auth
 //	EDO_IJROCHI          → EXECUTOR
 //
 // A person may hold several of them at once (say, nazoratchi and ijrochi): every EDO role of
-// the account is copied. An account with no EDO role leaves the roles set in EDO as they are,
-// and the staff form may change them again.
+// the account is copied. urban.uz is the only source of roles while its sign-in is on: the
+// staff form does not set them, and an account with no EDO role loses every role here and is
+// refused (AUTH-NO-ROLE).
 
 import (
 	"context"
@@ -195,14 +196,6 @@ func (s *Service) syncUrbanRole(ctx context.Context, employeeID int64, account u
 			   from employee p where p.id = $1`, employeeID).Scan(&source, &unit); err != nil {
 			return err
 		}
-		if len(want) == 0 {
-			// No EDO role in the SSO: the roles set in EDO stay, and EDO may change them again.
-			if source != nil {
-				_, err := tx.Exec(ctx, `update employee set role_source = null, updated_at = now() where id = $1`, employeeID)
-				return err
-			}
-			return nil
-		}
 		rows, err := tx.Query(ctx,
 			`select role, scope_unit_id from role_assignment
 			  where employee_id = $1
@@ -298,7 +291,10 @@ func (s *Service) syncUrbanRole(ctx context.Context, employeeID int64, account u
 		return err
 	}
 	if changed {
-		details := map[string]any{"role": want[0], "roles": want, "source": UrbanProviderCode, "from": from}
+		details := map[string]any{"roles": want, "source": UrbanProviderCode, "from": from}
+		if len(want) > 0 {
+			details["role"] = want[0]
+		}
 		s.audit.Write(ctx, history.Entry{ActorID: &employeeID, Action: history.ActionOrgChanged,
 			ObjectType: "employee", ObjectID: strconv.FormatInt(employeeID, 10), Details: details})
 	}

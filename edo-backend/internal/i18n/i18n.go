@@ -40,6 +40,7 @@ const (
 	CodeSSOUnavailable     = "AUTH-SSO-UNAVAILABLE"
 	CodeSSOFailed          = "AUTH-SSO-FAILED"
 	CodeNotRegistered      = "AUTH-NOT-REGISTERED"
+	CodeNoRole             = "AUTH-NO-ROLE" // signed in at urban.uz, but no EDO_* role there
 	CodeLastProvider       = "AUTH-LAST-PROVIDER"
 
 	// Messages from section 6.4 of the requirements, under their document ids.

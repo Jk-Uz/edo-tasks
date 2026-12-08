@@ -488,6 +488,7 @@
       "noUnit": "Бўлим кўрсатилмаган",
       "pinflHint": "14 та рақам",
       "roles": "Роллар",
+      "rolesFromUrban": "Роллар urban.uz да берилади (EDO_ADMIN, EDO_NAZORATCHI, EDO_RAIS_ORINBOSARI, EDO_IJROCHI) ва ходим тизимга кирганда олинади.",
       "roleFromUrban": "Роль urban.uz да берилади ва ўша ерда ўзгартирилади",
       "roleFromUrbanShort": "Роль: urban.uz"
     },

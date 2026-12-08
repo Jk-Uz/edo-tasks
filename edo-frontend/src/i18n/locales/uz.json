@@ -488,6 +488,7 @@
       "noUnit": "Bo'lim ko'rsatilmagan",
       "pinflHint": "14 ta raqam",
       "roles": "Rollar",
+      "rolesFromUrban": "Rollar urban.uz da beriladi (EDO_ADMIN, EDO_NAZORATCHI, EDO_RAIS_ORINBOSARI, EDO_IJROCHI) va xodim tizimga kirganda olinadi.",
       "roleFromUrban": "Rol urban.uz da beriladi va o'sha yerda o'zgartiriladi",
       "roleFromUrbanShort": "Rol: urban.uz"
     },

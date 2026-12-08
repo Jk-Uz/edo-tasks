@@ -13,8 +13,9 @@ package auth
 //     /auth/callback/urban run the redirect on the server.
 //
 // Unlike those services, EDO keeps its own people and units: the account is matched to an
-// active employee by PINFL, and nobody is created here. The EDO_* roles of the account are
-// copied into the person's role (urban_roles.go).
+// active employee by PINFL, and nobody is created here. Roles come only from urban.uz: the
+// EDO_* roles of the account are copied at sign-in (urban_roles.go), and an account without
+// one is refused with AUTH-NO-ROLE.
 
 import (
 	"context"
@@ -286,6 +287,10 @@ func (s *Service) ResolveUrban(ctx context.Context, token string) (*Principal, e
 	if p.Roles, err = s.roles(ctx, p.EmployeeID); err != nil {
 		return nil, err
 	}
+	if len(p.Roles) == 0 {
+		// Registered here, but the SSO administrator has not given them an EDO_* role.
+		return nil, response.Forbidden(i18n.CodeNoRole)
+	}
 	return p, nil
 }
 
@@ -327,8 +332,11 @@ func (s *Service) UrbanTicket(ctx context.Context, code, ip string) (*UrbanToken
 	p, err := s.ResolveUrban(ctx, token)
 	if err != nil {
 		var ae *response.AppError
-		if errors.As(err, &ae) && ae.Code == i18n.CodeNotRegistered {
+		if errors.As(err, &ae) && (ae.Code == i18n.CodeNotRegistered || ae.Code == i18n.CodeNoRole) {
 			details := map[string]any{"provider": UrbanProviderCode, "reason": "no active employee with this pinfl"}
+			if ae.Code == i18n.CodeNoRole {
+				details["reason"] = "no EDO_* role in urban.uz"
+			}
 			if acc := s.urban.cached(token); acc != nil {
 				details["subject"], details["name"] = acc.UserLegacyID, acc.Name
 			}

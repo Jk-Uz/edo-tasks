@@ -509,7 +509,13 @@ func moveTo(ctx context.Context, tx pgx.Tx, employeeID, unitID int64) error {
 // CreateEmployee registers a person with their bo'lim and role in one step. They sign in
 // through urban.uz, which finds them by PINFL; the PINFL is also their (hidden) login.
 func (s *Service) CreateEmployee(ctx context.Context, actor int64, lang string, in EmployeeInput) (*EmployeeDetail, error) {
-	if in.FullName == nil || in.Phone == nil || in.PINFL == nil || (in.Role == nil && in.UserRoles == nil) || in.UnitID == nil {
+	if s.rolesFromUrban {
+		// Roles come from urban.uz at sign-in; until then the person has none.
+		in.Role, in.UserRoles = nil, nil
+		if in.FullName == nil || in.Phone == nil || in.PINFL == nil || in.UnitID == nil {
+			return nil, httpx.Invalid("fullName, phone, pinfl and unitId are required")
+		}
+	} else if in.FullName == nil || in.Phone == nil || in.PINFL == nil || (in.Role == nil && in.UserRoles == nil) || in.UnitID == nil {
 		return nil, httpx.Invalid("fullName, phone, pinfl, role and unitId are required")
 	}
 	if err := checkEmployeeFields(&in); err != nil {
@@ -539,12 +545,19 @@ func (s *Service) CreateEmployee(ctx context.Context, actor int64, lang string, 
 		if err := moveTo(ctx, tx, id, *in.UnitID); err != nil {
 			return err
 		}
+		if in.UserRoles == nil {
+			return nil
+		}
 		return setUserRoles(ctx, tx, actor, id, *in.UserRoles, in.UnitID)
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.log(ctx, actor, "employee", id, "created", map[string]any{"role": (*in.UserRoles)[0], "roles": *in.UserRoles, "unitId": *in.UnitID})
+	details := map[string]any{"unitId": *in.UnitID}
+	if in.UserRoles != nil {
+		details["role"], details["roles"] = (*in.UserRoles)[0], *in.UserRoles
+	}
+	s.log(ctx, actor, "employee", id, "created", details)
 	return s.Employee(ctx, id, lang)
 }
 
@@ -552,6 +565,9 @@ func (s *Service) CreateEmployee(ctx context.Context, actor int64, lang string, 
 // new role replaces the old one. Someone who can no longer execute leaves their open tasks
 // flagged for the task giver to reassign, as on dismissal.
 func (s *Service) UpdateEmployee(ctx context.Context, actor, id int64, lang string, in EmployeeInput) (*EmployeeDetail, error) {
+	if s.rolesFromUrban {
+		in.Role, in.UserRoles = nil, nil // changed in urban.uz only
+	}
 	if err := checkEmployeeFields(&in); err != nil {
 		return nil, err
 	}

@@ -160,6 +160,7 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee?: Employee; onC
     unitId: (employee?.unitId ?? '') as number | '',
   })
   const fromUrban = employee?.roleSource === 'URBAN'
+  const rolesFromUrban = useRolesFromUrban()
   const deputy = f.userRoles.includes('DEPUTY')
   const toggle = (r: UserRole, on: boolean) => {
     const next = on ? [...f.userRoles, r] : f.userRoles.filter((x) => x !== r)
@@ -168,7 +169,9 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee?: Employee; onC
   }
   const save = useMutation({
     mutationFn: () => {
-      const body = { ...f, fullName: f.fullName.trim(), phone: f.phone.trim(), pinfl: f.pinfl.trim() }
+      const { userRoles, ...rest } = f
+      // With urban.uz sign-in on, roles come from there only: the form sends none.
+      const body = { ...rest, ...(rolesFromUrban ? {} : { userRoles }), fullName: f.fullName.trim(), phone: f.phone.trim(), pinfl: f.pinfl.trim() }
       if (!employee) return api.post<Detail>('/employees', body)
       // On edit only what changed is sent: a role or bo'lim sent again would be a no-op at best.
       const was: Record<string, unknown> = { fullName: employee.fullName, phone: employee.phone ?? '', pinfl: employee.pinfl ?? '', userRoles: employee.userRoles, unitId: employee.unitId ?? '' }
@@ -213,21 +216,29 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee?: Employee; onC
           </select>
         </Field>
       </div>
-      <fieldset className="field" disabled={fromUrban} title={fromUrban ? t('admin.emp.roleFromUrban') : undefined}>
-        <span>{t('admin.emp.roles')}</span>
-        <div className="row flex-wrap gap-x-4 gap-y-1">
-          {USER_ROLES.map((r) => (
-            <Check
-              key={r}
-              label={t(`userRole.${r}`)}
-              // A deputy executes anyway: shown as included, not as a choice of its own.
-              checked={f.userRoles.includes(r) || (r === 'EXECUTOR' && deputy)}
-              onChange={(on) => (r === 'EXECUTOR' && deputy ? undefined : toggle(r, on))}
-            />
-          ))}
+      {rolesFromUrban ? (
+        <div className="field">
+          <span>{t('admin.emp.roles')}</span>
+          <p>{employee ? rolesText(employee.userRoles, t) : '—'}</p>
+          <small className="t-mut">{t('admin.emp.rolesFromUrban')}</small>
         </div>
-        {fromUrban && <small className="t-mut">{t('admin.emp.roleFromUrban')}</small>}
-      </fieldset>
+      ) : (
+        <fieldset className="field" disabled={fromUrban} title={fromUrban ? t('admin.emp.roleFromUrban') : undefined}>
+          <span>{t('admin.emp.roles')}</span>
+          <div className="row flex-wrap gap-x-4 gap-y-1">
+            {USER_ROLES.map((r) => (
+              <Check
+                key={r}
+                label={t(`userRole.${r}`)}
+                // A deputy executes anyway: shown as included, not as a choice of its own.
+                checked={f.userRoles.includes(r) || (r === 'EXECUTOR' && deputy)}
+                onChange={(on) => (r === 'EXECUTOR' && deputy ? undefined : toggle(r, on))}
+              />
+            ))}
+          </div>
+          {fromUrban && <small className="t-mut">{t('admin.emp.roleFromUrban')}</small>}
+        </fieldset>
+      )}
       <ErrorNote error={units.error} />
     </FormModal>
   )
@@ -394,4 +405,11 @@ export function EmployeeDetailPage() {
 /** The person's roles as text, strongest first: "Nazoratchi, Ijrochi". */
 function rolesText(roles: UserRole[], t: (k: string) => string) {
   return roles.length ? roles.map((r) => t(`userRole.${r}`)).join(', ') : '—'
+}
+
+/** With the urban.uz sign-in on, roles come only from the EDO_* roles there, not from this form. */
+function useRolesFromUrban() {
+  const { i18n } = useTranslation()
+  const providers = useQuery({ queryKey: ['providers', i18n.language], queryFn: () => api.get<{ code: string }[]>('/auth/providers') })
+  return !!providers.data?.some((p) => p.code === 'urban')
 }

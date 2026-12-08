@@ -74,9 +74,10 @@ The SSO administrator gives each person one of these roles in user-api (client 2
 | `EDO_IJROCHI` | Ijrochi | EXECUTOR |
 
 - **When it is copied.** The role is copied whenever EDO fetches the account from user-api: at sign-in, then at most once per `cache-ttl` (30 s). It is not copied on every request.
+- **Only source.** While the urban.uz sign-in is on, roles come only from here. The staff form doesn't set them, and `role`/`userRoles` in `POST`/`PATCH /employees` are ignored. An account with no `EDO_*` role loses every role in EDO and gets `403 AUTH-NO-ROLE`. The password-only `admin` is the exception: it keeps its ADMIN role.
 - **Several roles.** Every `EDO_*` role of the account is copied. For example `EDO_NAZORATCHI` + `EDO_IJROCHI` gives GIVER + EXECUTOR rows. Case and a `ROLE_` prefix are ignored, and roles of other services are skipped.
-- **The staff form.** Such a person is marked `roleSource: "URBAN"`, and the role field in Boshqaruv → Xodimlar is greyed out. A `PATCH` that changes the role answers `409 ERR-CONFLICT`. Everything else (name, phone, bo'lim) is still edited in EDO. After a move, a deputy's HEAD scope follows the new bo'lim at the next sign-in.
-- **No EDO role in urban.uz.** The role set in EDO stays and becomes editable again.
+- **The staff form.** It shows the roles read-only. Everything else (name, phone, bo'lim) is edited in EDO, and after a move a deputy's HEAD scope follows the new bo'lim. A person synced from urban.uz is marked `roleSource: "URBAN"`.
+- **Before the first sign-in.** A new person has no roles yet, so they can't be picked as an executor until they have signed in once.
 - **Side effects of a change.** These are the same as in the staff form:
   - A non-administrator loses their password, and their login becomes their PINFL.
   - Someone who becomes an administrator or nazoratchi has their open tasks flagged for the giver to reassign (NTF-13).
@@ -108,6 +109,7 @@ Errors use the usual envelope `{"success":false,"code":…,"reason":…}`:
 | 401 | `AUTH-NO-SESSION` | no sign-in, or a Bearer token user-api does not accept |
 | 401 | `AUTH-SSO-FAILED` | user-api refused the sign-in code: it was wrong, used or expired, or the client secret is missing or wrong. The log line `urban sso refused the sign-in code` gives user-api's status, its answer, and `secretSet` |
 | 403 | `AUTH-NOT-REGISTERED` | signed in at urban.uz, but no active EDO employee with that PINFL |
+| 403 | `AUTH-NO-ROLE` | an EDO employee, but the urban.uz account has no `EDO_*` role |
 | 403 | `AUTH-FORBIDDEN` | signed in, but the role does not allow it |
 | 503 | `AUTH-SSO-UNAVAILABLE` | user-api cannot be reached |
 

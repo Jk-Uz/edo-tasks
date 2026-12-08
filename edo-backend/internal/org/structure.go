@@ -26,6 +26,15 @@ type Service struct {
 	audit *history.Audit
 	// hash makes a password hash; injected so this package does not depend on auth.
 	hash func(password string) (string, error)
+	// rolesFromUrban: roles come only from urban.uz (the EDO_* roles, copied at sign-in), so the
+	// staff form does not set them. On when the urban.uz sign-in is on.
+	rolesFromUrban bool
+}
+
+// WithRolesFromUrban makes urban.uz the only source of roles: the staff form's roles are ignored.
+func (s *Service) WithRolesFromUrban(on bool) *Service {
+	s.rolesFromUrban = on
+	return s
 }
 
 func NewService(pool *pgxpool.Pool, audit *history.Audit, hash func(string) (string, error)) *Service {

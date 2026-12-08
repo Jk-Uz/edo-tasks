@@ -1,14 +1,20 @@
 # EDO — how people are added and how they sign in
 
-As of 8 December 2026 (backend commit `1b3b63d` on GitLab master). The full rules are in `docs/api-reference.md`: `POST /api/v1/employees` and the endpoints after it. The sign-in itself is in `docs/staging-host-and-auth.md`.
+As of 8 December 2026. The full rules are in `docs/api-reference.md`: `POST /api/v1/employees` and the endpoints after it. The sign-in itself is in `docs/staging-host-and-auth.md`.
 
 ## 1. The short version
 
-1. An **administrator adds the person** in Boshqaruv → Xodimlar with five fields: F.I.O., phone, PINFL, role, bo'lim.
-2. The person **signs in through urban.uz** (E-imzo). EDO finds them **by PINFL**.
-3. If the SSO administrator gave them an **`EDO_*` role in urban.uz**, that role replaces the one from step 1 at sign-in.
+1. An **administrator adds the person** in Boshqaruv → Xodimlar with four fields: F.I.O., phone, PINFL, bo'lim.
+2. The **SSO administrator gives them `EDO_*` roles in urban.uz** (§4). Roles come **only** from there.
+3. The person **signs in through urban.uz** (E-imzo). EDO finds them **by PINFL** and copies their `EDO_*` roles.
 
-Nobody is created automatically at sign-in. A urban.uz account whose PINFL is not on an active EDO employee gets `403 AUTH-NOT-REGISTERED`.
+Nobody is created automatically at sign-in. Two refusals are possible:
+- `403 AUTH-NOT-REGISTERED`: no active EDO employee has that PINFL.
+- `403 AUTH-NO-ROLE`: the employee exists, but the urban.uz account has no `EDO_*` role.
+
+**Until a person has signed in once, they have no roles in EDO.** They don't appear in the executor picker and can't be given tasks yet.
+
+This is how it works whenever the urban.uz sign-in is on (staging). An installation without it (local tests, a stand with no SSO) still sets roles in the staff form, as described in the API reference.
 
 ## 2. Adding a person
 
@@ -16,7 +22,7 @@ Nobody is created automatically at sign-in. A urban.uz account whose PINFL is no
 **API:** `POST /api/v1/employees` (administrators only).
 
 ```json
-{ "fullName": "Karimov Aziz Botirovich", "phone": "+998 90 123-45-67", "pinfl": "12345678901234", "userRoles": ["CONTROLLER", "EXECUTOR"], "unitId": 12 }
+{ "fullName": "Karimov Aziz Botirovich", "phone": "+998 90 123-45-67", "pinfl": "12345678901234", "unitId": 12 }
 ```
 
 | Field | Required | Rules |
@@ -24,32 +30,31 @@ Nobody is created automatically at sign-in. A urban.uz account whose PINFL is no
 | `fullName` | yes | 1–200 characters, trimmed |
 | `phone` | yes | `+998` and 9 digits, or 9 digits alone. Spaces, `-`, `(`, `)` are ignored. Stored as `+998XXXXXXXXX`. Need not be unique. |
 | `pinfl` | yes | Exactly 14 digits, unique. It is how urban.uz sign-in finds the person, and it also becomes their login. |
-| `userRoles` | yes | One or more of `ADMIN`, `CONTROLLER`, `DEPUTY`, `EXECUTOR` (see §3). The old single `role` is still accepted and means `[role]`. |
 | `unitId` | yes | An active unit: a block, a department or a bo'lim. List: `GET /api/v1/org-units` |
 
-**Fields no longer accepted:** `login`, `email`, `locale` and `password`. They are ignored if sent. The login is the PINFL, the language starts as `uz`, and nobody gets a password here (see §5).
+**Fields ignored if sent:** `role`, `userRoles`, `login`, `email`, `locale` and `password`. Roles come from urban.uz. The login is the PINFL, the language starts as `uz`, and nobody gets a password here (see §5).
 
 **What is written,** in one transaction:
 - the `employee` row, with `login = pinfl`;
 - a primary workplace in `unitId` from today, with position `XODIM`;
-- the role rows (§3);
-- an audit entry: `employee`, `{"op": "created", "role", "unitId"}`.
+- no role rows: they are written at the first sign-in;
+- an audit entry: `employee`, `{"op": "created", "unitId"}`.
 
 **Errors:**
 
 | HTTP | Code | When |
 |---|---|---|
-| 400 | `ERR-VALIDATION` | A field is missing: `fullName, phone, pinfl, role and unitId are required` |
-| 400 | `ERR-VALIDATION` | Bad phone, PINFL not 14 digits, unknown role, or no such active unit |
+| 400 | `ERR-VALIDATION` | A field is missing: `fullName, phone, pinfl and unitId are required` |
+| 400 | `ERR-VALIDATION` | Bad phone, PINFL not 14 digits, or no such active unit |
 | 400 | `ERR-VALIDATION` | `pinfl is already used by another employee` |
 | 400 | `MSG-17` | The PINFL is already an administrator's own login |
 | 403 | `AUTH-FORBIDDEN` | The caller is not an administrator |
 
-A frontend that still sends the old form (login, email, password and no role or unitId) gets the first error.
+A frontend that still sends the old form (login, email, password and no unitId) gets the first error.
 
 ## 3. Roles
 
-A person may hold **several roles at once**, for example Nazoratchi and Ijrochi: they give tasks and can be given them. The employee object lists them in `userRoles`, strongest first. `role` is still there and gives the strongest one. A deputy already executes, so `EXECUTOR` sent next to `DEPUTY` is dropped. The form shows Ijrochi as included and greyed out.
+A person may hold **several roles at once**, for example Nazoratchi and Ijrochi: they give tasks and can be given them. The employee object lists them in `userRoles`, strongest first. `role` is still there and gives the strongest one. A deputy already executes, so Ijrochi next to Rais o'rinbosari is folded into it. The staff form shows the roles read-only.
 
 | Role (API) | In the UI | Stored in `role_assignment` | Sees | Gives tasks | Does tasks |
 |---|---|---|---|---|---|
@@ -62,7 +67,7 @@ Every role a person has is stored in `role_assignment`. The task pickers, the da
 
 ## 4. Roles from urban.uz
 
-The SSO administrator can give a person one of these roles in user-api (client 2865):
+The SSO administrator gives a person one or more of these roles in user-api (client 2865):
 
 | urban.uz role | EDO role |
 |---|---|
@@ -73,13 +78,14 @@ The SSO administrator can give a person one of these roles in user-api (client 2
 
 - **When:** the role is copied when EDO reads the account from user-api: at sign-in, then at most once every 30 s.
 - **Several roles:** every `EDO_*` role of the account is copied (for example `EDO_NAZORATCHI` + `EDO_IJROCHI` → Nazoratchi and Ijrochi).
-- **None:** the role set in EDO (§2) stays.
-- **Locked in EDO:** a person whose role came from urban.uz has `roleSource: "URBAN"`. Their role field is greyed out in the form, and `PATCH` with a new role gets `409 ERR-CONFLICT`. Name, phone, PINFL and bo'lim are still edited in EDO. If the `EDO_*` role is later removed in urban.uz, the role becomes editable again.
-- **Side effects:** the same as changing the role in the form:
+- **None:** every role in EDO is removed, and the person is refused with `403 AUTH-NO-ROLE`.
+- **Not edited in EDO:** `role` / `userRoles` sent to `POST`/`PATCH /employees` are ignored. Name, phone, PINFL and bo'lim are still edited in EDO. Someone synced from urban.uz has `roleSource: "URBAN"`.
+- **Side effects of a change:**
   - a non-administrator loses any password, and their login becomes their PINFL;
   - someone who loses every executing role (Ijrochi and Rais o'rinbosari) has their open tasks flagged for the giver to reassign (NTF-13);
   - the change is written to the audit log (`ORG_CHANGED`, `source: "urban"`).
 - **Last administrator:** never demoted this way.
+- **`admin` (password login):** has no urban.uz account; its ADMIN role is set when the server creates it (§5) and stays.
 
 ## 5. Signing in
 
@@ -94,17 +100,17 @@ The first administrator (`admin`) is created when the server starts and finds no
 
 | What | How |
 |---|---|
-| Edit | `PATCH /api/v1/employees/{id}` with any of the five fields. A new `unitId` is a transfer from today. A new `userRoles` (or `role`) replaces the whole set. A person's last administrator role cannot be removed while nobody else is an administrator (`MSG-18`). |
+| Edit | `PATCH /api/v1/employees/{id}` with name, phone, PINFL or `unitId`. A new `unitId` is a transfer from today; a deputy's head scope follows it. Roles are changed in urban.uz only. |
 | Dismiss | `POST /api/v1/employees/{id}/dismiss`. The status becomes `LEFT`, sessions end, and open tasks are flagged for reassignment. The record and history stay. |
 | Sign out everywhere | `POST /api/v1/employees/{id}/sessions/revoke` |
 
 ## 7. Checklist for a new person
 
 1. Get their **PINFL** (JShShIR, 14 digits). Without it they cannot sign in.
-2. Add them with role and bo'lim (§2).
-3. Optionally, ask the SSO administrator to give them an `EDO_*` role in urban.uz (§4).
-4. They sign in through urban.uz.
-5. Refused? Check the audit log for `LOGIN_REFUSED`: it shows the urban.uz name and user id of the account that tried.
+2. Add them with their bo'lim (§2).
+3. Ask the SSO administrator to give them their `EDO_*` roles in urban.uz (§4).
+4. They sign in through urban.uz once. Only then can they be given tasks.
+5. Refused? Check the audit log for `LOGIN_REFUSED`. It shows the urban.uz name and user id of the account that tried, and the reason: no employee with that PINFL, or no `EDO_*` role.
 
 ## 8. Code
 

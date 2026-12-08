@@ -154,7 +154,7 @@ func newFakeUrban(t *testing.T) *fakeUrban {
 			w.WriteHeader(401)
 			return
 		}
-		var roles any = []string{"admin", "AGS_LEAD"}
+		var roles any = []string{"admin", "AGS_LEAD", "EDO_NAZORATCHI"} // EDO_*: the urban.uz role in EDO
 		if r, ok := f.roles[f.tokens[tok]]; ok {
 			roles = r
 		}

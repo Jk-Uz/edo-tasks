@@ -18,44 +18,45 @@ func TestUrbanRolesAreCopiedAtSignIn(t *testing.T) {
 	s := buildStructure(t, a)
 	api := e.url + "/api/v1"
 
-	p := addPerson(t, a, "Karimov Alisher", "EXECUTOR", s.deptA)
+	// With urban.uz on, the staff form sets no roles: a role sent is ignored, and none is needed.
+	p := addPerson(t, a, "Karimov Alisher", "CONTROLLER", s.deptA)
+	var bare struct{ UserRoles []string }
+	a.ok("POST", "/employees", map[string]any{"fullName": "Olimov O.", "phone": "901234567", "pinfl": newPINFL(), "unitId": s.deptA}, &bare)
 	pinfl := *p.PINFL
-	me := func(want int) string {
+	me := func(want int, wantCode string) string {
 		t.Helper()
 		resp, env := bearerCall(t, client(t), api+"/me", f.issue(pinfl))
-		if resp.StatusCode != want {
-			t.Fatalf("/me: %d %s", resp.StatusCode, env.Code)
+		if resp.StatusCode != want || (wantCode != "" && env.Code != wantCode) {
+			t.Fatalf("/me: %d %s, want %d %s", resp.StatusCode, env.Code, want, wantCode)
 		}
 		return string(env.Data)
 	}
-	get := func() person {
+	get := func() withRoles {
 		t.Helper()
-		var out person
+		var out withRoles
 		a.ok("GET", fmt.Sprintf("/employees/%d", p.ID), nil, &out)
 		return out
-	}
-	source := func() *string {
-		var s *string
-		if err := e.pool.QueryRow(t.Context(), `select role_source from employee where id = $1`, p.ID).Scan(&s); err != nil {
-			t.Fatal(err)
-		}
-		return s
 	}
 	setRoles := func(roles any) {
 		f.mu.Lock()
 		f.roles[pinfl] = roles
 		f.mu.Unlock()
 	}
-
-	// No EDO role in urban.uz: the role set in EDO stays and the form may change it.
-	if d := me(200); !strings.Contains(d, `"EXECUTOR"`) || strings.Contains(d, `"GIVER"`) {
-		t.Fatalf("no sso role: %s", d)
-	}
-	if source() != nil {
-		t.Fatal("marked as from urban.uz without an EDO role there")
+	if g := get(); len(g.UserRoles) != 0 || len(bare.UserRoles) != 0 {
+		t.Fatalf("roles before sign-in: %v %v", g.UserRoles, bare.UserRoles)
 	}
 
-	// An open task of theirs, to see it flagged when they become a nazoratchi.
+	// No EDO role in urban.uz: refused, with a message of its own.
+	setRoles([]string{"AGS_LEAD"})
+	me(403, "AUTH-NO-ROLE")
+
+	// EDO_IJROCHI: an executor from now on.
+	setRoles([]string{"EDO_IJROCHI"})
+	if d := me(200, ""); !strings.Contains(d, `"EXECUTOR"`) {
+		t.Fatalf("ijrochi: %s", d)
+	}
+
+	// An open task of theirs, to see it flagged when they stop executing.
 	ctx := t.Context()
 	var doc, typ, frm, giver, task int64
 	e.pool.QueryRow(ctx, `insert into reference_item (kind, code, name) values ('DOC_TYPE', 'RT', '{"uz": "x"}') returning id`).Scan(&doc)
@@ -71,58 +72,55 @@ func TestUrbanRolesAreCopiedAtSignIn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// EDO_NAZORATCHI (with roles of other services around it, as user-api sends them).
+	// EDO_NAZORATCHI only (with roles of other services around it, as user-api sends them).
 	setRoles([]string{"AGS_LEAD", "edo_nazoratchi"})
-	if d := me(200); !strings.Contains(d, `"GIVER"`) || strings.Contains(d, `"EXECUTOR"`) {
+	if d := me(200, ""); !strings.Contains(d, `"GIVER"`) || strings.Contains(d, `"EXECUTOR"`) {
 		t.Fatalf("nazoratchi: %s", d)
 	}
-	if g := get(); g.Role == nil || *g.Role != "CONTROLLER" || source() == nil || *source() != "URBAN" {
-		t.Fatalf("after sign-in: role %v, source %v", g.Role, source())
-	}
 	var flagged bool
-	e.pool.QueryRow(t.Context(), `select needs_reassign from task where id = $1`, task).Scan(&flagged)
+	e.pool.QueryRow(ctx, `select needs_reassign from task where id = $1`, task).Scan(&flagged)
 	if !flagged {
-		t.Fatal("the open task of a new nazoratchi is not flagged for reassignment")
+		t.Fatal("the open task of someone who stopped executing is not flagged for reassignment")
 	}
 
-	// The form cannot change a role that comes from urban.uz; other fields still change.
-	a.fails("role from urban.uz", "PATCH", fmt.Sprintf("/employees/%d", p.ID), map[string]any{"role": "EXECUTOR"}, http.StatusConflict, "ERR-CONFLICT")
-	a.ok("PATCH", fmt.Sprintf("/employees/%d", p.ID), map[string]any{"phone": "90 765 43 21"}, nil)
+	// The form does not change roles; other fields still change.
+	a.ok("PATCH", fmt.Sprintf("/employees/%d", p.ID), map[string]any{"role": "EXECUTOR", "userRoles": []string{"ADMIN"}, "phone": "90 765 43 21"}, nil)
+	if g := get(); strings.Join(g.UserRoles, ",") != "CONTROLLER" {
+		t.Fatalf("form changed the roles: %v", g.UserRoles)
+	}
 
 	// EDO_RAIS_ORINBOSARI: executor and head of their own bo'lim; roles may come as objects.
 	setRoles([]map[string]string{{"code": "EDO_RAIS_ORINBOSARI"}})
-	d := me(200)
+	d := me(200, "")
 	if !strings.Contains(d, `"EXECUTOR"`) || !strings.Contains(d, fmt.Sprintf(`"role":"HEAD","scopeUnitId":%d`, s.deptA)) {
 		t.Fatalf("deputy: %s", d)
 	}
 
-	// Several EDO roles: the strongest wins. An administrator keeps a login of their own.
+	// Several EDO roles: all of them. An administrator keeps a login of their own.
 	setRoles([]string{"EDO_IJROCHI", "EDO_ADMIN"})
-	if d := me(200); !strings.Contains(d, `"ADMIN"`) || strings.Contains(d, `"HEAD"`) {
-		t.Fatalf("admin: %s", d)
+	if d := me(200, ""); !strings.Contains(d, `"ADMIN"`) || !strings.Contains(d, `"EXECUTOR"`) || strings.Contains(d, `"HEAD"`) {
+		t.Fatalf("admin+ijrochi: %s", d)
 	}
 	// Back to ijrochi: the login follows the PINFL again.
 	setRoles([]string{"EDO_IJROCHI"})
-	if d := me(200); !strings.Contains(d, `"EXECUTOR"`) || strings.Contains(d, `"ADMIN"`) {
+	if d := me(200, ""); !strings.Contains(d, `"EXECUTOR"`) || strings.Contains(d, `"ADMIN"`) {
 		t.Fatalf("ijrochi: %s", d)
 	}
-	if g := get(); g.Login != pinfl || g.HasPassword {
-		t.Fatalf("ijrochi: login %s, password %v", g.Login, g.HasPassword)
+	if g := get(); g.Login != pinfl {
+		t.Fatalf("ijrochi: login %s", g.Login)
 	}
 
-	// The EDO role is taken away in urban.uz: the last role stays, and EDO may change it again.
+	// The EDO role is taken away in urban.uz: every role here goes, and the person is refused.
 	setRoles([]string{"AGS_LEAD"})
-	me(200)
-	if source() != nil {
-		t.Fatal("still marked as from urban.uz")
+	me(403, "AUTH-NO-ROLE")
+	if g := get(); len(g.UserRoles) != 0 {
+		t.Fatalf("roles left: %v", g.UserRoles)
 	}
-	a.ok("PATCH", fmt.Sprintf("/employees/%d", p.ID), map[string]any{"role": "CONTROLLER"}, nil)
 
 	// Every change is in the audit log.
 	var n int
-	e.pool.QueryRow(t.Context(),
-		`select count(*) from audit_log where action = 'ORG_CHANGED' and details ->> 'source' = 'urban'`).Scan(&n)
-	if n != 4 {
+	e.pool.QueryRow(ctx, `select count(*) from audit_log where action = 'ORG_CHANGED' and details ->> 'source' = 'urban'`).Scan(&n)
+	if n != 6 {
 		t.Fatalf("audit entries: %d", n)
 	}
 }

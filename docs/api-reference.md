@@ -1798,7 +1798,7 @@ Adds a person with their unit and role in one step: the employee row, a primary 
   | `userRoles` | string[] | yes¹ | One or more of `ADMIN` \| `CONTROLLER` \| `DEPUTY` \| `EXECUTOR`, case-sensitive. The person holds them together. Repeats are removed, and `EXECUTOR` next to `DEPUTY` is dropped (a deputy executes anyway). `[]` gives `ERR-VALIDATION` `"userRoles must have at least one role"`. |
   | `role` | string | yes¹ | The old single role. It means `userRoles: [role]` and is ignored when `userRoles` is sent. |
 
-  ¹ One of `userRoles` and `role` is required.
+  ¹ One of `userRoles` and `role` is required, **except when the urban.uz sign-in is on**. Then roles come only from the person's `EDO_*` roles in urban.uz, copied at sign-in: both fields are ignored here and in `PATCH`, and the new person has no roles until their first sign-in (`docs/user-creation.md`).
   | `unitId` | int64 | yes | An active unit, block or bo'lim. |
 
   `login`, `email`, `locale` and `password` are no longer accepted; they are ignored like any unknown field. The locale starts as `uz`, and there is no password. To let an administrator use the local sign-in form, set one with `POST /employees/{id}/password`.
