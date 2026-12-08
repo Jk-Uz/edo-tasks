@@ -110,7 +110,7 @@ func (s *Service) OverdueByForm(ctx context.Context, p *auth.Principal, f task.F
 	})
 }
 
-// pairs is the visible, filtered tasks joined with their main and equal executors and the
+// pairs is the visible, filtered tasks joined with all their executors (main, equal and co) and the
 // unit each executor belongs to for this task: where they were when the task was closed,
 // or where they work now (BR-064). $1 is the language.
 //
@@ -123,7 +123,7 @@ func pairs(p *auth.Principal, cond string, args *[]any) string {
 	     p as (select t.id, t.status, t.completed_late, x.employee_id,
 	                  coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id)) as unit_id,
 	                  x.status as executor_status, t.deadline_group, t.doc_type_id, t.form_id
-	             from t join task_executor x on x.task_id = t.id and x.removed_at is null and x.role <> 'CO'
+	             from t join task_executor x on x.task_id = t.id and x.removed_at is null
 	            where ` + view + `)`
 }
 

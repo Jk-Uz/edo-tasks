@@ -79,11 +79,11 @@ func TestDashboardOverview(t *testing.T) {
 	var o overviewT
 	g.ok("GET", "/dashboard/overview", nil, &o)
 	// Pairs: t1 Karimov (released → done) and Saidov, t2 near, t3 today, t4 overdue,
-	// t5 Karimov (Saidov is a co-executor, left out), t6 done.
-	if got := o.Total.short(); got != "7/3/3/1/1/1" {
+	// t5 Karimov and Saidov (a co-executor counts too), t6 done.
+	if got := o.Total.short(); got != "8/4/3/1/1/1" {
 		t.Fatalf("total (total/done/inProgress/today/near/overdue): %s", got)
 	}
-	if o.Total.ByForm[fmt.Sprint(w.form)] != 7 || o.Total.ByDocType[fmt.Sprint(w.doc)] != 7 {
+	if o.Total.ByForm[fmt.Sprint(w.form)] != 8 || o.Total.ByDocType[fmt.Sprint(w.doc)] != 8 {
 		t.Errorf("by form / doc type: %v %v", o.Total.ByForm, o.Total.ByDocType)
 	}
 	if len(o.Columns.DocTypes) != 1 || o.Columns.DocTypes[0].ID != w.doc || len(o.Columns.Forms) != 1 || o.Columns.Forms[0].Code != "AX" {
@@ -129,7 +129,7 @@ func TestDashboardOverview(t *testing.T) {
 		t.Errorf("vertical A: %+v", a.Rows)
 	}
 	if len(b.Rows) != 3 || b.Rows[0].Kind != "direct" || b.Rows[0].Cells.Total != 0 ||
-		b.Rows[1].UnitID != w.deptB || b.Rows[1].External || b.Rows[1].Cells.short() != "2/0/2/1/0/0" ||
+		b.Rows[1].UnitID != w.deptB || b.Rows[1].External || b.Rows[1].Cells.short() != "3/1/2/1/0/0" ||
 		b.Rows[2].UnitID != w.kadUnit || b.Rows[2].External || b.Rows[2].Cells.short() != "1/0/0/0/0/1" {
 		t.Errorf("vertical B: %+v", b.Rows)
 	}
@@ -173,7 +173,7 @@ func TestDashboardOverview(t *testing.T) {
 		t.Errorf("head A: people %s, total %d, %d groups", o.people(), o.Total.Total, len(o.Groups))
 	}
 	w.headB.ok("GET", "/dashboard/overview", nil, &o)
-	if o.people() != "Headb,Saidov,Qodirov" || o.Total.Total != 3 {
+	if o.people() != "Headb,Saidov,Qodirov" || o.Total.Total != 4 {
 		t.Errorf("head B: people %s, total %d", o.people(), o.Total.Total)
 	}
 	w.headB.ok("GET", "/dashboard/overview?view=executors", nil, &o)

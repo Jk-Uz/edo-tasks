@@ -11,7 +11,7 @@ import { ExecutorFilter } from '@/features/tasks/structure-filter'
 
 import { qs, useSharedFilters } from './filters'
 
-/** Counts of task × responsible-executor pairs (main and equal executors), so that the rows
+/** Counts of task × executor pairs (main, equal and co-executors), so that the rows
  *  of the table add up to its «Всего» row. */
 type Cells = {
   total: number
@@ -66,7 +66,7 @@ function People({ people }: { people: Person[] }) {
 /** A short header for a document type: its code when it is an abbreviation (РТ, ИФ). */
 const docHead = (c: Column) => (c.code && c.code.length <= 4 ? c.code : c.label)
 
-/** «Общие показатели»: responsible executors grouped by the deputy chairmen's verticals, with
+/** «Общие показатели»: executors grouped by the deputy chairmen's verticals, with
  *  units and subordinate organisations inside, or one row per executor. Every number opens the
  *  task list with the same filters plus its row and column. */
 export function OverviewCard() {
@@ -113,7 +113,7 @@ export function OverviewCard() {
     </tr>
   )
   // A row of one person narrows to that person; a row of a unit, to the unit and all below it.
-  const rowScope = (r: Row) => (r.kind === 'direct' && r.people.length === 1 ? `executorId=${r.people[0]!.id}&responsible=true` : `unitId=${r.unitId}&responsible=true`)
+  const rowScope = (r: Row) => (r.kind === 'direct' && r.people.length === 1 ? `executorId=${r.people[0]!.id}` : `unitId=${r.unitId}`)
 
   let body: ReactNode = null
   let foot: ReactNode = null
@@ -142,7 +142,7 @@ export function OverviewCard() {
               <b>{g.rows.length}</b>
             </button>
           </td>
-          {cells(g.cells, `unitId=${g.unitId}&responsible=true`)}
+          {cells(g.cells, `unitId=${g.unitId}`)}
         </tr>,
         ...g.rows.map((r) => {
           no++
@@ -169,14 +169,14 @@ export function OverviewCard() {
       row(
         page * EX_ROWS + i + 1,
         <>
-          <Link className="ov-t" to={toList(`executorId=${e.employeeId}&responsible=true`)}>
+          <Link className="ov-t" to={toList(`executorId=${e.employeeId}`)}>
             {e.fullName}
           </Link>
           {e.unitName && <span className="ov-sub">{e.unitName}</span>}
         </>,
         e.external,
         e.cells,
-        `executorId=${e.employeeId}&responsible=true`,
+        `executorId=${e.employeeId}`,
         `e${e.employeeId}`,
       ),
     )

@@ -355,7 +355,7 @@ func (s *Service) MakeSvod(ctx context.Context, p *auth.Principal, f task.Filter
 		unit := "coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id))"
 		view := access.ExecutorInView(p, "t", "x.employee_id", unit, &args)
 		source = `(select t.*, x.employee_id, ` + unit + ` as unit_id
-		             from t join task_executor x on x.task_id = t.id and x.removed_at is null and x.role <> 'CO'
+		             from t join task_executor x on x.task_id = t.id and x.removed_at is null
 		            where ` + view + `) r`
 	}
 	var sel, join, grp []string

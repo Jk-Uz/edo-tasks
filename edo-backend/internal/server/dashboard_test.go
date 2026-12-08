@@ -146,12 +146,12 @@ func TestDashboard(t *testing.T) {
 	}
 	if len(ex) != 3 || ex[0].FullName != "Karimov" ||
 		got["Karimov"] != (countsT{Total: 4, Done: 2, DoneLate: 1, InProgress: 2, Percent: 50}) ||
-		got["Saidov"] != (countsT{Total: 2, InProgress: 2}) ||
+		got["Saidov"] != (countsT{Total: 3, Done: 1, InProgress: 2, Percent: 33.3}) ||
 		got["Qodirov"] != (countsT{Total: 1, Overdue: 1}) {
 		t.Fatalf("by executor: %+v", ex)
 	}
 	if n := listTotal(g, fmt.Sprintf("executorId=%d&responsible=true", w.saidovID)); n != 2 {
-		t.Errorf("Saidov's tasks as a responsible executor: list has %d, dashboard 2", n)
+		t.Errorf("Saidov's tasks as a responsible executor: list has %d, want 2", n)
 	}
 	if n := listTotal(g, fmt.Sprintf("executorId=%d", w.saidovID)); n != 3 {
 		t.Errorf("Saidov's tasks in any role: %d, want 3 (with the co-executor task)", n)
@@ -179,17 +179,17 @@ func TestDashboard(t *testing.T) {
 	// The top level is the blocks; the Rais block has no tasks and is left out.
 	g.ok("GET", "/dashboard/by-unit", nil, &lvl)
 	if len(lvl.Units) != 2 || lvl.Units[0].UnitID != w.depA || lvl.Units[0].Total != 4 || !lvl.Units[0].HasChildren ||
-		lvl.Units[1].UnitID != w.depB || lvl.Units[1].Total != 3 {
+		lvl.Units[1].UnitID != w.depB || lvl.Units[1].Total != 4 {
 		t.Fatalf("top units: %+v", lvl.Units)
 	}
 	for _, u := range lvl.Units {
-		if n := listTotal(g, fmt.Sprintf("unitId=%d&responsible=true", u.UnitID)); n != u.Total {
+		if n := listTotal(g, fmt.Sprintf("unitId=%d", u.UnitID)); n != u.Total {
 			t.Errorf("unit %s: list has %d, dashboard %d", u.Label, n, u.Total)
 		}
 	}
 	// Under Deputy B: its bo'lims, the former agency among them.
 	g.ok("GET", fmt.Sprintf("/dashboard/by-unit?parentId=%d", w.depB), nil, &lvl)
-	if len(lvl.Units) != 2 || lvl.Units[0].UnitID != w.deptB || lvl.Units[0].Total != 2 || lvl.Units[1].UnitID != w.kadUnit || lvl.Units[1].Total != 1 {
+	if len(lvl.Units) != 2 || lvl.Units[0].UnitID != w.deptB || lvl.Units[0].Total != 3 || lvl.Units[1].UnitID != w.kadUnit || lvl.Units[1].Total != 1 {
 		t.Fatalf("under Deputy B: %+v", lvl.Units)
 	}
 	g.ok("GET", fmt.Sprintf("/dashboard/by-unit?parentId=%d", w.sectionA1), nil, &lvl)
@@ -207,8 +207,9 @@ func TestDashboard(t *testing.T) {
 	}
 	g.ok("GET", "/dashboard/by-unit", nil, &lvl)
 	// Deputy A keeps the two closed tasks; the two open ones move to Deputy B with him
-	// (Deputy B: t1 counted once although both its executors are there now, t2, t3, t4).
-	if lvl.Units[0].Total != 2 || lvl.Units[0].Done != 2 || lvl.Units[1].Total != 4 {
+	// (Deputy B: t1 counted once although both its executors are there now, t2, t3, t4,
+	// and t5 through Saidov, its co-executor).
+	if lvl.Units[0].Total != 2 || lvl.Units[0].Done != 2 || lvl.Units[1].Total != 5 {
 		t.Fatalf("after Karimov's transfer: %+v", lvl.Units)
 	}
 }
@@ -341,8 +342,8 @@ func TestSvod(t *testing.T) {
 	for _, r := range s.Rows {
 		sum += r.Total
 	}
-	if sum != 7 || s.Total.Total != 6 {
-		t.Fatalf("by executor: rows add up to %d (want 7 pairs), total %d (want 6)", sum, s.Total.Total)
+	if sum != 8 || s.Total.Total != 6 {
+		t.Fatalf("by executor: rows add up to %d (want 8 pairs), total %d (want 6)", sum, s.Total.Total)
 	}
 
 	// Two levels: unit, then form — with a subtotal per unit.

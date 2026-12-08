@@ -2287,7 +2287,7 @@ Paged list of the tasks the caller may see, with filters and sorting.
 | `unitId` | int64 | tasks with an active executor whose unit (unit at release for closed tasks, else current) is this unit or below it |
 | `executorId` | int64 | tasks where this employee is an active (not removed) executor |
 | `giverId` | int64 | tasks given by this employee |
-| `responsible` | bool | `true`: `unitId` and `executorId` count only `MAIN`/`EQUAL` executors (co-executors excluded) |
+| `responsible` | bool | `true`: `unitId` and `executorId` count only `MAIN`/`EQUAL` executors (co-executors excluded). The dashboard and svod count co-executors, so their links do not pass it |
 | `mine` | bool | `true`: only tasks where the caller is an active executor (any role, incl. `CO`) |
 | `needsReassign` | bool | `true`: only tasks flagged "needs reassignment" (an unreleased executor has left) |
 | `awaitingReview` | bool | `true`: only open tasks with at least one active executor in `RESULT_SUBMITTED` |
@@ -3434,7 +3434,7 @@ Task status is derived in the view `task_v` (never stored); "today" is `edo_toda
 | `doneLate` | tasks whose stored `completed_late` flag is true: set when the task was completed on a day after its due date |
 | `percent` | `done / total × 100`, rounded to one decimal; `0` when `total = 0` |
 
-Executor roles: `MAIN`, `EQUAL`, `CO`. Co-executors (`CO`) are **excluded** from every per-person and per-unit figure (BR-027); removed executors (`removed_at` set) are excluded from all pair-based figures.
+Executor roles: `MAIN`, `EQUAL`, `CO`. Co-executors (`CO`) **are counted** in every per-person and per-unit figure, like main and equal executors; a co-executor sends no result, so their pair is `DONE` when the task is done and otherwise follows the task's state. Removed executors (`removed_at` set) are excluded from all pair-based figures.
 
 ### Shared filter parameters
 
@@ -3576,7 +3576,7 @@ Executors ranked by number of tasks, with their tasks by state (FR-039).
 |---|---|
 | `employeeId`, `fullName` | the executor |
 | `unitName` | name of the executor's **current** primary unit (`edo_employee_unit`), request language with `uz` fallback; `null` when they have no current workplace |
-| `total` | distinct tasks on which this person is an active main/equal executor |
+| `total` | distinct tasks on which this person is an active executor (main, equal or co-executor) |
 | `done`, `doneLate`, `inProgress`, `overdue`, `percent` | those tasks by **task** status (see [Common definitions](#common-definitions)) |
 
 Note: states here are task-level. An executor already released from a task that is still open is counted under the task's `inProgress`/`overdue`, unlike `/dashboard/overview`, which counts that pair as done.
@@ -3634,8 +3634,8 @@ There is no `percent` and no `doneLate` in `Cells`.
     ]
   },
   "total": {
-    "total": 7, "done": 3, "inProgress": 3, "today": 1, "near": 1, "overdue": 1,
-    "byDocType": { "10": 7 }, "byForm": { "31": 7 }
+    "total": 8, "done": 4, "inProgress": 3, "today": 1, "near": 1, "overdue": 1,
+    "byDocType": { "10": 8 }, "byForm": { "31": 8 }
   },
   "groups": [
     {
@@ -3661,10 +3661,10 @@ There is no `percent` and no `doneLate` in `Cells`.
       "unitId": 3,
       "label": "Rais o'rinbosari (B)",
       "headName": null,
-      "cells": { "total": 3, "done": 0, "inProgress": 2, "today": 1, "near": 0, "overdue": 1, "byDocType": { "10": 3 }, "byForm": { "31": 3 } },
+      "cells": { "total": 4, "done": 1, "inProgress": 2, "today": 1, "near": 0, "overdue": 1, "byDocType": { "10": 4 }, "byForm": { "31": 4 } },
       "rows": [
-        { "kind": "unit", "unitId": 6, "label": "Department B", "external": false, "people": [ { "id": 43, "fullName": "Saidov", "cells": { "total": 2, "…": "…" } } ],
-          "cells": { "total": 2, "done": 0, "inProgress": 2, "today": 1, "near": 0, "overdue": 0, "byDocType": { "10": 2 }, "byForm": { "31": 2 } } },
+        { "kind": "unit", "unitId": 6, "label": "Department B", "external": false, "people": [ { "id": 43, "fullName": "Saidov", "cells": { "total": 3, "…": "…" } } ],
+          "cells": { "total": 3, "done": 1, "inProgress": 2, "today": 1, "near": 0, "overdue": 0, "byDocType": { "10": 3 }, "byForm": { "31": 3 } } },
         { "kind": "unit", "unitId": 90, "label": "Kadastr agentligi", "external": false, "people": [ { "id": 44, "fullName": "Qodirov", "cells": { "total": 1, "…": "…" } } ],
           "cells": { "total": 1, "done": 0, "inProgress": 0, "today": 0, "near": 0, "overdue": 1, "byDocType": { "10": 1 }, "byForm": { "31": 1 } } }
       ]
@@ -3674,7 +3674,7 @@ There is no `percent` and no `doneLate` in `Cells`.
 }
 ```
 
-(Figures follow `internal/server/dashboard_overview_test.go`: one executor released from a shared task, a co-executor left out, 7 pairs in all.)
+(Figures follow `internal/server/dashboard_overview_test.go`: one executor released from a shared task, a co-executor counted too, 8 pairs in all.)
 
 | Field | Meaning |
 |---|---|
@@ -3700,7 +3700,7 @@ Note: `total` counts every pair, but a pair appears in a group only if its unit 
 ```json
 {
   "columns": { "docTypes": [], "forms": [] },
-  "total": { "total": 7, "done": 3, "inProgress": 3, "today": 1, "near": 1, "overdue": 1, "byDocType": {}, "byForm": {} },
+  "total": { "total": 8, "done": 4, "inProgress": 3, "today": 1, "near": 1, "overdue": 1, "byDocType": {}, "byForm": {} },
   "groups": [],
   "executors": {
     "items": [
@@ -3786,8 +3786,8 @@ Opens one level of the structure (the blocks, or the bo'lims of one block) with 
 | `units[]` | child units (see `parentId`) that have at least one counted pair; units with no tasks are omitted. Ordered by `sort_order`, id |
 | `units[].label` | unit name, request language with `uz` fallback |
 | `units[].hasChildren` | the unit has bo'lims (a block with at least one, active or not) |
-| `units[].total` … `percent` | **distinct tasks** having at least one visible main/equal executor whose unit is inside this unit's scope (for a block, its bo'lims included); a task counts once per unit however many of its people work there. States are task-level |
-| `people[]` | only when `parentId ≠ 0` (always `[]` at top level): visible main/equal executors whose pair unit is **exactly** `parentId`, ordered by task count descending, then name |
+| `units[].total` … `percent` | **distinct tasks** having at least one visible executor (co-executors included) whose unit is inside this unit's scope (for a block, its bo'lims included); a task counts once per unit however many of its people work there. States are task-level |
+| `people[]` | only when `parentId ≠ 0` (always `[]` at top level): visible executors (co-executors included) whose pair unit is **exactly** `parentId`, ordered by task count descending, then name |
 | `people[].unitName` | the name of the opened unit `parentId` (not the person's current unit) |
 | `people[].total` … `percent` | distinct tasks of that person (in that unit), by task status |
 
