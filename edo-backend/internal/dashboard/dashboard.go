@@ -429,12 +429,19 @@ type member struct {
 	unitID int64
 }
 
-// overviewMembers is everyone in the organisation the reader may see (EmployeeInView),
+// raisCond is true for the employee aliased e who is the Rais: an unscoped HEAD role valid
+// today. The Rais gives tasks and never gets one, so the overview leaves him out.
+const raisCond = `exists (select 1 from role_assignment ra
+	        where ra.employee_id = e.id and ra.role = 'HEAD' and ra.scope_unit_id is null
+	          and (ra.valid_from is null or ra.valid_from <= edo_today())
+	          and (ra.valid_to is null or ra.valid_to >= edo_today()))`
+
+// overviewMembers is everyone in the organisation the reader may see (EmployeeInView), but the Rais,
 // narrowed by the filters that pick people: executor, unit and "mine". The other filters
 // (state, type, period…) narrow tasks, not people, so everyone stays listed.
 func (s *Service) overviewMembers(ctx context.Context, p *auth.Principal, f task.Filter) ([]member, error) {
 	args := []any{}
-	conds := []string{"e.unit_id is not null", access.EmployeeInView(p, "e.id", "e.unit_id", &args)}
+	conds := []string{"e.unit_id is not null", "not " + raisCond, access.EmployeeInView(p, "e.id", "e.unit_id", &args)}
 	if f.ExecutorID != 0 {
 		args = append(args, f.ExecutorID)
 		conds = append(conds, "e.id = $"+itoa(len(args)))
@@ -488,8 +495,9 @@ func (s *Service) overviewColumns(ctx context.Context, lang string) (OverviewCol
 
 // overviewGroups lays the pairs out by block: one group per block (a top unit), whose rows
 // are the block's own people and each of its bo'lims. Every member is placed in their row
-// even with no pairs, and a unit the reader may see is listed even when it is empty, unless
-// a filter picks people (executor, unit, mine).
+// even with no pairs, and a bo'lim the reader may see is listed even when it is empty,
+// unless a filter picks people (executor, unit, mine). A block is listed only with rows:
+// the Rais and his block are never listed, since the Rais gets no tasks.
 func (s *Service) overviewGroups(ctx context.Context, lang string, p *auth.Principal, f task.Filter, aggs []pairAgg, members []member) ([]OverviewGroup, error) {
 	type unitRef struct {
 		id, parent int64
@@ -569,6 +577,19 @@ func (s *Service) overviewGroups(ctx context.Context, lang string, p *auth.Princ
 		}
 	}
 
+	// The Rais's own block: listed only when its people have pairs, never for its members
+	// alone, since the Rais gets no tasks.
+	rais := map[int64]bool{}
+	rows, err = s.pool.Query(ctx, `select distinct edo_employee_unit(e.id) from employee e
+		 where e.status = 'ACTIVE' and edo_employee_unit(e.id) is not null and `+raisCond)
+	if err != nil {
+		return nil, err
+	}
+	var rid int64
+	if _, err = pgx.ForEachRow(rows, []any{&rid}, func() error { rais[rid] = true; return nil }); err != nil {
+		return nil, err
+	}
+
 	// Units listed even when empty: those the reader may see, when no filter picks people.
 	shown := map[int64]bool{}
 	if f.ExecutorID == 0 && f.UnitID == 0 && !f.Mine {
@@ -582,7 +603,7 @@ func (s *Service) overviewGroups(ctx context.Context, lang string, p *auth.Princ
 			return nil, err
 		}
 		var id int64
-		if _, err = pgx.ForEachRow(rows, []any{&id}, func() error { shown[id] = true; return nil }); err != nil {
+		if _, err = pgx.ForEachRow(rows, []any{&id}, func() error { shown[id] = !rais[id]; return nil }); err != nil {
 			return nil, err
 		}
 	}
@@ -633,7 +654,7 @@ func (s *Service) overviewGroups(ctx context.Context, lang string, p *auth.Princ
 			per[a.employeeID].n += a.n
 		}
 		for _, m := range members {
-			if match(m.unitID) && per[m.id] == nil {
+			if match(m.unitID) && per[m.id] == nil && !(kind == "direct" && rais[ref.id]) {
 				per[m.id] = &struct {
 					Person
 					n int64
@@ -683,7 +704,8 @@ func (s *Service) overviewGroups(ctx context.Context, lang string, p *auth.Princ
 				grp.Cells.merge(r.Cells)
 			}
 		}
-		if len(grp.Rows) > 0 || shown[g.id] {
+		// A block with no rows (the Rais's, with no bo'lims and nobody getting tasks) is left out.
+		if len(grp.Rows) > 0 {
 			out = append(out, grp)
 		}
 	}

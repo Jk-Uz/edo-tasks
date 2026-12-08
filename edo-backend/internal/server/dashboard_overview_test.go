@@ -106,16 +106,14 @@ func TestDashboardOverview(t *testing.T) {
 	if sum != o.Total.Total {
 		t.Fatalf("groups add up to %d, total %d", sum, o.Total.Total)
 	}
-	// Everyone in the organisation is listed, also with no tasks (zero cells): the Rais
-	// block with its own people, the deputies in their blocks, and empty units.
-	if len(o.Groups) != 3 || o.Groups[1].UnitID != w.depA || o.Groups[2].UnitID != w.depB ||
-		o.Groups[1].HeadName == nil || *o.Groups[1].HeadName != "Heada" {
+	// Everyone in the organisation is listed, also with no tasks (zero cells): the deputies
+	// in their blocks, and empty units. The Rais gets no tasks: neither he nor his block
+	// (it has no pairs) is listed.
+	if len(o.Groups) != 2 || o.Groups[0].UnitID != w.depA || o.Groups[1].UnitID != w.depB ||
+		o.Groups[0].HeadName == nil || *o.Groups[0].HeadName != "Heada" {
 		t.Fatalf("groups: %+v", o.Groups)
 	}
-	rais, a, b := o.Groups[0], o.Groups[1], o.Groups[2]
-	if rais.Cells.Total != 0 || len(rais.Rows) != 1 || rais.Rows[0].Kind != "direct" || len(rais.Rows[0].People) != 2 {
-		t.Errorf("rais block: %+v", rais)
-	}
+	a, b := o.Groups[0], o.Groups[1]
 	if len(a.Rows) != 3 || a.Rows[0].Kind != "direct" || a.Rows[0].Cells.Total != 0 || len(a.Rows[0].People) != 1 || a.Rows[0].People[0].FullName != "Heada" ||
 		a.Rows[1].Kind != "unit" || a.Rows[1].Cells.Total != 0 || len(a.Rows[1].People) != 0 ||
 		a.Rows[2].UnitID != w.structure.sectionA1 || a.Rows[2].Cells.short() != "4/3/1/0/1/0" ||
@@ -136,15 +134,21 @@ func TestDashboardOverview(t *testing.T) {
 
 	// By executor, paged.
 	g.ok("GET", "/dashboard/overview?view=executors&size=2", nil, &o)
-	if len(o.Groups) != 0 || o.Executors == nil || o.Executors.Total != 7 || len(o.Executors.Items) != 2 ||
+	if len(o.Groups) != 0 || o.Executors == nil || o.Executors.Total != 6 || len(o.Executors.Items) != 2 ||
 		o.Executors.Items[0].FullName != "Karimov" || o.Executors.Items[0].Cells.short() != "4/3/1/0/1/0" ||
 		o.Executors.Items[1].FullName != "Saidov" || o.Executors.Items[1].External {
 		t.Fatalf("executors page 1: %+v", o.Executors)
 	}
 	g.ok("GET", "/dashboard/overview?view=executors&size=2&page=1", nil, &o)
-	if len(o.Executors.Items) != 2 || o.Executors.Items[0].FullName != "Qodirov" || o.Executors.Items[0].External || o.Executors.Total != 7 ||
+	if len(o.Executors.Items) != 2 || o.Executors.Items[0].FullName != "Qodirov" || o.Executors.Items[0].External || o.Executors.Total != 6 ||
 		o.Executors.Items[1].FullName != "Giver" || o.Executors.Items[1].Cells.Total != 0 || o.Executors.Items[1].UnitName == nil {
 		t.Fatalf("executors page 2 (people with no tasks follow, by name): %+v", o.Executors)
+	}
+	g.ok("GET", "/dashboard/overview?view=executors&size=50", nil, &o)
+	for _, it := range o.Executors.Items {
+		if it.FullName == "Rais" {
+			t.Errorf("the Rais is listed by executor: %+v", it)
+		}
 	}
 	g.fails("unknown view", "GET", "/dashboard/overview?view=salary", nil, 400, "ERR-VALIDATION")
 
