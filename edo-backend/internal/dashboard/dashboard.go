@@ -313,9 +313,12 @@ type OverviewColumns struct {
 	Forms    []RefColumn `json:"forms"`
 }
 
+// Person is one person of an overview row, with their own figures in that row (zero when
+// they have no pairs there); the people's cells add up to the row's.
 type Person struct {
 	ID       int64  `json:"id"`
 	FullName string `json:"fullName"`
+	Cells    Cells  `json:"cells"`
 }
 
 // OverviewRow is one row of a group: "direct" (people working in the group's unit itself)
@@ -636,53 +639,41 @@ func (s *Service) overviewGroups(ctx context.Context, lang string, p *auth.Princ
 		if kind != "direct" {
 			r.Label = ref.label
 		}
-		per := map[int64]*struct {
-			Person
-			n int64
-		}{}
+		per := map[int64]*Person{}
+		person := func(id int64, name string) *Person {
+			if per[id] == nil {
+				per[id] = &Person{ID: id, FullName: name, Cells: newCells()}
+			}
+			return per[id]
+		}
 		for _, a := range aggs {
 			if a.unitID == nil || !match(*a.unitID) {
 				continue
 			}
 			r.Cells.add(a)
-			if per[a.employeeID] == nil {
-				per[a.employeeID] = &struct {
-					Person
-					n int64
-				}{Person: Person{a.employeeID, a.fullName}}
-			}
-			per[a.employeeID].n += a.n
+			person(a.employeeID, a.fullName).Cells.add(a)
 		}
 		for _, m := range members {
-			if match(m.unitID) && per[m.id] == nil && !(kind == "direct" && rais[ref.id]) {
-				per[m.id] = &struct {
-					Person
-					n int64
-				}{Person: Person{m.id, m.name}}
+			if match(m.unitID) && !(kind == "direct" && rais[ref.id]) {
+				person(m.id, m.name)
 			}
 		}
 		if r.Cells.Total == 0 && len(per) == 0 && (kind == "direct" || !shown[ref.id]) {
 			return nil
 		}
-		list := make([]*struct {
-			Person
-			n int64
-		}, 0, len(per))
 		for _, v := range per {
-			list = append(list, v)
+			r.People = append(r.People, *v)
 		}
-		sort.Slice(list, func(i, j int) bool {
-			if list[i].n != list[j].n {
-				return list[i].n > list[j].n
+		sort.Slice(r.People, func(i, j int) bool {
+			a, b := r.People[i], r.People[j]
+			if a.Cells.Total != b.Cells.Total {
+				return a.Cells.Total > b.Cells.Total
 			}
-			if list[i].FullName != list[j].FullName {
-				return list[i].FullName < list[j].FullName
+			if a.FullName != b.FullName {
+				return a.FullName < b.FullName
 			}
-			return list[i].ID < list[j].ID
+			return a.ID < b.ID
 		})
-		for _, v := range list {
-			r.People = append(r.People, v.Person)
-		}
 		return r
 	}
 	direct := func(g unitRef) *OverviewRow {

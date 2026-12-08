@@ -38,6 +38,7 @@ type overviewT struct {
 			People   []struct {
 				ID       int64
 				FullName string
+				Cells    cellsT
 			}
 			Cells cellsT
 		}
@@ -97,6 +98,13 @@ func TestDashboardOverview(t *testing.T) {
 		var rows int64
 		for _, r := range grp.Rows {
 			rows += r.Cells.Total
+			var people int64
+			for _, p := range r.People {
+				people += p.Cells.Total
+			}
+			if people != r.Cells.Total {
+				t.Errorf("row %d: people add up to %d, the row says %d", r.UnitID, people, r.Cells.Total)
+			}
 		}
 		if rows != grp.Cells.Total {
 			t.Errorf("group %s: rows add up to %d, the group says %d", grp.Label, rows, grp.Cells.Total)
@@ -125,6 +133,13 @@ func TestDashboardOverview(t *testing.T) {
 		b.Rows[2].UnitID != w.kadUnit || b.Rows[2].External || b.Rows[2].Cells.short() != "1/0/0/0/0/1" {
 		t.Errorf("vertical B: %+v", b.Rows)
 	}
+	if k := a.Rows[2].People[0]; k.Cells.short() != "4/3/1/0/1/0" || k.Cells.ByForm[fmt.Sprint(w.form)] != 4 {
+		t.Errorf("Karimov's cells: %+v", k.Cells)
+	}
+	if h := a.Rows[0].People[0]; h.Cells.Total != 0 || h.Cells.ByForm == nil {
+		t.Errorf("Heada's cells (no tasks, zeros): %+v", h.Cells)
+	}
+
 	// A filter that picks people adds nobody with zero cells: only the pairs of Karimov's
 	// tasks (Saidov shares task 1).
 	g.ok("GET", fmt.Sprintf("/dashboard/overview?executorId=%d", w.karimovID), nil, &o)

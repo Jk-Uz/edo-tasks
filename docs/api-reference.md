@@ -3646,7 +3646,10 @@ There is no `percent` and no `doneLate` in `Cells`.
           "unitId": 5,
           "label": "Department A",
           "external": false,
-          "people": [ { "id": 42, "fullName": "Karimov" } ],
+          "people": [
+            { "id": 42, "fullName": "Karimov",
+              "cells": { "total": 4, "done": 3, "inProgress": 1, "today": 0, "near": 1, "overdue": 0, "byDocType": { "10": 4 }, "byForm": { "31": 4 } } }
+          ],
           "cells": { "total": 4, "done": 3, "inProgress": 1, "today": 0, "near": 1, "overdue": 0, "byDocType": { "10": 4 }, "byForm": { "31": 4 } }
         }
       ]
@@ -3657,9 +3660,9 @@ There is no `percent` and no `doneLate` in `Cells`.
       "headName": null,
       "cells": { "total": 3, "done": 0, "inProgress": 2, "today": 1, "near": 0, "overdue": 1, "byDocType": { "10": 3 }, "byForm": { "31": 3 } },
       "rows": [
-        { "kind": "unit", "unitId": 6, "label": "Department B", "external": false, "people": [ { "id": 43, "fullName": "Saidov" } ],
+        { "kind": "unit", "unitId": 6, "label": "Department B", "external": false, "people": [ { "id": 43, "fullName": "Saidov", "cells": { "total": 2, "…": "…" } } ],
           "cells": { "total": 2, "done": 0, "inProgress": 2, "today": 1, "near": 0, "overdue": 0, "byDocType": { "10": 2 }, "byForm": { "31": 2 } } },
-        { "kind": "unit", "unitId": 90, "label": "Kadastr agentligi", "external": false, "people": [ { "id": 44, "fullName": "Qodirov" } ],
+        { "kind": "unit", "unitId": 90, "label": "Kadastr agentligi", "external": false, "people": [ { "id": 44, "fullName": "Qodirov", "cells": { "total": 1, "…": "…" } } ],
           "cells": { "total": 1, "done": 0, "inProgress": 0, "today": 0, "near": 0, "overdue": 1, "byDocType": { "10": 1 }, "byForm": { "31": 1 } } }
       ]
     }
@@ -3683,7 +3686,8 @@ There is no `percent` and no `doneLate` in `Cells`.
 | `rows[].unitId` | the row's unit (for `direct`, the group's own unit) |
 | `rows[].label` | unit name; omitted (`omitempty`) for `direct` rows |
 | `rows[].external` | always `false`. Kept for older clients: former subordinate organisations are now ordinary bo'lims |
-| `rows[].people` | the people of the row: executors counted in it, by pair count descending, then name, then id, followed by the listed employees of the row's units who have no pairs (by name, id) |
+| `rows[].people` | the people of the row: executors counted in it, by their `cells.total` descending, then name, then id, followed by the listed employees of the row's units who have no pairs (zero `cells`, by name, id) |
+| `rows[].people[].cells` | `Cells` over that person's pairs **in this row** (same shape as above); the people's cells add up to the row's `cells` |
 | `rows[].cells` | `Cells` over the row's pairs, zero when nobody in it has pairs. A `direct` row is omitted when it has neither pairs nor people; a bo'lim row is omitted when it has neither, unless the reader may see the unit (`UnitInView`: every unit for an unscoped giver/head, units in the scope for a scoped one) and no `executorId`/`unitId`/`mine` filter is set (then an empty bo'lim shows with `people: []` and zero `cells`). Bo'lim rows are ordered by `sort_order`, id |
 
 Note: `total` counts every pair, but a pair appears in a group only if its unit is a block or inside a bo'lim. Pairs whose executor has no unit, or whose unit lies outside the tree (for example a unit of a former subordinate organisation that the migration did not fold), count in `total` but in no group.
