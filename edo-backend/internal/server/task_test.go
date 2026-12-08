@@ -185,7 +185,7 @@ func TestSendTask(t *testing.T) {
 	// The number shown before sending is the number the task gets.
 	var prev struct{ Number string }
 	g.ok("GET", fmt.Sprintf("/task-numbers/preview?docTypeId=%d", w.doc), nil, &prev)
-	if prev.Number != fmt.Sprintf("RT-%d-0001", year) {
+	if prev.Number != "RT-1" {
 		t.Fatalf("preview: %s", prev.Number)
 	}
 
@@ -248,7 +248,7 @@ func TestSendTask(t *testing.T) {
 
 	// 1-tur: the co-executor has no status (BR-024).
 	c1 := w.send(type1)
-	if c1.Number != fmt.Sprintf("RT-%d-0002", year) {
+	if c1.Number != "RT-2" {
 		t.Fatalf("second number: %s", c1.Number)
 	}
 	for _, x := range c1.Executors {
@@ -264,14 +264,21 @@ func TestSendTask(t *testing.T) {
 		t.Fatalf("co-executor's card: %+v", mine)
 	}
 
-	// A number entered by hand: accepted once, refused when taken; automatic numbering skips it.
-	manual := fmt.Sprintf("RT-%d-0003", year)
+	// A number entered by hand (an old task keeping its number): accepted once, refused
+	// when taken; automatic numbering and its preview skip it.
+	manual := "RT-3"
 	if got := w.send(with(w.base(w.karimovID), "number", manual)); got.Number != manual {
 		t.Fatalf("manual number: %s", got.Number)
 	}
+	for range 3 { // reading the preview never moves the counter
+		g.ok("GET", fmt.Sprintf("/task-numbers/preview?docTypeId=%d", w.doc), nil, &prev)
+		if prev.Number != "RT-4" {
+			t.Fatalf("preview after a manual number: %s", prev.Number)
+		}
+	}
 	refuse("manual number already used", with(w.base(w.karimovID), "number", manual), "MSG-05")
 	refuse("manual number with bad characters", with(w.base(w.karimovID), "number", "RT<1>"), "ERR-VALIDATION")
-	if got := w.send(w.base(w.karimovID)); got.Number != fmt.Sprintf("RT-%d-0004", year) {
+	if got := w.send(w.base(w.karimovID)); got.Number != "RT-4" {
 		t.Fatalf("number after a manual one: %s", got.Number)
 	}
 
@@ -391,8 +398,7 @@ func TestDrafts(t *testing.T) {
 func TestVisibility(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
-	year := time.Now().Year()
-	n := func(i int) string { return fmt.Sprintf("RT-%d-%04d", year, i) }
+	n := func(i int) string { return fmt.Sprintf("RT-%d", i) }
 
 	t1 := w.send(with(w.base(w.karimovID), "text", "Yo'l loyihasi"))           // Deputy A's vertical
 	t2 := w.send(with(w.base(w.saidovID), "text", "Byudjet 100% bajarilishi")) // Deputy B's vertical
@@ -461,7 +467,7 @@ func TestVisibility(t *testing.T) {
 		"&deadlineGroup=NEAR":               n(3),
 		"&q=yo'l":                           n(1), // case-insensitive, in the text
 		"&q=100%25":                         n(2), // "%" is a literal
-		"&q=-0003":                          n(3), // in the number
+		"&q=T-3":                            n(3), // in the number
 		"&q=%25":                            n(2), // only the task that really contains "%"
 		"&mine=true":                        "",   // the giver is nobody's executor
 		"&from=" + day(1) + "&to=" + day(5): n(3),

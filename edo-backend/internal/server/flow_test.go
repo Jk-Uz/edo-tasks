@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 )
 
 type flowCard struct {
@@ -467,9 +466,8 @@ func TestNotificationsAPI(t *testing.T) {
 	var list []nt
 	_, env := call(t, k.c, "GET", k.base+"/notifications/", "ru", nil)
 	json.Unmarshal(env.Data, &list)
-	year := time.Now().Year()
 	if len(list) != 2 || list[1].Type != "NTF-01" || list[1].Read || *list[1].TaskID != c1.ID ||
-		list[1].Text != fmt.Sprintf("Вам направлено новое поручение: RT-%d-0001", year) {
+		list[1].Text != "Вам направлено новое поручение: RT-1" {
 		t.Fatalf("notifications: %+v", list)
 	}
 	var count struct{ Count int64 }
@@ -499,7 +497,7 @@ func TestNotificationsAPI(t *testing.T) {
 	// A deadline change is announced with both dates.
 	w.giver.ok("PATCH", fmt.Sprintf("/tasks/%d/due-date", c1.ID), map[string]any{"dueDate": day(20), "reason": "Uzaytirildi"}, nil)
 	k.ok("GET", "/notifications/?unread=true", nil, &list)
-	if len(list) != 1 || list[0].Text != fmt.Sprintf("RT-%d-0001 topshirig'i muddati o'zgartirildi: %s → %s", year, day(10), day(20)) {
+	if len(list) != 1 || list[0].Text != fmt.Sprintf("RT-1 topshirig'i muddati o'zgartirildi: %s → %s", day(10), day(20)) {
 		t.Fatalf("deadline notification: %+v", list)
 	}
 	api{t: t, c: client(t), base: k.base}.fails("anonymous", "GET", "/notifications/", nil, 401, "AUTH-NO-SESSION")

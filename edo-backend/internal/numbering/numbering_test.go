@@ -36,7 +36,19 @@ func TestRender(t *testing.T) {
 }
 
 func TestCounterScope(t *testing.T) {
-	tpl, _ := Parse(Default)
+	// The default: RT-1, RT-2, … one counter per document type that never restarts.
+	def, _ := Parse(Default)
+	if got := def.Render("RT", day, 1); got != "RT-1" {
+		t.Errorf("default number: %s", got)
+	}
+	if def.ScopeKey("RT", day) != def.ScopeKey("RT", day.AddDate(3, 0, 0)) {
+		t.Error("the default counter restarts in a new year")
+	}
+	if def.ScopeKey("RT", day) == def.ScopeKey("IF", day) {
+		t.Error("document types share one counter")
+	}
+
+	tpl, _ := Parse("{DOC}-{YYYY}-{NNNN}")
 	nextYear := day.AddDate(1, 0, 0)
 	if tpl.ScopeKey("RT", day) == tpl.ScopeKey("RT", nextYear) {
 		t.Error("counter does not restart in a new year")

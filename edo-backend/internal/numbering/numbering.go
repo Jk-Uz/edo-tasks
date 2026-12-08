@@ -8,7 +8,10 @@
 //
 // The counter restarts whenever the rest of the number changes: with {YYYY} it restarts
 // each year, with {MM} each month, with {DOC} it is separate per document type.
-// Default: {DOC}-{YYYY}-{NNNN}  →  RT-2026-0142 (BR-007).
+// Default: {DOC}-{N}  →  RT-1, RT-2, … one counter per document type, never restarting.
+//
+// Numbers entered by hand (old tasks keep their numbers) are never issued again: the
+// counter steps over every number that is already taken, and the preview does the same.
 package numbering
 
 import (
@@ -16,13 +19,14 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
-const Default = "{DOC}-{YYYY}-{NNNN}"
+const Default = "{DOC}-{N}"
 
 // Template is a parsed number template.
 type Template struct {
@@ -129,35 +133,61 @@ type querier interface {
 // A number someone already entered by hand is skipped.
 func (t *Template) Issue(ctx context.Context, tx pgx.Tx, doc string, date time.Time) (string, error) {
 	scope := t.ScopeKey(doc, date)
-	for range 1000 {
-		var n int64
-		err := tx.QueryRow(ctx,
-			`insert into task_number_counter (scope_key, last_no) values ($1, 1)
-			 on conflict (scope_key) do update set last_no = task_number_counter.last_no + 1
-			 returning last_no`, scope).Scan(&n)
-		if err != nil {
-			return "", err
-		}
-		number := t.Render(doc, date, n)
-		var taken bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from task where number = $1)`, number).Scan(&taken); err != nil {
-			return "", err
-		}
-		if !taken {
-			return number, nil
-		}
+	var last int64
+	err := tx.QueryRow(ctx,
+		`insert into task_number_counter (scope_key, last_no) values ($1, 0)
+		 on conflict (scope_key) do update set last_no = task_number_counter.last_no
+		 returning last_no`, scope).Scan(&last)
+	if err != nil {
+		return "", err
 	}
-	return "", errors.New("numbering: no free number found")
+	n, err := t.next(ctx, tx, doc, date, last)
+	if err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, `update task_number_counter set last_no = $2 where scope_key = $1`, scope, n); err != nil {
+		return "", err
+	}
+	return t.Render(doc, date, n), nil
 }
 
-// Preview shows the number Issue would most likely give next, without taking it.
+// Preview shows the number Issue would give next, without taking it: reading it never
+// moves the counter.
 func (t *Template) Preview(ctx context.Context, q querier, doc string, date time.Time) (string, error) {
 	var last int64
 	err := q.QueryRow(ctx, `select last_no from task_number_counter where scope_key = $1`, t.ScopeKey(doc, date)).Scan(&last)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
-	return t.Render(doc, date, last+1), nil
+	n, err := t.next(ctx, q, doc, date, last)
+	if err != nil {
+		return "", err
+	}
+	return t.Render(doc, date, n), nil
+}
+
+// next is the first counter value after last whose number is not taken yet.
+func (t *Template) next(ctx context.Context, q querier, doc string, date time.Time, last int64) (int64, error) {
+	prefix, suffix, _ := strings.Cut(t.ScopeKey(doc, date), "{N}")
+	var numbers []string
+	err := q.QueryRow(ctx,
+		`select coalesce(array_agg(number), '{}') from task where number ~ $1`,
+		"^"+regexp.QuoteMeta(prefix)+"[0-9]+"+regexp.QuoteMeta(suffix)+"$").Scan(&numbers)
+	if err != nil {
+		return 0, err
+	}
+	taken := map[int64]bool{}
+	for _, num := range numbers {
+		v, err := strconv.ParseInt(num[len(prefix):len(num)-len(suffix)], 10, 64)
+		if err == nil && t.Render(doc, date, v) == num {
+			taken[v] = true
+		}
+	}
+	n := last + 1
+	for taken[n] {
+		n++
+	}
+	return n, nil
 }
 
 // ForDocType returns the template in force for a document type: its own override, or

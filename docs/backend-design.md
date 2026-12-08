@@ -209,7 +209,7 @@ CRUD by the admin: create, edit, reorder, deactivate. **Delete is allowed only w
 
 | Key | Default |
 |---|---|
-| `task.number_template` | `{DOC}-{YYYY}-{NNNN}` |
+| `task.number_template` | `{DOC}-{N}` (RT-1, RT-2, …) |
 | `task.max_executors` | 50 |
 | `reminder.time` | 09:00 |
 | `reminder.late_interval_days` | 1 |
@@ -273,7 +273,7 @@ Values are stored on the task in `custom jsonb` (`{"code": value}`), validated b
 | needs_reassign | an executor left (BR-065) |
 | sent_at, version | `version` = optimistic lock |
 
-**task_number_counter** (scope_key, last_no) — `scope_key` is the rendered template without the counter (e.g. `RT-2026`); row-locked when a number is issued.
+**task_number_counter** (scope_key, last_no) — `scope_key` is the rendered template without the counter (e.g. `RT-{N}`); row-locked when a number is issued; numbers already taken by hand are stepped over.
 
 **Task status is derived, not stored:**
 

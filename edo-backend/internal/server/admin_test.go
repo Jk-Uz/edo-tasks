@@ -276,7 +276,7 @@ func TestNumbersAreUniqueUnderLoad(t *testing.T) {
 	// A number entered by hand earlier must be skipped, not issued twice.
 	if _, err := e.pool.Exec(ctx,
 		`insert into task (number, doc_type_id, task_type_id, form_id, text, giver_id, distribution, recurrence, due_date)
-		 values ('RT-2026-0003', $1, $2, $3, 'x', $4, 'EQUAL', 'ONCE', '2030-01-01')`, rt.ID, typ.ID, form.ID, giver); err != nil {
+		 values ('RT-3', $1, $2, $3, 'x', $4, 'EQUAL', 'ONCE', '2030-01-01')`, rt.ID, typ.ID, form.ID, giver); err != nil {
 		t.Fatal(err)
 	}
 
@@ -334,14 +334,14 @@ func TestNumbersAreUniqueUnderLoad(t *testing.T) {
 	}
 	wg.Wait()
 
-	// 8 workers × (10 − 2 failed) = 64 committed; with RT-2026-0003 taken by hand the
-	// numbers run 0001…0065 without a gap, although a quarter of the sends rolled back.
+	// 8 workers × (10 − 2 failed) = 64 committed; with RT-3 taken by hand the
+	// numbers run RT-1…RT-65 without a gap, although a quarter of the sends rolled back.
 	committed := workers * (each - each/4)
 	if len(seen) != committed {
 		t.Fatalf("%d distinct numbers, want %d", len(seen), committed)
 	}
 	for i := 1; i <= committed+1; i++ {
-		n := fmt.Sprintf("RT-2026-%04d", i)
+		n := fmt.Sprintf("RT-%d", i)
 		if i == 3 {
 			if seen[n] {
 				t.Errorf("%s was entered by hand and issued again", n)
@@ -351,6 +351,17 @@ func TestNumbersAreUniqueUnderLoad(t *testing.T) {
 		if !seen[n] {
 			t.Errorf("gap: %s was never issued", n)
 		}
+	}
+
+	// Many old tasks entered with their own numbers: numbering steps over all of them.
+	if _, err := e.pool.Exec(ctx,
+		`insert into task (number, doc_type_id, task_type_id, form_id, text, giver_id, distribution, recurrence, due_date)
+		 select 'RT-' || g, $1, $2, $3, 'x', $4, 'EQUAL', 'ONCE', '2030-01-01' from generate_series(66, 1565) g`,
+		rt.ID, typ.ID, form.ID, giver); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := send(false); err != nil || n != "RT-1566" {
+		t.Fatalf("number after 1500 old ones: %q %v", n, err)
 	}
 
 	// A document type's own template takes over, with its own counter.

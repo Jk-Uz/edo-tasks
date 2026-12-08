@@ -663,7 +663,7 @@ Only these keys can be read through `GET /settings` or written through `PUT /set
 | Key | Value type | Validation (code on failure) | Seeded default |
 |---|---|---|---|
 | `app.timezone` | string | Loadable IANA zone name, not `""` or `"Local"`, that PostgreSQL also knows (`pg_timezone_names`) (`SET-TEXT` if not a string, otherwise `SET-TIMEZONE`). Used for "today" in the database. | `"Asia/Tashkent"` |
-| `task.number_template` | string | Valid number template, see the preview endpoint (`SET-TEXT` / `SET-TEMPLATE`) | `"{DOC}-{YYYY}-{NNNN}"` |
+| `task.number_template` | string | Valid number template, see the preview endpoint (`SET-TEXT` / `SET-TEMPLATE`) | `"{DOC}-{N}"` (migration 00014 replaced the old default `"{DOC}-{YYYY}-{NNNN}"`; a template an administrator chose is kept) |
 | `task.max_executors` | integer | 1–500 (`SET-NUMBER`, params `min`, `max`) | `50` |
 | `reminder.time` | string | `HH:MM`, 24-hour, `^([01][0-9]|2[0-3]):[0-5][0-9]$` (`SET-TEXT` / `SET-TIME`) | `"09:00"` |
 | `reminder.late_interval_days` | integer | 1–30 (`SET-NUMBER`) | `1` |
@@ -705,7 +705,7 @@ Returns every known setting that is stored.
 ```json
 {
   "app.timezone": "Asia/Tashkent",
-  "task.number_template": "{DOC}-{YYYY}-{NNNN}",
+  "task.number_template": "{DOC}-{N}",
   "task.max_executors": 50,
   "reminder.time": "09:00",
   "reminder.late_interval_days": 1,
@@ -1172,8 +1172,8 @@ Notification shape:
   "id": 901,
   "type": "NTF-03",
   "taskId": 15,
-  "text": "Sizga yangi topshiriq: RT-2026-0142",
-  "payload": { "number": "RT-2026-0142" },
+  "text": "Sizga yangi topshiriq: RT-142",
+  "payload": { "number": "RT-142" },
   "createdAt": "2026-12-07T09:00:00+05:00",
   "read": false
 }
@@ -2307,7 +2307,7 @@ Integer ids that are missing or malformed are ignored (treated as no filter). Bo
 [
   {
     "id": 1042,
-    "number": "RT-2026-0142",
+    "number": "RT-142",
     "docType": "Rezolyutsiya",
     "taskType": "Nazorat",
     "form": "Yozma",
@@ -2366,7 +2366,7 @@ The full task card.
 ```json
 {
   "id": 1042,
-  "number": "RT-2026-0142",
+  "number": "RT-142",
   "docType": { "id": 3, "code": "RT", "label": "Rezolyutsiya" },
   "taskType": { "id": 11, "code": "CONTROL", "label": "Nazorat" },
   "form": { "id": 21, "code": "WRITTEN", "label": "Yozma" },
@@ -2486,7 +2486,7 @@ The task's history, oldest first.
     "actor": "Karimov Aziz",
     "executor": null,
     "new": {
-      "number": "RT-2026-0142",
+      "number": "RT-142",
       "executors": [ { "employeeId": 45, "role": "MAIN" }, { "employeeId": 52, "role": "CO" } ],
       "dueDate": "2026-12-10",
       "manualNumber": false
@@ -2691,7 +2691,7 @@ Periodic example (only the differing fields):
 | `number` | string/null | no | manual number replacing the automatic one (BR-007): trimmed; `""` → automatic; must match `^[A-Za-z0-9][A-Za-z0-9 _./-]{0,49}$`; must not be used by another task (MSG-05) |
 | `fileIds` | int64[] | no | files uploaded beforehand via `/files` by the caller, not withdrawn, not attached to a task/entry/series, and either unattached to a draft or attached to the draft being sent. Non-positive ids and duplicates are dropped |
 
-Automatic number: the document type's own template, else the `task.number_template` setting, else `{DOC}-{YYYY}-{NNNN}` (e.g. `RT-2026-0142`); numbers already used manually are skipped.
+Automatic number: the document type's own template, else the `task.number_template` setting, else `{DOC}-{N}`: `RT-1`, `RT-2`, … one counter per document type that starts at 1 and never restarts (no year). `number` may be given to keep a task's own number (for example an old task entered with the number it already has); it must be free. Automatic numbering never issues a number that is already taken, however many old numbers were entered: it steps over them (with `RT-1`…`RT-57` entered by hand, the next automatic number is `RT-58`).
 
 - **Response:** the new task's card (same shape as `GET /tasks/{id}`), HTTP 200.
 - **Errors** (in check order):
@@ -2736,7 +2736,7 @@ Automatic number: the document type's own template, else the `task.number_templa
   - History `SENT` (actor = caller), `new`: `{number, executors: [{employeeId, role}], dueDate, manualNumber}`. Note: `dueDate` is the value as sent, so it is `null` when a periodic task's first deadline was computed.
 
 #### `GET /api/v1/task-numbers/preview`
-Shows the number a task of a document type would most likely get if sent now (not reserved).
+Shows the number a task of a document type would get if sent now. Nothing is reserved and the counter does not move: calling it any number of times returns the same number until a task is actually sent.
 
 - **Who:** `GIVER` role.
 - **Query parameters:**
@@ -2749,7 +2749,7 @@ Shows the number a task of a document type would most likely get if sent now (no
 - **Response:**
 
 ```json
-{ "number": "RT-2026-0143" }
+{ "number": "RT-143" }
 ```
 
 - **Errors:**
@@ -2759,7 +2759,7 @@ Shows the number a task of a document type would most likely get if sent now (no
 | 400 | `ERR-VALIDATION` | "docTypeId: no such document type" (id missing or not a `DOC_TYPE`) |
 | 500 | `ERR-INTERNAL` | the template in force cannot be parsed |
 
-Note: an inactive document type is not rejected here. The preview does not skip numbers already taken manually, so the issued number can differ.
+Note: an inactive document type is not rejected here. The preview steps over numbers already taken (entered by hand), as sending does; the issued number differs only if another task is sent, or the same number is entered by hand, in between.
 
 - **Side effects:** none.
 
@@ -3223,7 +3223,7 @@ Replaces the number of an open task.
 - **Request body:**
 
 ```json
-{ "number": "RT-2026-0142/A", "reason": "Raqam xato kiritilgan" }
+{ "number": "RT-142/A", "reason": "Raqam xato kiritilgan" }
 ```
 
 | Field | Type | Required | Rules |
