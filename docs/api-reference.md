@@ -3602,6 +3602,8 @@ The main table of the home page («Общие показатели»): task–ex
 
   So `total = done + inProgress + overdue`, and `today + near ≤ inProgress`. A pair's unit is the executor's unit at close, else their current unit.
 
+- **Everyone is listed (both views):** besides the people with pairs, every **active employee with a current primary unit** whom the reader may see is listed, with zero `cells` when they have no pairs. Who may be seen is `EmployeeInView`: an unscoped giver or head (Rais) sees everyone; a scoped head or giver (a deputy) sees the people whose unit is in their scope; anyone else sees only themselves. The filters that pick people narrow this list: `executorId` (that person only), `mine=true` (the reader only), `unitId` (people in that unit or below). The other filters (state, deadline, type, form, period, text…) narrow tasks only, so people whose tasks are all filtered out still appear with zeros. Employees with no current unit (for example the built-in `admin`) are not listed unless they have pairs.
+
 - **`Cells` object** (used by `total`, groups, rows and executors):
 
 | Field | Meaning |
@@ -3673,7 +3675,7 @@ There is no `percent` and no `doneLate` in `Cells`.
 | `columns.docTypes` | **all active** `DOC_TYPE` reference items (whether or not they have counts), ordered by `sort_order`, `id`; `label` in request language with `uz` fallback |
 | `columns.forms` | all active `TASK_FORM` items; codes `TAQDIMOT`, `AXBOROT`, `HISOBOT`, `AMALIY` first in that order, then the rest by `sort_order`, `id` |
 | `total` | `Cells` over all pairs |
-| `groups[]` | one group per **block** (a top unit of the organisation), ordered by `sort_order`, id. Groups with no rows are omitted |
+| `groups[]` | one group per **block** (a top unit of the organisation), ordered by `sort_order`, id. A block is listed when it has a row, or when the reader may see the unit (`UnitInView`: every unit for an unscoped giver/head, units in the scope for a scoped one) and no `executorId`/`unitId`/`mine` filter is set; such a group can have `rows: []` and zero `cells` |
 | `groups[].unitId`, `label` | the group's unit and its name |
 | `groups[].headName` | an active employee whose current unit is the block and who has a `HEAD` role assignment valid today, in practice the `DEPUTY` placed in the block (preferring one whose scope is exactly this unit, then by name, id); `null` when none |
 | `groups[].cells` | sum of the group's rows |
@@ -3681,8 +3683,8 @@ There is no `percent` and no `doneLate` in `Cells`.
 | `rows[].unitId` | the row's unit (for `direct`, the group's own unit) |
 | `rows[].label` | unit name; omitted (`omitempty`) for `direct` rows |
 | `rows[].external` | always `false`. Kept for older clients: former subordinate organisations are now ordinary bo'lims |
-| `rows[].people` | distinct executors counted in the row, by their pair count descending, then name, then id |
-| `rows[].cells` | `Cells` over the row's pairs. Rows with `total = 0` are omitted. Bo'lim rows are ordered by `sort_order`, id |
+| `rows[].people` | the people of the row: executors counted in it, by pair count descending, then name, then id, followed by the listed employees of the row's units who have no pairs (by name, id) |
+| `rows[].cells` | `Cells` over the row's pairs, zero when nobody in it has pairs. A `direct` row is omitted when it has neither pairs nor people; a bo'lim row is omitted when it has neither, unless the reader may see the unit and no `executorId`/`unitId`/`mine` filter is set (then an empty bo'lim shows with `people: []`). Bo'lim rows are ordered by `sort_order`, id |
 
 Note: `total` counts every pair, but a pair appears in a group only if its unit is a block or inside a bo'lim. Pairs whose executor has no unit, or whose unit lies outside the tree (for example a unit of a former subordinate organisation that the migration did not fold), count in `total` but in no group.
 
@@ -3712,11 +3714,11 @@ Note: `total` counts every pair, but a pair appears in a group only if its unit 
 
 | Field | Meaning |
 |---|---|
-| `executors.items` | one item per executor with at least one visible pair, ordered by `cells.total` descending, then `fullName`, then `employeeId`; the slice `[page × size, page × size + size)` |
+| `executors.items` | one item per executor with at least one visible pair **and** per listed employee with none (zero `cells`), ordered by `cells.total` descending, then `fullName`, then `employeeId` (so people with no tasks come last, by name); the slice `[page × size, page × size + size)` |
 | `items[].unitName` | name of the executor's **current** primary unit; `null` when none |
 | `items[].external` | `true` when that current unit belongs to an organisation other than the one organisation (the one with no parent); `false` when there is no current unit. After migration 00012 it is always `false` |
 | `items[].cells` | `Cells` over the executor's pairs |
-| `executors.total` | number of executors (all pages) |
+| `executors.total` | number of items over all pages, people with no tasks included |
 
 Paging is inside `data.executors`; the envelope's `paging`/`totalCount` are not filled. A page past the end returns `items: []` with the real `total`.
 

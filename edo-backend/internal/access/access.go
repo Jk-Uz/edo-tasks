@@ -97,6 +97,60 @@ func ExecutorInView(p *auth.Principal, taskAlias, empExpr, unitExpr string, args
 	return "(" + strings.Join(conds, " or ") + ")"
 }
 
+// EmployeeInView returns a SQL condition on an employee, whether or not they have tasks:
+// may p see that person (and their unit) in breakdowns by person or unit? It is
+// ExecutorInView without the task: unscoped giver or head (Rais) — everyone; scoped head
+// or giver — people whose unit is in the scope; anyone — themselves.
+func EmployeeInView(p *auth.Principal, empExpr, unitExpr string, args *[]any) string {
+	if p == nil {
+		return "false"
+	}
+	add := func(v any) string {
+		*args = append(*args, v)
+		return fmt.Sprintf("$%d", len(*args))
+	}
+	if Unscoped(p) {
+		return "true"
+	}
+	conds := []string{fmt.Sprintf("%s = %s", empExpr, add(p.EmployeeID))}
+	for _, r := range p.Roles {
+		if (r.Role == auth.RoleGiver || r.Role == auth.RoleHead) && r.ScopeUnitID != nil {
+			conds = append(conds, fmt.Sprintf("edo_unit_in_scope(%s, %s)", unitExpr, add(*r.ScopeUnitID)))
+		}
+	}
+	return "(" + strings.Join(conds, " or ") + ")"
+}
+
+// UnitInView returns a SQL condition on a unit: may p see it in breakdowns by unit even
+// when nobody in it has tasks? Unscoped giver or head — every unit; scoped head or
+// giver — units in the scope; anyone else — none (their own unit shows through them).
+func UnitInView(p *auth.Principal, unitExpr string, args *[]any) string {
+	if p == nil {
+		return "false"
+	}
+	if Unscoped(p) {
+		return "true"
+	}
+	conds := []string{"false"}
+	for _, r := range p.Roles {
+		if (r.Role == auth.RoleGiver || r.Role == auth.RoleHead) && r.ScopeUnitID != nil {
+			*args = append(*args, *r.ScopeUnitID)
+			conds = append(conds, fmt.Sprintf("edo_unit_in_scope(%s, $%d)", unitExpr, len(*args)))
+		}
+	}
+	return "(" + strings.Join(conds, " or ") + ")"
+}
+
+// Unscoped reports whether p is a giver or head without a scope unit (Rais): they see everything.
+func Unscoped(p *auth.Principal) bool {
+	for _, r := range p.Roles {
+		if (r.Role == auth.RoleGiver || r.Role == auth.RoleHead) && r.ScopeUnitID == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // CanManage reports whether p acts as a task giver. Until the rule on givers acting on
 // each other's tasks is decided, any giver who can see a task may manage it.
 func CanManage(p *auth.Principal) bool { return p.HasRole(auth.RoleGiver) }

@@ -37,6 +37,11 @@ type Overview = {
 
 const EX_ROWS = 10
 
+/** The table shows everyone in the organisation, also with no tasks, so it is empty only without rows. */
+function hasRows(d: Overview) {
+  return d.groups.length > 0 || (d.executors?.total ?? 0) > 0
+}
+
 /** «Масъул ижрочилар» → «Ш.Абдуллаев»; the full name stays in the tooltip. */
 function shortName(n: string) {
   const [fam, name] = n.split(' ')
@@ -209,8 +214,8 @@ export function OverviewCard() {
         </div>
       </div>
       <QueryState loading={data.isLoading} error={data.error} onRetry={() => void data.refetch()} />
-      {d && d.total.total === 0 && <p className="muted">{t('app.empty')}</p>}
-      {d && d.total.total > 0 && (
+      {d && !hasRows(d) && <p className="muted">{t('app.empty')}</p>}
+      {d && hasRows(d) && (
         <>
           <div className="ox">
             <table className="ov">

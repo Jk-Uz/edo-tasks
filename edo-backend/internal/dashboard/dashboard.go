@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -405,15 +406,60 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal, f task.Filter
 	for _, a := range aggs {
 		out.Total.add(a)
 	}
+	members, err := s.overviewMembers(ctx, p, f)
+	if err != nil {
+		return nil, err
+	}
 	if view == "executors" {
-		out.Executors, err = s.overviewExecutors(ctx, lang, aggs, page, size)
+		out.Executors, err = s.overviewExecutors(ctx, lang, aggs, members, page, size)
 	} else {
-		out.Groups, err = s.overviewGroups(ctx, lang, aggs)
+		out.Groups, err = s.overviewGroups(ctx, lang, p, f, aggs, members)
 	}
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// member is an active employee with a current unit whom the reader may see: the overview
+// lists them even when they have no pairs, with zero cells.
+type member struct {
+	id     int64
+	name   string
+	unitID int64
+}
+
+// overviewMembers is everyone in the organisation the reader may see (EmployeeInView),
+// narrowed by the filters that pick people: executor, unit and "mine". The other filters
+// (state, type, period…) narrow tasks, not people, so everyone stays listed.
+func (s *Service) overviewMembers(ctx context.Context, p *auth.Principal, f task.Filter) ([]member, error) {
+	args := []any{}
+	conds := []string{"e.unit_id is not null", access.EmployeeInView(p, "e.id", "e.unit_id", &args)}
+	if f.ExecutorID != 0 {
+		args = append(args, f.ExecutorID)
+		conds = append(conds, "e.id = $"+itoa(len(args)))
+	}
+	if f.Mine {
+		args = append(args, p.EmployeeID)
+		conds = append(conds, "e.id = $"+itoa(len(args)))
+	}
+	if f.UnitID != 0 {
+		args = append(args, f.UnitID)
+		conds = append(conds, "edo_unit_in_scope(e.unit_id, $"+itoa(len(args))+")")
+	}
+	rows, err := s.pool.Query(ctx, `
+		select e.id, e.full_name, e.unit_id
+		  from (select e.id, e.full_name, edo_employee_unit(e.id) as unit_id
+		          from employee e where e.status = 'ACTIVE') e
+		 where `+strings.Join(conds, " and ")+`
+		 order by e.full_name, e.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (m member, err error) {
+		err = r.Scan(&m.id, &m.name, &m.unitID)
+		return
+	})
 }
 
 func (s *Service) overviewColumns(ctx context.Context, lang string) (OverviewColumns, error) {
@@ -441,8 +487,10 @@ func (s *Service) overviewColumns(ctx context.Context, lang string) (OverviewCol
 }
 
 // overviewGroups lays the pairs out by block: one group per block (a top unit), whose rows
-// are the block's own people and each of its bo'lims.
-func (s *Service) overviewGroups(ctx context.Context, lang string, aggs []pairAgg) ([]OverviewGroup, error) {
+// are the block's own people and each of its bo'lims. Every member is placed in their row
+// even with no pairs, and a unit the reader may see is listed even when it is empty, unless
+// a filter picks people (executor, unit, mine).
+func (s *Service) overviewGroups(ctx context.Context, lang string, p *auth.Principal, f task.Filter, aggs []pairAgg, members []member) ([]OverviewGroup, error) {
 	type unitRef struct {
 		id, parent int64
 		label      string
@@ -489,6 +537,9 @@ func (s *Service) overviewGroups(ctx context.Context, lang string, aggs []pairAg
 			units[*a.unitID] = true
 		}
 	}
+	for _, m := range members {
+		units[m.unitID] = true
+	}
 	unitIDs := make([]int64, 0, len(units))
 	for id := range units {
 		unitIDs = append(unitIDs, id)
@@ -514,6 +565,24 @@ func (s *Service) overviewGroups(ctx context.Context, lang string, aggs []pairAg
 			return nil
 		})
 		if err != nil {
+			return nil, err
+		}
+	}
+
+	// Units listed even when empty: those the reader may see, when no filter picks people.
+	shown := map[int64]bool{}
+	if f.ExecutorID == 0 && f.UnitID == 0 && !f.Mine {
+		ids := []int64{}
+		for _, g := range append(append(append([]unitRef{}, groups...), children...), curated...) {
+			ids = append(ids, g.id)
+		}
+		args := []any{ids}
+		rows, err = s.pool.Query(ctx, `select u.id from unnest($1::bigint[]) u(id) where `+access.UnitInView(p, "u.id", &args), args...)
+		if err != nil {
+			return nil, err
+		}
+		var id int64
+		if _, err = pgx.ForEachRow(rows, []any{&id}, func() error { shown[id] = true; return nil }); err != nil {
 			return nil, err
 		}
 	}
@@ -563,7 +632,15 @@ func (s *Service) overviewGroups(ctx context.Context, lang string, aggs []pairAg
 			}
 			per[a.employeeID].n += a.n
 		}
-		if r.Cells.Total == 0 {
+		for _, m := range members {
+			if match(m.unitID) && per[m.id] == nil {
+				per[m.id] = &struct {
+					Person
+					n int64
+				}{Person: Person{m.id, m.name}}
+			}
+		}
+		if r.Cells.Total == 0 && len(per) == 0 && (kind == "direct" || !shown[ref.id]) {
 			return nil
 		}
 		list := make([]*struct {
@@ -606,7 +683,7 @@ func (s *Service) overviewGroups(ctx context.Context, lang string, aggs []pairAg
 				grp.Cells.merge(r.Cells)
 			}
 		}
-		if len(grp.Rows) > 0 {
+		if len(grp.Rows) > 0 || shown[g.id] {
 			out = append(out, grp)
 		}
 	}
@@ -630,9 +707,13 @@ func (s *Service) overviewGroups(ctx context.Context, lang string, aggs []pairAg
 	return out, nil
 }
 
-// overviewExecutors is one row per executor, most pairs first, paged.
-func (s *Service) overviewExecutors(ctx context.Context, lang string, aggs []pairAgg, page, size int) (*OverviewExecutors, error) {
+// overviewExecutors is one row per executor, most pairs first, paged. Every member is a
+// row, with zero cells when they have no pairs.
+func (s *Service) overviewExecutors(ctx context.Context, lang string, aggs []pairAgg, members []member, page, size int) (*OverviewExecutors, error) {
 	by := map[int64]*OverviewExecutor{}
+	for _, m := range members {
+		by[m.id] = &OverviewExecutor{EmployeeID: m.id, FullName: m.name, Cells: newCells()}
+	}
 	for _, a := range aggs {
 		x := by[a.employeeID]
 		if x == nil {

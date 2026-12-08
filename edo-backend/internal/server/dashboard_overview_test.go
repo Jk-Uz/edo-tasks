@@ -106,40 +106,55 @@ func TestDashboardOverview(t *testing.T) {
 	if sum != o.Total.Total {
 		t.Fatalf("groups add up to %d, total %d", sum, o.Total.Total)
 	}
-	if len(o.Groups) != 2 || o.Groups[0].UnitID != w.depA || o.Groups[1].UnitID != w.depB ||
-		o.Groups[0].HeadName == nil || *o.Groups[0].HeadName != "Heada" {
+	// Everyone in the organisation is listed, also with no tasks (zero cells): the Rais
+	// block with its own people, the deputies in their blocks, and empty units.
+	if len(o.Groups) != 3 || o.Groups[1].UnitID != w.depA || o.Groups[2].UnitID != w.depB ||
+		o.Groups[1].HeadName == nil || *o.Groups[1].HeadName != "Heada" {
 		t.Fatalf("groups: %+v", o.Groups)
 	}
-	a, b := o.Groups[0], o.Groups[1]
-	if len(a.Rows) != 1 || a.Rows[0].Kind != "unit" || a.Rows[0].UnitID != w.structure.sectionA1 || a.Rows[0].Cells.short() != "4/3/1/0/1/0" ||
-		len(a.Rows[0].People) != 1 || a.Rows[0].People[0].FullName != "Karimov" {
+	rais, a, b := o.Groups[0], o.Groups[1], o.Groups[2]
+	if rais.Cells.Total != 0 || len(rais.Rows) != 1 || rais.Rows[0].Kind != "direct" || len(rais.Rows[0].People) != 2 {
+		t.Errorf("rais block: %+v", rais)
+	}
+	if len(a.Rows) != 3 || a.Rows[0].Kind != "direct" || a.Rows[0].Cells.Total != 0 || len(a.Rows[0].People) != 1 || a.Rows[0].People[0].FullName != "Heada" ||
+		a.Rows[1].Kind != "unit" || a.Rows[1].Cells.Total != 0 || len(a.Rows[1].People) != 0 ||
+		a.Rows[2].UnitID != w.structure.sectionA1 || a.Rows[2].Cells.short() != "4/3/1/0/1/0" ||
+		len(a.Rows[2].People) != 1 || a.Rows[2].People[0].FullName != "Karimov" {
 		t.Errorf("vertical A: %+v", a.Rows)
 	}
-	if len(b.Rows) != 2 || b.Rows[0].UnitID != w.deptB || b.Rows[0].External || b.Rows[0].Cells.short() != "2/0/2/1/0/0" ||
-		b.Rows[1].UnitID != w.kadUnit || b.Rows[1].External || b.Rows[1].Cells.short() != "1/0/0/0/0/1" {
+	if len(b.Rows) != 3 || b.Rows[0].Kind != "direct" || b.Rows[0].Cells.Total != 0 ||
+		b.Rows[1].UnitID != w.deptB || b.Rows[1].External || b.Rows[1].Cells.short() != "2/0/2/1/0/0" ||
+		b.Rows[2].UnitID != w.kadUnit || b.Rows[2].External || b.Rows[2].Cells.short() != "1/0/0/0/0/1" {
 		t.Errorf("vertical B: %+v", b.Rows)
+	}
+	// A filter that picks people adds nobody with zero cells: only the pairs of Karimov's
+	// tasks (Saidov shares task 1).
+	g.ok("GET", fmt.Sprintf("/dashboard/overview?executorId=%d", w.karimovID), nil, &o)
+	if o.people() != "Karimov,Saidov" || len(o.Groups) != 2 {
+		t.Errorf("executor filter: people %s, %d groups", o.people(), len(o.Groups))
 	}
 
 	// By executor, paged.
 	g.ok("GET", "/dashboard/overview?view=executors&size=2", nil, &o)
-	if len(o.Groups) != 0 || o.Executors == nil || o.Executors.Total != 3 || len(o.Executors.Items) != 2 ||
+	if len(o.Groups) != 0 || o.Executors == nil || o.Executors.Total != 7 || len(o.Executors.Items) != 2 ||
 		o.Executors.Items[0].FullName != "Karimov" || o.Executors.Items[0].Cells.short() != "4/3/1/0/1/0" ||
 		o.Executors.Items[1].FullName != "Saidov" || o.Executors.Items[1].External {
 		t.Fatalf("executors page 1: %+v", o.Executors)
 	}
 	g.ok("GET", "/dashboard/overview?view=executors&size=2&page=1", nil, &o)
-	if len(o.Executors.Items) != 1 || o.Executors.Items[0].FullName != "Qodirov" || o.Executors.Items[0].External || o.Executors.Total != 3 {
-		t.Fatalf("executors page 2: %+v", o.Executors)
+	if len(o.Executors.Items) != 2 || o.Executors.Items[0].FullName != "Qodirov" || o.Executors.Items[0].External || o.Executors.Total != 7 ||
+		o.Executors.Items[1].FullName != "Giver" || o.Executors.Items[1].Cells.Total != 0 || o.Executors.Items[1].UnitName == nil {
+		t.Fatalf("executors page 2 (people with no tasks follow, by name): %+v", o.Executors)
 	}
 	g.fails("unknown view", "GET", "/dashboard/overview?view=salary", nil, 400, "ERR-VALIDATION")
 
 	// A deputy sees only his own vertical's people (BR-057).
 	w.headA.ok("GET", "/dashboard/overview", nil, &o)
-	if o.people() != "Karimov" || o.Total.Total != 4 || len(o.Groups) != 1 {
+	if o.people() != "Heada,Karimov" || o.Total.Total != 4 || len(o.Groups) != 1 {
 		t.Errorf("head A: people %s, total %d, %d groups", o.people(), o.Total.Total, len(o.Groups))
 	}
 	w.headB.ok("GET", "/dashboard/overview", nil, &o)
-	if o.people() != "Saidov,Qodirov" || o.Total.Total != 3 {
+	if o.people() != "Headb,Saidov,Qodirov" || o.Total.Total != 3 {
 		t.Errorf("head B: people %s, total %d", o.people(), o.Total.Total)
 	}
 	w.headB.ok("GET", "/dashboard/overview?view=executors", nil, &o)
