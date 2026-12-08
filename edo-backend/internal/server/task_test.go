@@ -135,12 +135,21 @@ func with(m map[string]any, kv ...any) map[string]any {
 }
 
 type cardT struct {
-	ID        int64
-	Number    string
-	Status    string
-	DaysLeft  *int
-	DueDate   *string
-	SeriesID  *int64
+	ID       int64
+	Number   string
+	Status   string
+	DaysLeft *int
+	DueDate  *string
+	SeriesID *int64
+	Series   *struct {
+		ID           int64
+		Seq          int
+		Status       string
+		IntervalDays *int
+		Weekday      *int
+		StartDate    string
+		EndDate      *string
+	}
 	CanManage bool
 	DocType   struct{ Label string }
 	Custom    map[string]any
@@ -305,6 +314,17 @@ func TestSendTask(t *testing.T) {
 	}
 	if wd == nil || *wd != iso || seriesExecutors != 1 || interval == nil || *interval != 3 {
 		t.Fatalf("series: weekday=%v (want %d) executors=%d interval=%v", wd, iso, seriesExecutors, interval)
+	}
+	// The card carries the rule, read back from GET /tasks/{id} too.
+	var got cardT
+	w.giver.ok("GET", fmt.Sprintf("/tasks/%d", every3.ID), nil, &got)
+	if sr := got.Series; sr == nil || sr.ID != *every3.SeriesID || sr.Seq != 1 || sr.Status != "ACTIVE" ||
+		sr.IntervalDays == nil || *sr.IntervalDays != 3 || sr.Weekday != nil || sr.StartDate == "" || sr.EndDate != nil {
+		t.Fatalf("card series: %+v", got.Series)
+	}
+	if weekly.Series == nil || weekly.Series.Weekday == nil || *weekly.Series.Weekday != iso ||
+		weekly.Series.EndDate == nil || *weekly.Series.EndDate != day(100) || perm.Series != nil {
+		t.Fatalf("weekly card series: %+v, permanent: %+v", weekly.Series, perm.Series)
 	}
 	// Monthly on the 31st: the first deadline may be a shorter month's last day, nothing else.
 	feb := time.Date(year+1, 2, 28, 0, 0, 0, 0, time.UTC)

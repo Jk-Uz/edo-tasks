@@ -2387,6 +2387,7 @@ The full task card.
   "needsReassign": false,
   "closedByMain": false,
   "seriesId": null,
+  "series": null,
   "sentAt": "2026-12-02T10:31:07.512+05:00",
   "version": 4,
   "executors": [
@@ -2443,6 +2444,7 @@ The full task card.
 | `needsReassign` | an unreleased executor has left the organisation |
 | `closedByMain` | 1-tur: the main executor's result is in; co-executor entries are read-only |
 | `seriesId` | nullable; set for instances of a recurring task |
+| `series` | nullable; for an instance of a recurring task, the rule it follows: `{id, seq, status, intervalDays, weekday, monthDay, startDate, endDate}`. `seq` is this instance's place in the series (from 1), `status` is `ACTIVE` or `STOPPED`; only the field for its `recurrence` is set (`intervalDays` for `EVERY_N_DAYS`, `weekday` 1 = Monday for `WEEKLY`, `monthDay` for `MONTHLY`, none for `DAILY`); `endDate` is null when the series has no end. Example: `{"id": 2, "seq": 1, "status": "ACTIVE", "intervalDays": 2, "weekday": null, "monthDay": null, "startDate": "2026-12-08", "endDate": "2026-12-26"}` |
 | `version` | incremented by every action |
 | `executors` | all executor rows including removed ones; order: active first, then `MAIN`, `EQUAL`, `CO`, then row id. Visible to everyone who sees the task |
 | `executors[].id` | the **executor row id** — this is the `{executorId}` used in executor action paths (not the employee id) |

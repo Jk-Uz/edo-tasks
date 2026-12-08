@@ -73,12 +73,14 @@ type Card struct {
 	CompletedLate bool           `json:"completedLate"`
 	NeedsReassign bool           `json:"needsReassign"`
 	// ClosedByMain: 1-tur, the main executor has sent the result; co-executor entries are read-only.
-	ClosedByMain bool       `json:"closedByMain"`
-	SeriesID     *int64     `json:"seriesId"`
-	SentAt       time.Time  `json:"sentAt"`
-	Version      int        `json:"version"`
-	Executors    []Executor `json:"executors"`
-	My           *Mine      `json:"my"`
+	ClosedByMain bool   `json:"closedByMain"`
+	SeriesID     *int64 `json:"seriesId"`
+	// Series: the recurring task's rule, for instances of a periodic task; null otherwise.
+	Series    *CardSeries `json:"series"`
+	SentAt    time.Time   `json:"sentAt"`
+	Version   int         `json:"version"`
+	Executors []Executor  `json:"executors"`
+	My        *Mine       `json:"my"`
 	// CanManage: the reader may act on this task as a task giver.
 	CanManage bool `json:"canManage"`
 	// Actions the reader may take on the task now: submitResult, addEntry, changeDueDate,
@@ -86,6 +88,18 @@ type Card struct {
 	Actions []string `json:"actions"`
 	// Files: the task's own (basis) files.
 	Files []FileRef `json:"files"`
+}
+
+// CardSeries is the rule a recurring task's instances follow.
+type CardSeries struct {
+	ID           int64   `json:"id"`
+	Seq          int     `json:"seq"`          // this instance's place in the series, from 1
+	Status       string  `json:"status"`       // ACTIVE | STOPPED
+	IntervalDays *int    `json:"intervalDays"` // EVERY_N_DAYS
+	Weekday      *int    `json:"weekday"`      // WEEKLY, 1 = Monday
+	MonthDay     *int    `json:"monthDay"`     // MONTHLY
+	StartDate    string  `json:"startDate"`
+	EndDate      *string `json:"endDate"`
 }
 
 // label picks a translated name in SQL; $1 is always the language.
@@ -101,14 +115,22 @@ func (s *Service) Card(ctx context.Context, p *auth.Principal, id int64, lang st
 	c := &Card{}
 	var custom []byte
 	var allowed bool
+	var sr struct {
+		seq                         *int
+		status, start, end          *string
+		interval, weekday, monthDay *int
+	}
 	err := s.pool.QueryRow(ctx, `
 		select t.id, t.number,
 		       d.id, d.code, `+lbl("d")+`, y.id, y.code, `+lbl("y")+`, f.id, f.code, `+lbl("f")+`,
 		       coalesce(t.text, ''), t.basis_doc_no, to_char(t.basis_doc_date, 'YYYY-MM-DD'), t.custom,
 		       g.id, g.full_name, t.distribution, t.recurrence, to_char(t.due_date, 'YYYY-MM-DD'),
 		       t.status, t.days_left, t.deadline_group, t.completed_at, t.completed_late, t.needs_reassign,
-		       t.closed_by_main_at is not null, t.series_id, t.sent_at, t.version, `+visible+`
+		       t.closed_by_main_at is not null, t.series_id, t.sent_at, t.version, `+visible+`,
+		       t.series_seq, s.status, s.interval_days, s.weekday, s.month_day,
+		       to_char(s.start_date, 'YYYY-MM-DD'), to_char(s.end_date, 'YYYY-MM-DD')
 		  from task_v t
+		  left join task_series s on s.id = t.series_id
 		  join reference_item d on d.id = t.doc_type_id
 		  join reference_item y on y.id = t.task_type_id
 		  join reference_item f on f.id = t.form_id
@@ -120,7 +142,8 @@ func (s *Service) Card(ctx context.Context, p *auth.Principal, id int64, lang st
 		&c.Text, &c.BasisDocNo, &c.BasisDocDate, &custom,
 		&c.Giver.ID, &c.Giver.Name, &c.Distribution, &c.Recurrence, &c.DueDate,
 		&c.Status, &c.DaysLeft, &c.DeadlineGroup, &c.CompletedAt, &c.CompletedLate, &c.NeedsReassign,
-		&c.ClosedByMain, &c.SeriesID, &c.SentAt, &c.Version, &allowed)
+		&c.ClosedByMain, &c.SeriesID, &c.SentAt, &c.Version, &allowed,
+		&sr.seq, &sr.status, &sr.interval, &sr.weekday, &sr.monthDay, &sr.start, &sr.end)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, httpx.NotFound()
 	}
@@ -131,6 +154,16 @@ func (s *Service) Card(ctx context.Context, p *auth.Principal, id int64, lang st
 		s.audit.Write(ctx, history.Entry{ActorID: &p.EmployeeID, Action: history.ActionAccessDenied,
 			ObjectType: "task", ObjectID: fmt.Sprint(id)})
 		return nil, forbidden()
+	}
+	if c.SeriesID != nil && sr.status != nil {
+		c.Series = &CardSeries{ID: *c.SeriesID, Status: *sr.status, IntervalDays: sr.interval,
+			Weekday: sr.weekday, MonthDay: sr.monthDay, EndDate: sr.end}
+		if sr.seq != nil {
+			c.Series.Seq = *sr.seq
+		}
+		if sr.start != nil {
+			c.Series.StartDate = *sr.start
+		}
 	}
 	json.Unmarshal(custom, &c.Custom)
 	if c.Custom == nil {
