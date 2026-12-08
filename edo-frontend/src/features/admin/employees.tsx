@@ -56,14 +56,13 @@ export function EmployeesPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const [q, setQ] = useState('')
-  const [status, setStatus] = useState('ACTIVE')
   const [role, setRole] = useState('')
   const [page, setPage] = useState(0)
   const [adding, setAdding] = useState(false)
 
   const list = useQuery({
-    queryKey: ['admin', 'employees', q, status, role, page, i18n.language],
-    queryFn: () => api.page<Employee>('/employees' + query({ q, status, role, page, size: SIZE })),
+    queryKey: ['admin', 'employees', q, role, page, i18n.language],
+    queryFn: () => api.page<Employee>('/employees' + query({ q, role, page, size: SIZE })),
     placeholderData: keepPreviousData,
   })
 
@@ -88,16 +87,6 @@ export function EmployeesPage() {
           />
         </label>
         <FilterSelect
-          label={t('admin.state')}
-          icon="status"
-          value={status}
-          onChange={(v) => {
-            setStatus(v)
-            setPage(0)
-          }}
-          options={(['ACTIVE', 'LEFT'] as const).map((s) => ({ value: s, label: t(`admin.emp.status.${s}`) }))}
-        />
-        <FilterSelect
           label={t('admin.emp.role')}
           icon="user"
           value={role}
@@ -119,7 +108,6 @@ export function EmployeesPage() {
                   <th>{t('admin.emp.unit')}</th>
                   <th>{t('admin.emp.role')}</th>
                   <th>{t('admin.emp.phone')}</th>
-                  <th>{t('admin.state')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -131,9 +119,6 @@ export function EmployeesPage() {
                     <td>{unitText(e)}</td>
                     <td>{rolesText(e.userRoles, t)}</td>
                     <td className="num whitespace-nowrap">{e.phone}</td>
-                    <td>
-                      <Pill tone={e.status === 'ACTIVE' ? 'ok' : 'neutral'}>{t(`admin.emp.status.${e.status}`)}</Pill>
-                    </td>
                   </tr>
                 ))}
               </tbody>

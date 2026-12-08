@@ -1753,7 +1753,7 @@ Lists the active people who currently work in a unit, optionally including its b
 ### Employees
 
 #### `GET /api/v1/employees`
-Returns a paged, searchable list of employees.
+Returns a paged, searchable list of employees. **Only `ACTIVE` people are listed:** someone who was dismissed (`LEFT`) is in no list. Their record stays only so that old tasks and history keep their name, and `GET /employees/{id}` still opens it from there.
 - **Who:** Read access.
 - **Path / query parameters:**
 
@@ -1761,9 +1761,9 @@ Returns a paged, searchable list of employees.
   |---|---|---|---|
   | `q` | string (query) | no | A search text split on whitespace. Only the **first 5 words** are used, and **every** word must match. A word matches, case-insensitively and as a substring in any alphabet, if it appears in `fullName`, `login`, `phone`, or the name (in any language) of the unit of a **current** employment or of its block. A word also matches if it equals `pinfl` exactly. `%` and `_` are treated literally. |
   | `unitId` | int64 (query) | no | Only people with a current employment, primary or not, in this unit **or any unit below it** (for a block, its bo'lims too). A malformed value or `0` is ignored. |
-  | `status` | string (query) | no | `ACTIVE` or `LEFT`. If empty, both are included. |
+  | `status` | string (query) | no | Empty or `ACTIVE`; both give the same list. `LEFT` is refused (400). |
   | `role` | string (query) | no | `ADMIN`, `CONTROLLER`, `DEPUTY` or `EXECUTOR`: only people whose user role is this one. If empty, any role or none. |
-  | `executors` | `"true"` (query) | no | Only people who can be given tasks (a valid `EXECUTOR` row: user role `EXECUTOR` or `DEPUTY`). Combine with `status=ACTIVE` for an executor picker. |
+  | `executors` | `"true"` (query) | no | Only people who can be given tasks (a valid `EXECUTOR` row: user role `EXECUTOR` or `DEPUTY`). Use it for an executor picker. |
   | `page` | int (query) | no | 0-based. Default `0`, and negative values are treated as `0`. |
   | `size` | int (query) | no | Default `20`. Values ≤ 0 become `20` and values > 200 become `200`. |
 - **Request body:** none.
@@ -1777,7 +1777,7 @@ Returns a paged, searchable list of employees.
 
   | HTTP | code | When |
   |---|---|---|
-  | 400 | `ERR-VALIDATION` | `"status must be ACTIVE or LEFT"` |
+  | 400 | `ERR-VALIDATION` | `"status must be ACTIVE; people who left are not listed"` (any other `status`, `LEFT` included) |
   | 400 | `ERR-VALIDATION` | `"role must be ADMIN, CONTROLLER, DEPUTY or EXECUTOR"` |
 - **Side effects:** none.
 
@@ -1959,13 +1959,14 @@ Marks the person as having left. They can no longer sign in by any method, and t
   | 409 | `ERR-CONFLICT` | `"the employee has already left"` |
   | 409 | `MSG-18` | The person holds an `ADMIN` assignment that has not expired (`validTo` null or ≥ today), and no other `ACTIVE` employee holds an `ADMIN` role that is valid today. |
 - **Side effects:** all in one transaction, under the structure lock:
-  - `status` is set to `LEFT`.
+  - `status` is set to `LEFT`; from now on the person is in no list of people (`GET /employees`, unit members, executor pickers; the dashboard overview and svod no longer list them with zero tasks). Tasks they already worked on keep their name, so the dashboard and svod still count those under them.
+  - What is unique to the person is given up, so the same person can be added again later as a new employee with the same PINFL: `login` becomes `~left-<id>`, `pinfl`, `email` and the password are cleared, and every linked sign-in account (`employee_identity`) is deleted. Migration `00015` does the same for people who left before.
   - Every open employment is closed with `endDate = max(today, startDate)`.
   - Every open session is revoked (`revoked_at = now()`, provider token cleared).
   - All of the person's notification channels are disabled (`employee_channel.enabled = false`).
   - Every open task (`completed_at` null, not already flagged) where the person is a current executor (not removed, status not `RELEASED`) is flagged `needs_reassign = true`. For each such task, an `NTF-13` notification is created for the task giver, with payload `{"number": <task number>, "employee": "<full name>"}`.
 
-  Audit `object_type = "employee"`, `details = {"op": "dismissed", "tasksToReassign": <n>}`. Note: role assignments and linked identities are **not** removed, so the person keeps their `role` in the list.
+  Audit `object_type = "employee"`, `details = {"op": "dismissed", "tasksToReassign": <n>}`. Note: role assignments are **not** removed (they only show on the person's own card).
 
 ### Linked sign-in accounts (SSO identities)
 

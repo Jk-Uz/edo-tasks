@@ -195,15 +195,17 @@ func scanEmployee(row pgx.Row) (*Employee, error) {
 type EmployeeFilter struct {
 	Query  string
 	UnitID int64
-	Status string // "", ACTIVE or LEFT
+	Status string // "" or ACTIVE: the list never shows people who left
 	Role   string // "" or one of the four roles
 	// Executors: only people who can be given tasks (ijrochi and rais o'rinbosari).
 	Executors bool
 }
 
 func (s *Service) Employees(ctx context.Context, f EmployeeFilter, lang string, page, size int) ([]*Employee, int64, error) {
-	if f.Status != "" && f.Status != "ACTIVE" && f.Status != "LEFT" {
-		return nil, 0, httpx.Invalid("status must be ACTIVE or LEFT")
+	// A dismissed person is gone from the list: the record stays only so that old tasks and
+	// history keep their name (BR-085), and is opened from there by id.
+	if f.Status != "" && f.Status != "ACTIVE" {
+		return nil, 0, httpx.Invalid("status must be ACTIVE; people who left are not listed")
 	}
 	if f.Role != "" && !validUserRole(f.Role) {
 		return nil, 0, httpx.Invalid("role must be ADMIN, CONTROLLER, DEPUTY or EXECUTOR")
@@ -233,10 +235,7 @@ func employeeWhere(f EmployeeFilter, args []any) (string, []any) {
 		args = append(args, v)
 		return fmt.Sprintf("$%d", len(args))
 	}
-	conds := []string{"true"}
-	if f.Status != "" {
-		conds = append(conds, "p.status = "+add(f.Status))
-	}
+	conds := []string{"p.status = 'ACTIVE'"}
 	if f.Role != "" {
 		conds = append(conds, add(f.Role)+"::text = any("+userRolesExpr+"::text[])")
 	}
@@ -798,6 +797,11 @@ func (s *Service) UnlinkIdentity(ctx context.Context, actor, identityID int64) e
 
 // ---------- leaving ----------
 
+// freeIdentifiers releases what is unique to a person (login, PINFL, e-mail) and their
+// password, for the update of someone who left. The login becomes "~left-<id>", which no
+// sign-in form accepts as a real one.
+const freeIdentifiers = `login = '~left-' || id, pinfl = null, email = null, password_hash = null`
+
 // DismissResult tells the administrator what the dismissal touched.
 type DismissResult struct {
 	// TasksToReassign: open tasks where the person was an executor; they are now flagged
@@ -806,9 +810,11 @@ type DismissResult struct {
 	SessionsEnded   int64 `json:"sessionsEnded"`
 }
 
-// Dismiss marks a person as having left: they can no longer sign in by any method, their
-// workplaces are closed today, and their open tasks are flagged for reassignment. The
-// person and their history stay in the system (BR-085).
+// Dismiss removes a person: they can no longer sign in by any method, their workplaces are
+// closed today, their open tasks are flagged for reassignment, and they are no longer
+// listed anywhere. The record stays only under old tasks and history (BR-085); it gives up
+// its login, PINFL, e-mail, password and linked accounts, so the same person can be added
+// again as a new employee.
 func (s *Service) Dismiss(ctx context.Context, actor, id int64) (*DismissResult, error) {
 	res := &DismissResult{}
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -839,7 +845,10 @@ func (s *Service) Dismiss(ctx context.Context, actor, id int64) (*DismissResult,
 		if isAdmin && left == 0 {
 			return &response.AppError{Status: http.StatusConflict, Code: i18n.MsgLastAdmin}
 		}
-		if _, err := tx.Exec(ctx, `update employee set status = 'LEFT', updated_at = now() where id = $1`, id); err != nil {
+		if _, err := tx.Exec(ctx, `update employee set status = 'LEFT', `+freeIdentifiers+`, updated_at = now() where id = $1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `delete from employee_identity where employee_id = $1`, id); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx,

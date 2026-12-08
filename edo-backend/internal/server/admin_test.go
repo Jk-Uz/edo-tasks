@@ -685,7 +685,7 @@ func TestEmployeesWorkplacesAndRoles(t *testing.T) {
 	}
 	// List filters and search; "%" in the search is a literal, not a wildcard.
 	for query, wantCount := range map[string]int{"?q=karim": 1, "?q=%25": 0, "?q=" + pinfl: 1, "?q=901234567": 2,
-		fmt.Sprintf("?unitId=%d", s.depB): 1, fmt.Sprintf("?unitId=%d", s.sectionA1): 0, "?status=LEFT": 0,
+		fmt.Sprintf("?unitId=%d", s.depB): 1, fmt.Sprintf("?unitId=%d", s.sectionA1): 0, "?status=ACTIVE": 3,
 		"?role=DEPUTY": 1, "?role=CONTROLLER": 1, "?role=ADMIN": 1, "?executors=true": 1} {
 		status, env := a.do("GET", "/employees"+query, nil)
 		var got []idOnly
@@ -803,6 +803,24 @@ func TestDismissal(t *testing.T) {
 	if d.Status != "LEFT" || len(d.Employments) != 1 || d.Employments[0].EndDate == nil {
 		t.Fatalf("after dismissal: %+v", d)
 	}
+	// He is in no list any more, not even when asked for.
+	var listed []idOnly
+	a.ok("GET", "/employees?size=100", nil, &listed)
+	for _, p := range listed {
+		if p.ID == k.ID {
+			t.Fatalf("the employee list still shows him")
+		}
+	}
+	a.fails("list people who left", "GET", "/employees?status=LEFT", nil, 400, "ERR-VALIDATION")
+	// His login, PINFL and linked accounts are given up: the same person can be added again.
+	var login string
+	var pinfl *string
+	var identities int
+	e.pool.QueryRow(ctx, `select login, pinfl, (select count(*) from employee_identity where employee_id = id) from employee where id = $1`, k.ID).
+		Scan(&login, &pinfl, &identities)
+	if login != fmt.Sprintf("~left-%d", k.ID) || pinfl != nil || identities != 0 {
+		t.Fatalf("identifiers kept: login %q, pinfl %v, %d identities", login, pinfl, identities)
+	}
 	// He is no longer offered as an executor, and nothing more can be given to him.
 	var people []idOnly
 	a.ok("GET", fmt.Sprintf("/org-units/%d/employees?recursive=true&executors=true", s.depA), nil, &people)
@@ -818,6 +836,13 @@ func TestDismissal(t *testing.T) {
 	e.pool.QueryRow(ctx, `select count(*) from audit_log where action = 'ORG_CHANGED' and details ->> 'op' = 'dismissed'`).Scan(&n)
 	if n != 1 || !strings.Contains(auditActions(t, e), "ORG_CHANGED") {
 		t.Fatalf("audit: %d dismissals logged; actions: %s", n, auditActions(t, e))
+	}
+	// The same person can be added again, as a new employee with his PINFL.
+	var again person
+	a.ok("POST", "/employees", map[string]any{"fullName": "Karimov A.", "phone": "90 123 45 67", "pinfl": k.Login,
+		"role": "EXECUTOR", "unitId": s.deptA}, &again)
+	if again.ID == k.ID || again.Login != k.Login {
+		t.Fatalf("added again: %+v (was %+v)", again, k)
 	}
 }
 
