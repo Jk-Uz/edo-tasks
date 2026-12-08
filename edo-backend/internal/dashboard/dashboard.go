@@ -246,10 +246,17 @@ type Cells struct {
 	Overdue    int64            `json:"overdue"`
 	ByDocType  map[string]int64 `json:"byDocType"`
 	ByForm     map[string]int64 `json:"byForm"`
+
+	// For the svod table only (Table): done late, not done with 0–3 days left, and the
+	// not-done pairs (overdue included) by doc type and form.
+	doneLate   int64
+	soon       int64
+	openByDoc  map[string]int64
+	openByForm map[string]int64
 }
 
 func newCells() Cells {
-	return Cells{ByDocType: map[string]int64{}, ByForm: map[string]int64{}}
+	return Cells{ByDocType: map[string]int64{}, ByForm: map[string]int64{}, openByDoc: map[string]int64{}, openByForm: map[string]int64{}}
 }
 
 // pairAgg is a bucket of pairs with the same executor, unit, state, deadline group, doc type and form.
@@ -261,6 +268,7 @@ type pairAgg struct {
 	deadline   *string
 	docType    int64
 	form       int64
+	late       bool
 	n          int64
 }
 
@@ -269,6 +277,9 @@ func (c *Cells) add(a pairAgg) {
 	switch a.state {
 	case "DONE":
 		c.Done += a.n
+		if a.late {
+			c.doneLate += a.n
+		}
 	case "OVERDUE":
 		c.Overdue += a.n
 	default:
@@ -277,13 +288,20 @@ func (c *Cells) add(a pairAgg) {
 			switch *a.deadline {
 			case "TODAY":
 				c.Today += a.n
+				c.soon += a.n
 			case "NEAR":
 				c.Near += a.n
+				c.soon += a.n
 			}
 		}
 	}
-	c.ByDocType[strconv.FormatInt(a.docType, 10)] += a.n
-	c.ByForm[strconv.FormatInt(a.form, 10)] += a.n
+	doc, form := strconv.FormatInt(a.docType, 10), strconv.FormatInt(a.form, 10)
+	c.ByDocType[doc] += a.n
+	c.ByForm[form] += a.n
+	if a.state != "DONE" {
+		c.openByDoc[doc] += a.n
+		c.openByForm[form] += a.n
+	}
 }
 
 func (c *Cells) merge(o Cells) {
@@ -298,6 +316,14 @@ func (c *Cells) merge(o Cells) {
 	}
 	for k, v := range o.ByForm {
 		c.ByForm[k] += v
+	}
+	c.doneLate += o.doneLate
+	c.soon += o.soon
+	for k, v := range o.openByDoc {
+		c.openByDoc[k] += v
+	}
+	for k, v := range o.openByForm {
+		c.openByForm[k] += v
 	}
 }
 
@@ -381,37 +407,12 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal, f task.Filter
 	if out.Columns, err = s.overviewColumns(ctx, lang); err != nil {
 		return nil, err
 	}
-
-	args := []any{}
-	cond, err := s.tasks.Where(ctx, p, f, &args)
-	if err != nil {
-		return nil, err
-	}
-	with := pairs(p, cond, &args)
-	rows, err := s.pool.Query(ctx, with+`
-		select t.employee_id, e.full_name, t.unit_id,
-		       case when t.executor_status = 'RELEASED' or t.status = 'DONE' then 'DONE'
-		            when t.status = 'OVERDUE' then 'OVERDUE'
-		            else 'IN_PROGRESS' end as state,
-		       t.deadline_group, t.doc_type_id, t.form_id, count(*)
-		  from p t join employee e on e.id = t.employee_id
-		 group by 1, 2, 3, 4, 5, 6, 7`, args...)
-	if err != nil {
-		return nil, err
-	}
-	aggs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (a pairAgg, err error) {
-		err = r.Scan(&a.employeeID, &a.fullName, &a.unitID, &a.state, &a.deadline, &a.docType, &a.form, &a.n)
-		return
-	})
+	aggs, members, err := s.overviewData(ctx, p, f)
 	if err != nil {
 		return nil, err
 	}
 	for _, a := range aggs {
 		out.Total.add(a)
-	}
-	members, err := s.overviewMembers(ctx, p, f)
-	if err != nil {
-		return nil, err
 	}
 	if view == "executors" {
 		out.Executors, err = s.overviewExecutors(ctx, lang, aggs, members, page, size)
@@ -422,6 +423,36 @@ func (s *Service) Overview(ctx context.Context, p *auth.Principal, f task.Filter
 		return nil, err
 	}
 	return out, nil
+}
+
+// overviewData reads the pairs, bucketed, and the people to list.
+func (s *Service) overviewData(ctx context.Context, p *auth.Principal, f task.Filter) ([]pairAgg, []member, error) {
+	args := []any{}
+	cond, err := s.tasks.Where(ctx, p, f, &args)
+	if err != nil {
+		return nil, nil, err
+	}
+	with := pairs(p, cond, &args)
+	rows, err := s.pool.Query(ctx, with+`
+		select t.employee_id, e.full_name, t.unit_id,
+		       case when t.executor_status = 'RELEASED' or t.status = 'DONE' then 'DONE'
+		            when t.status = 'OVERDUE' then 'OVERDUE'
+		            else 'IN_PROGRESS' end as state,
+		       t.deadline_group, t.doc_type_id, t.form_id, t.completed_late, count(*)
+		  from p t join employee e on e.id = t.employee_id
+		 group by 1, 2, 3, 4, 5, 6, 7, 8`, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	aggs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (a pairAgg, err error) {
+		err = r.Scan(&a.employeeID, &a.fullName, &a.unitID, &a.state, &a.deadline, &a.docType, &a.form, &a.late, &a.n)
+		return
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	members, err := s.overviewMembers(ctx, p, f)
+	return aggs, members, err
 }
 
 // member is an active employee with a current unit whom the reader may see: the overview

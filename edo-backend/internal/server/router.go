@@ -95,8 +95,9 @@ func New(d Deps) http.Handler {
 			tasks = task.NewService(d.Pool, d.Audit, fields)
 		}
 		task.NewHandler(tasks).Routes(r)
-		dashboard.NewHandler(dashboard.NewService(d.Pool, tasks)).Routes(r)
-		report.NewHandler(report.NewService(d.Pool, tasks, fields)).Routes(r)
+		dash := dashboard.NewService(d.Pool, tasks)
+		dashboard.NewHandler(dash).Routes(r)
+		report.NewHandler(report.NewService(d.Pool, tasks, fields, dash)).Routes(r)
 		if d.Telegram != nil {
 			telegram.NewHandler(d.Telegram).Routes(r)
 		}

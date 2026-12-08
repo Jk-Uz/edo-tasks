@@ -21,6 +21,7 @@ import (
 	"edo-backend/internal/access"
 	"edo-backend/internal/auth"
 	"edo-backend/internal/customfield"
+	"edo-backend/internal/dashboard"
 	"edo-backend/internal/httpx"
 	"edo-backend/internal/i18n"
 	"edo-backend/internal/response"
@@ -34,10 +35,11 @@ type Service struct {
 	pool   *pgxpool.Pool
 	tasks  *task.Service
 	fields *customfield.Service
+	dash   *dashboard.Service
 }
 
-func NewService(pool *pgxpool.Pool, tasks *task.Service, fields *customfield.Service) *Service {
-	return &Service{pool: pool, tasks: tasks, fields: fields}
+func NewService(pool *pgxpool.Pool, tasks *task.Service, fields *customfield.Service, dash *dashboard.Service) *Service {
+	return &Service{pool: pool, tasks: tasks, fields: fields, dash: dash}
 }
 
 func tr(lang, code string) string { return i18n.T(lang, code, nil) }
@@ -291,6 +293,9 @@ type Svod struct {
 	Total       Counts    `json:"total"` // each task once: equals the dashboard total
 	Filters     string    `json:"filters"`
 	GeneratedAt time.Time `json:"generatedAt"`
+	// Table is the paper report "Topshiriqlar — ijrochilar kesimida": blocks, their units
+	// and people, with every column filled. Only with groupBy=organization.
+	Table *dashboard.Table `json:"table,omitempty"`
 }
 
 // MakeSvod counts the tasks matching f grouped by one or two fields. Grouping by
@@ -431,6 +436,11 @@ func (s *Service) MakeSvod(ctx context.Context, p *auth.Principal, f task.Filter
 		return nil, err
 	}
 	out.Total.finish()
+	if len(groupBy) == 1 && groupBy[0] == "organization" {
+		if out.Table, err = s.dash.Table(ctx, p, f, lang); err != nil {
+			return nil, err
+		}
+	}
 	out.Filters, err = s.describe(ctx, p, f, lang)
 	return out, err
 }

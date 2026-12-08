@@ -3895,6 +3895,71 @@ The svod (summary) report for the Chairman: tasks grouped by one or two fields, 
 | `total` | grand total, each task once |
 | `filters` | the filter in words, `; `-separated, in this order: sent period, status, deadline group, due period, doc type, task type, form, unit, executor, giver, `q` (in «»), mine, needsReassign, awaitingReview, custom fields (by code, as `label: value`). `SVOD-NO-FILTERS` («все поручения») when none |
 | `generatedAt` | server time when the report was built (RFC 3339, server's local zone) |
+| `table` | only with `groupBy=organization` (alone): the paper report «Topshiriqlar — ijrochilar kesimida», see below. Absent for every other grouping |
+
+##### `table` — the report «Topshiriqlar — ijrochilar kesimida» (`groupBy=organization`)
+
+Laid out like the paper report: a **Jami** row, then per block (deputy) a heading, the block's own people, and its numbered units, each with its people. It is built like the [overview](#get-apiv1dashboardoverview) units view (same pairs, same people, same rules: everyone the reader may see is listed, also with no tasks; the Rais and a block with no rows are not), only with the paper report's columns. **Nothing is ever null or missing:** every count is a number (0 when nothing), and `byDocType` / `byForm` have a key for **every** column in `columns`, in every row and for every person.
+
+```json
+"table": {
+  "columns": {
+    "docTypes": [{ "id": 11, "code": "RT", "label": "Rais topshirig'i" }, { "id": 12, "code": "IF", "label": "Ichki faoliyat" }],
+    "forms": [{ "id": 16, "code": "TAQDIMOT", "label": "Taqdimot" }, { "id": 17, "code": "AXBOROT", "label": "Axborot" },
+              { "id": 18, "code": "HISOBOT", "label": "Hisobot" }, { "id": 19, "code": "CHORA", "label": "Amaliy chora-tadbir" }]
+  },
+  "total": {
+    "total": 3,
+    "done": { "total": 0, "onTime": 0, "late": 0 },
+    "inProgress": {
+      "total": 3,
+      "byDeadline": { "withTime": 3, "near": 0, "overdue": 0 },
+      "byDocType": { "11": 3, "12": 0 },
+      "byForm": { "16": 0, "17": 0, "18": 3, "19": 0 }
+    }
+  },
+  "groups": [
+    {
+      "unitId": 2, "label": "Raisning birinchi o'rinbosari", "headName": "Fayziyev O.O.",
+      "cells": { "...": "same shape as total" },
+      "rows": [
+        { "kind": "direct", "no": null, "unitId": 2, "label": "", "external": false,
+          "cells": { "...": "..." },
+          "people": [{ "id": 2, "fullName": "Fayziyev O.O.", "cells": { "...": "all zeros" } }] },
+        { "kind": "unit", "no": 1, "unitId": 3, "label": "Hududlarda kompleks qurilishni ... departamenti", "external": false,
+          "cells": { "...": "..." },
+          "people": [{ "id": 3, "fullName": "Latifjonov A.", "cells": { "...": "..." } }] },
+        { "kind": "unit", "no": 2, "unitId": 31, "label": "Kadastr agentligi", "external": false,
+          "cells": { "...": "..." },
+          "people": [{ "id": 8, "fullName": "Fayzullayev M.", "cells": { "...": "..." } }] }
+      ]
+    }
+  ]
+}
+```
+
+(Column ids as on staging; people and counts illustrative. The Excel headings RT / IF are the doc types' `code`.)
+
+| Excel column | Field in `cells` |
+|---|---|
+| Jami topshiriqlar | `total` |
+| Bajarilgan — Jami / Muddatida / Kechiktirib | `done.total` / `done.onTime` / `done.late` |
+| Ijro etilmoqda — Jami | `inProgress.total`: not done yet, **overdue included** (`= withTime + near + overdue`) |
+| Muddati bo'yicha — Muddati bor | `inProgress.byDeadline.withTime`: more than 3 days left, or no due date |
+| Muddati bo'yicha — Muddati 1–3 kun | `inProgress.byDeadline.near`: 0–3 days left (due today included) |
+| Muddati bo'yicha — Muddati o'tgan | `inProgress.byDeadline.overdue` |
+| Shakllar bo'yicha — RT, IF | `inProgress.byDocType["<column id>"]`, columns from `columns.docTypes` |
+| Shakllar bo'yicha — Taqdimot, Axborot, Hisobot, Amaliy chora-tadbir… | `inProgress.byForm["<column id>"]`, columns from `columns.forms` (paper-report forms first) |
+
+| Field | Meaning |
+|---|---|
+| `total` | the **Jami** row: every pair in the table once. Unlike the svod's top-level `total`, it counts task–executor pairs, so it adds up from the groups |
+| `groups[]` | one per block; the heading is `label` + ` — ` + `headName` (`headName` null when the block has no head) |
+| `rows[].kind` | `direct`: the block's own people, shown right under the heading, without a number. `unit`: a bo'lim or curated organisation with everything below it |
+| `rows[].no` | the row number in the block (1, 2, …) for `unit` rows; `null` for `direct` |
+| `people[]` | the people of the row, each with their own `cells`; most tasks first, then by name. They add up to the row, rows to the group, groups to `total` |
+
+Counting is per task–executor pair, as in the overview: a task with two executors counts once for each. A pair is done when the task is done or that executor was released; `done.late` uses the task's `completed_late`.
 
 Row order: by first key text (nulls last), then second key (nulls first). Ordering uses the raw value before translation/formatting: `status` sorts by code (`DONE`, `IN_PROGRESS`, `OVERDUE`), `month` by `YYYY-MM`.
 
