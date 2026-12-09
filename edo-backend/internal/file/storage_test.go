@@ -16,13 +16,13 @@ func TestS3StorageChecksBucketAtStart(t *testing.T) {
 		switch {
 		case !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 Credential=edo-backend/"):
 			w.WriteHeader(403)
-		case r.Method == "HEAD" && strings.TrimSuffix(r.URL.Path, "/") == "/edo-files":
+		case r.Method == "HEAD" && strings.TrimSuffix(r.URL.Path, "/") == "/urbanlab-edo-files":
 		default:
 			w.WriteHeader(404)
 		}
 	}))
 	t.Cleanup(srv.Close)
-	ok := config.S3{Endpoint: srv.URL, Bucket: "edo-files", AccessKey: "edo-backend", SecretKey: "s", PathStyle: true}
+	ok := config.S3{Endpoint: srv.URL, Bucket: "urbanlab-edo-files", AccessKey: "edo-backend", SecretKey: "s", PathStyle: true}
 	if _, err := NewStorage(context.Background(), config.Files{Storage: "s3", S3: ok}); err != nil {
 		t.Fatalf("good settings: %v", err)
 	}

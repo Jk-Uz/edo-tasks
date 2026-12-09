@@ -150,7 +150,7 @@ Downloads may name their language with `?lang=` (a download carries no language 
 
 Files are kept in RustFS (S3-compatible) on Production, Staging and the local compose stand, or in a directory for `go run` without settings (`FILES_STORAGE=filesystem`, `FILES_PATH`, default `data/files`).
 
-**RustFS and permissions.** The bucket is private and only the backend talks to it; the browser always downloads through `GET /files/{id}/download`, where the backend decides who may see the file (table above), so there are no S3 users per employee and no presigned links. The backend uses its own RustFS user, never the root key, with [deploy/rustfs/edo-policy.json](deploy/rustfs/edo-policy.json): get, put and delete objects under `edo-files/edo/*` and list the bucket (for the check at start) — nothing else. [deploy/rustfs/setup.sh](deploy/rustfs/setup.sh) creates the bucket, the policy and the user with `mc` (the compose stand runs it as `rustfs-setup`); on a server run it once with the root key, or do the same in the RustFS console (Users, Policies). Settings: `S3_ENDPOINT` (e.g. `http://rustfs:9000`), `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET` (default `edo-files`), `S3_PREFIX` (default `edo`), `S3_PATH_STYLE` (default `true`). The server does not start if the bucket is missing or the key may not use it.
+**RustFS and permissions.** The bucket is private and only the backend talks to it; the browser always downloads through `GET /files/{id}/download`, where the backend decides who may see the file (table above), so there are no S3 users per employee and no presigned links. The backend uses its own RustFS user, never the root key, with [deploy/rustfs/edo-policy.json](deploy/rustfs/edo-policy.json): get, put and delete objects under `urbanlab-edo-files/edo/*` and list the bucket (for the check at start) — nothing else. [deploy/rustfs/setup.sh](deploy/rustfs/setup.sh) creates the bucket, the policy and the user with `mc` (the compose stand runs it as `rustfs-setup`); on a server run it once with the root key, or do the same in the RustFS console (Users, Policies). Settings: `S3_ENDPOINT` (e.g. `http://rustfs:9000`), `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET` (default `urbanlab-edo-files`), `S3_PREFIX` (default `edo`), `S3_PATH_STYLE` (default `true`). The server does not start if the bucket is missing or the key may not use it.
 
 With `CLAMAV_ADDR=host:3310` every upload is scanned; if the scanner is down the file waits, cannot be downloaded, and is scanned again by the job runner. A recurring task's basis files go to every instance. Uploads never attached are removed after a day.
 
@@ -224,10 +224,10 @@ Production keeps no secrets in the repository. Set these masked CI/CD variables 
 | `EDO_PROD_REESTR_USERNAME`, `EDO_PROD_REESTR_PASSWORD` | for name by PINFL | production population register account (`api.fizOwn` in urban-dashboard-api) |
 | `EDO_PROD_ADMIN_LOGIN`, `EDO_PROD_ADMIN_PASSWORD` | first deploy only | first administrator, created while there is none; remove afterwards |
 | `EDO_PROD_S3_ENDPOINT`, `EDO_PROD_S3_ACCESS_KEY`, `EDO_PROD_S3_SECRET_KEY` | yes | RustFS address and the backend's own key (see «RustFS and permissions»); the server does not start without them |
-| `EDO_PROD_S3_BUCKET` | no | RustFS bucket, default `edo-files` |
+| `EDO_PROD_S3_BUCKET` | no | RustFS bucket, default `urbanlab-edo-files` |
 | `EDO_PROD_PORT` | no | host port, default 10024 |
 
-Task files and the logo are kept in RustFS, so the services have no volume. Staging needs the same S3 settings as `EDO_STG_S3_ENDPOINT`, `EDO_STG_S3_ACCESS_KEY`, `EDO_STG_S3_SECRET_KEY` (and optionally `EDO_STG_S3_BUCKET`); without them the staging server does not start. The key's policy covers `edo-files/edo/*`: changing `S3_BUCKET` or `S3_PREFIX` needs the same change in `deploy/rustfs/edo-policy.json`.
+Task files and the logo are kept in RustFS, so the services have no volume. Staging's RustFS address (`http://172.24.60.83:9000`), bucket and key are defaults in `configs/application-Staging.yml`, like its database login; the staging deploy passes no `S3_*`, because an empty variable would override them. The key's policy covers `urbanlab-edo-files/edo/*`: changing `S3_BUCKET` or `S3_PREFIX` needs the same change in `deploy/rustfs/edo-policy.json`.
 
 ## Migrations
 

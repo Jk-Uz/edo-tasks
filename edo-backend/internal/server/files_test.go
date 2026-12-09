@@ -387,7 +387,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case "HEAD": // HeadBucket at start
-		if r.URL.Path != "/edo-files" && r.URL.Path != "/edo-files/" {
+		if r.URL.Path != "/urbanlab-edo-files" && r.URL.Path != "/urbanlab-edo-files/" {
 			w.WriteHeader(404)
 		}
 	case "PUT":
@@ -412,7 +412,7 @@ func TestS3Storage(t *testing.T) {
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	store, err := file.NewStorage(context.Background(), config.Files{Storage: "s3", S3: config.S3{
-		Endpoint: srv.URL, Bucket: "edo-files", Prefix: "demo", AccessKey: "test-key", SecretKey: "test-secret", PathStyle: true}})
+		Endpoint: srv.URL, Bucket: "urbanlab-edo-files", Prefix: "demo", AccessKey: "test-key", SecretKey: "test-secret", PathStyle: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +426,7 @@ func TestS3Storage(t *testing.T) {
 		path = p
 	}
 	fake.mu.Unlock()
-	if !strings.HasPrefix(path, "/edo-files/demo/") || len(fake.objects) != 1 {
+	if !strings.HasPrefix(path, "/urbanlab-edo-files/demo/") || len(fake.objects) != 1 {
 		t.Fatalf("object written to %q (%d objects)", path, len(fake.objects))
 	}
 	if status, body := fetch(a, id); status != 200 || body != "stored in s3" {

@@ -9,8 +9,7 @@
 #   EDO_STG_PUBLIC_URL      — address users open, needed for SSO callbacks                       [optional]
 #   EDO_STG_PORT            — host port on the staging server, default 10021                     [optional]
 #   EDO_STG_REESTR_USERNAME / EDO_STG_REESTR_PASSWORD — population register account (name by PINFL) [optional]
-#   EDO_STG_S3_ENDPOINT / EDO_STG_S3_ACCESS_KEY / EDO_STG_S3_SECRET_KEY — RustFS, the backend's own key  [required]
-#   EDO_STG_S3_BUCKET — RustFS bucket, default edo-files                                      [optional]
+#   (the staging RustFS address, bucket and key are defaults in configs/application-Staging.yml)
 # Production (branch "production"; settings in configs/application-Production.yml):
 #   EDO_PROD_DB_PASSWORD        — council_applications_user on the production council DB      [required]
 #   EDO_PROD_SSO_CLIENT_SECRET  — urban.uz user-api client 2865, as CONCIL_PROD_SSO_CLIENT_SECRET [required for sign-in]
@@ -20,7 +19,7 @@
 #   EDO_PROD_REESTR_USERNAME / EDO_PROD_REESTR_PASSWORD — production population register account  [optional]
 #   EDO_PROD_ADMIN_LOGIN / EDO_PROD_ADMIN_PASSWORD — first administrator, only for the first deploy [optional]
 #   EDO_PROD_S3_ENDPOINT / EDO_PROD_S3_ACCESS_KEY / EDO_PROD_S3_SECRET_KEY — RustFS, the backend's own key [required]
-#   EDO_PROD_S3_BUCKET          — RustFS bucket, default edo-files                              [optional]
+#   EDO_PROD_S3_BUCKET          — RustFS bucket, default urbanlab-edo-files                              [optional]
 #   EDO_PROD_PORT               — host port on the production server, default 10024             [optional]
 # Optional overrides when Docker Hub / proxy.golang.org are not reachable from the runner:
 #   GO_IMAGE, RUNTIME_IMAGE, GOPROXY

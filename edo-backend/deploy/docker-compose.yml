@@ -68,7 +68,7 @@ services:
       EDO_ADMIN_PASSWORD: ${EDO_ADMIN_PASSWORD:-}
       FILES_STORAGE: s3
       S3_ENDPOINT: http://rustfs:9000
-      S3_BUCKET: edo-files
+      S3_BUCKET: urbanlab-edo-files
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
       # Uncomment together with the clamav service below to scan uploads for viruses.

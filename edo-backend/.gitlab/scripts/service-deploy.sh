@@ -34,7 +34,7 @@ if test "$4" = "Production"; then
     env REESTR_USERNAME="'${EDO_PROD_REESTR_USERNAME:-}'" \
     env REESTR_PASSWORD="'${EDO_PROD_REESTR_PASSWORD:-}'" \
     env S3_ENDPOINT="'${EDO_PROD_S3_ENDPOINT:-}'" \
-    env S3_BUCKET="'${EDO_PROD_S3_BUCKET:-edo-files}'" \
+    env S3_BUCKET="'${EDO_PROD_S3_BUCKET:-urbanlab-edo-files}'" \
     env S3_ACCESS_KEY="'${EDO_PROD_S3_ACCESS_KEY:-}'" \
     env S3_SECRET_KEY="'${EDO_PROD_S3_SECRET_KEY:-}'" \
     env EDO_PROD_PORT="'${EDO_PROD_PORT:-10024}'" \
@@ -45,10 +45,6 @@ else
     env EDO_PUBLIC_URL="'${EDO_STG_PUBLIC_URL:-}'" \
     env REESTR_USERNAME="'${EDO_STG_REESTR_USERNAME:-}'" \
     env REESTR_PASSWORD="'${EDO_STG_REESTR_PASSWORD:-}'" \
-    env S3_ENDPOINT="'${EDO_STG_S3_ENDPOINT:-}'" \
-    env S3_BUCKET="'${EDO_STG_S3_BUCKET:-edo-files}'" \
-    env S3_ACCESS_KEY="'${EDO_STG_S3_ACCESS_KEY:-}'" \
-    env S3_SECRET_KEY="'${EDO_STG_S3_SECRET_KEY:-}'" \
     env EDO_STG_PORT="'${EDO_STG_PORT:-10021}'" \
     docker stack deploy -c $FOLDER/docker-compose.$4.yml $FOLDER
 fi

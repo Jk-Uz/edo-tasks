@@ -58,6 +58,6 @@ files:
   storage: ${FILES_STORAGE:s3}
   s3:
     endpoint: ${S3_ENDPOINT:}
-    bucket: ${S3_BUCKET:edo-files}
+    bucket: ${S3_BUCKET:urbanlab-edo-files}
     prefix: ${S3_PREFIX:edo}
     path-style: ${S3_PATH_STYLE:true}

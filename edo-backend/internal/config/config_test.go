@@ -85,9 +85,31 @@ func TestShippedProfilesUseS3(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := cfg.Files.S3
-		if cfg.Files.Storage != "s3" || s.Endpoint != "http://rustfs:9000" || s.Bucket != "edo-files" ||
+		if cfg.Files.Storage != "s3" || s.Endpoint != "http://rustfs:9000" || s.Bucket != "urbanlab-edo-files" ||
 			s.Prefix != "edo" || !s.PathStyle || s.AccessKey != "edo-backend" || s.SecretKey != "secret" {
 			t.Errorf("%s files = %+v", profile, cfg.Files)
 		}
+	}
+}
+
+// Staging reaches its RustFS with the defaults in application-Staging.yml, no variables needed.
+func TestStagingS3Defaults(t *testing.T) {
+	for _, k := range []string{"S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY", "FILES_STORAGE"} {
+		if v, ok := os.LookupEnv(k); ok {
+			t.Setenv(k, v)
+			os.Unsetenv(k)
+		}
+	}
+	cfg := &Config{}
+	dir := filepath.Join("..", "..", "configs")
+	for _, f := range []string{"application.yml", "application-Staging.yml"} {
+		if err := loadFile(filepath.Join(dir, f), cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := cfg.Files.S3
+	if cfg.Files.Storage != "s3" || s.Endpoint != "http://172.24.60.83:9000" || s.Region != "us-east-1" ||
+		s.Bucket != "urbanlab-edo-files" || s.AccessKey == "" || s.SecretKey == "" || !s.PathStyle {
+		t.Errorf("staging files: storage %q endpoint %q region %q bucket %q key set %v", cfg.Files.Storage, s.Endpoint, s.Region, s.Bucket, s.AccessKey != "" && s.SecretKey != "")
 	}
 }
