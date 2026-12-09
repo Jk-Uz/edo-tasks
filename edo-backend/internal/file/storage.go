@@ -20,6 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 
 	"edo-backend/internal/config"
 )
@@ -122,7 +123,7 @@ type s3Storage struct {
 }
 
 // newS3 connects to any S3-compatible store (RustFS, MinIO, Ceph, AWS) and checks, before
-// the server starts, that the bucket is there and the key may use it: a wrong endpoint,
+// the server starts, that the bucket is there and the key may list it: a wrong endpoint,
 // key or bucket stops the start instead of failing the first upload.
 func newS3(ctx context.Context, c config.S3) (Storage, error) {
 	if c.Bucket == "" {
@@ -150,11 +151,38 @@ func newS3(ctx context.Context, c config.S3) (Storage, error) {
 	st := &s3Storage{client: s3.New(opts), bucket: c.Bucket, prefix: strings.Trim(c.Prefix, "/")}
 	check, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if _, err := st.client.HeadBucket(check, &s3.HeadBucketInput{Bucket: &st.bucket}); err != nil {
-		return nil, fmt.Errorf("files.s3: bucket %q at %s is not usable with the configured key "+
-			"(the bucket must exist and the key's policy must allow s3:ListBucket on it): %w", c.Bucket, c.Endpoint, err)
+	// A listing of one key, not HeadBucket: a HEAD reply has no body, so a refusal would
+	// say only "Forbidden"; a GET carries the store's error code.
+	list := &s3.ListObjectsV2Input{Bucket: &st.bucket, MaxKeys: aws.Int32(1)}
+	if st.prefix != "" {
+		list.Prefix = aws.String(st.prefix + "/")
+	}
+	if _, err := st.client.ListObjectsV2(check, list); err != nil {
+		return nil, fmt.Errorf("files.s3: bucket %q at %s is not usable with the configured key: %s: %w",
+			c.Bucket, c.Endpoint, s3Hint(err), err)
 	}
 	return st, nil
+}
+
+// s3Hint says in words what an S3 error code at start most likely means.
+func s3Hint(err error) string {
+	var api smithy.APIError
+	if !errors.As(err, &api) {
+		return "the store did not answer (check files.s3.endpoint and the network)"
+	}
+	switch api.ErrorCode() {
+	case "InvalidAccessKeyId":
+		return "the store has no user with this access key (S3_ACCESS_KEY)"
+	case "SignatureDoesNotMatch":
+		return "the secret key is wrong (S3_SECRET_KEY)"
+	case "AccessDenied", "Forbidden":
+		return "the key is valid but its policy does not allow s3:ListBucket on this bucket " +
+			"(attach deploy/rustfs/edo-policy.json to the user; check the bucket name in it)"
+	case "NoSuchBucket":
+		return "the bucket does not exist (create it, or fix S3_BUCKET)"
+	default:
+		return "the store refused with " + api.ErrorCode()
+	}
 }
 
 func (s *s3Storage) key(k string) string {

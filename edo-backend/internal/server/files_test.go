@@ -386,14 +386,14 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method {
-	case "HEAD": // HeadBucket at start
-		if r.URL.Path != "/urbanlab-edo-files" && r.URL.Path != "/urbanlab-edo-files/" {
-			w.WriteHeader(404)
-		}
 	case "PUT":
 		b, _ := io.ReadAll(r.Body)
 		f.objects[r.URL.Path] = b
 	case "GET":
+		if r.URL.Query().Get("list-type") == "2" { // the bucket check at start
+			io.WriteString(w, `<ListBucketResult><KeyCount>0</KeyCount><IsTruncated>false</IsTruncated></ListBucketResult>`)
+			return
+		}
 		b, ok := f.objects[r.URL.Path]
 		if !ok {
 			w.WriteHeader(404)

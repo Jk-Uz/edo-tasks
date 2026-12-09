@@ -2,6 +2,7 @@ package file
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,9 +17,12 @@ func TestS3StorageChecksBucketAtStart(t *testing.T) {
 		switch {
 		case !strings.HasPrefix(r.Header.Get("Authorization"), "AWS4-HMAC-SHA256 Credential=edo-backend/"):
 			w.WriteHeader(403)
-		case r.Method == "HEAD" && strings.TrimSuffix(r.URL.Path, "/") == "/urbanlab-edo-files":
+			io.WriteString(w, `<Error><Code>InvalidAccessKeyId</Code><Message>no such key</Message></Error>`)
+		case r.Method == "GET" && strings.TrimSuffix(r.URL.Path, "/") == "/urbanlab-edo-files" && r.URL.Query().Get("list-type") == "2":
+			io.WriteString(w, `<ListBucketResult><Name>urbanlab-edo-files</Name><KeyCount>0</KeyCount><IsTruncated>false</IsTruncated></ListBucketResult>`)
 		default:
 			w.WriteHeader(404)
+			io.WriteString(w, `<Error><Code>NoSuchBucket</Code><Message>no such bucket</Message></Error>`)
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -32,11 +36,15 @@ func TestS3StorageChecksBucketAtStart(t *testing.T) {
 		"no key":         func(c *config.S3) { c.AccessKey, c.SecretKey = "", "" },
 		"no bucket":      func(c *config.S3) { c.Bucket = "" },
 	}
+	hints := map[string]string{"missing bucket": "does not exist", "wrong key": "no user with this access key"}
 	for name, change := range bad {
 		c := ok
 		change(&c)
-		if _, err := NewStorage(context.Background(), config.Files{Storage: "s3", S3: c}); err == nil {
+		_, err := NewStorage(context.Background(), config.Files{Storage: "s3", S3: c})
+		if err == nil {
 			t.Errorf("%s: the storage started", name)
+		} else if h := hints[name]; h != "" && !strings.Contains(err.Error(), h) {
+			t.Errorf("%s: error does not say why: %v", name, err)
 		}
 	}
 }
