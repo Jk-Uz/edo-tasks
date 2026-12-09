@@ -147,10 +147,10 @@ func (s *Service) Send(ctx context.Context, p *auth.Principal, in Input, draftID
 			var id int64
 			if err := tx.QueryRow(ctx,
 				`insert into task_series (giver_id, doc_type_id, task_type_id, form_id, text, custom, distribution,
-				                          recurrence, interval_days, weekday, month_day, start_date, end_date)
-				 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
+				                          recurrence, interval_days, weekday, month_day, start_date, end_date, priority)
+				 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id`,
 				p.EmployeeID, c.DocTypeID, c.TaskTypeID, c.FormID, c.Text, customJSON, c.Distribution,
-				c.Recurrence, c.IntervalDays, c.weekday, c.monthDay, *c.start, c.end).Scan(&id); err != nil {
+				c.Recurrence, c.IntervalDays, c.weekday, c.monthDay, *c.start, c.end, c.Priority).Scan(&id); err != nil {
 				return err
 			}
 			for _, e := range c.Executors {
@@ -166,10 +166,10 @@ func (s *Service) Send(ctx context.Context, p *auth.Principal, in Input, draftID
 
 		err = tx.QueryRow(ctx,
 			`insert into task (number, doc_type_id, task_type_id, form_id, text, basis_doc_no, basis_doc_date, custom,
-			                   giver_id, distribution, recurrence, due_date, series_id, series_seq)
-			 values ($1, $2, $3, $4, $5, nullif($6, ''), $7, $8, $9, $10, $11, $12, $13, $14) returning id`,
+			                   giver_id, distribution, recurrence, due_date, series_id, series_seq, priority)
+			 values ($1, $2, $3, $4, $5, nullif($6, ''), $7, $8, $9, $10, $11, $12, $13, $14, $15) returning id`,
 			number, c.DocTypeID, c.TaskTypeID, c.FormID, c.Text, c.BasisDocNo, c.basisDate, customJSON,
-			p.EmployeeID, c.Distribution, c.Recurrence, c.due, seriesID, seriesSeq).Scan(&taskID)
+			p.EmployeeID, c.Distribution, c.Recurrence, c.due, seriesID, seriesSeq, c.Priority).Scan(&taskID)
 		if _, dup := httpx.IsUnique(err); dup {
 			return msg(i18n.MsgNumberTaken) // someone took the same manual number a moment ago
 		}

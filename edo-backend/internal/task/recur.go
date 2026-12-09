@@ -63,7 +63,7 @@ func createNext(ctx context.Context, tx pgx.Tx, t *state) error {
 	var (
 		status, distribution, recurrence string
 		giverID, docType, taskType, form int64
-		text                             *string
+		text, priority                   *string
 		custom                           []byte
 		interval, monthDay               *int
 		end                              *time.Time
@@ -71,11 +71,11 @@ func createNext(ctx context.Context, tx pgx.Tx, t *state) error {
 	)
 	err := tx.QueryRow(ctx,
 		`select status, giver_id, doc_type_id, task_type_id, form_id, text, custom, distribution, recurrence,
-		        interval_days, month_day, end_date,
+		        interval_days, month_day, end_date, priority,
 		        (select coalesce(max(series_seq), 0) from task where series_id = $1)
 		   from task_series where id = $1 for update`, *t.seriesID).
 		Scan(&status, &giverID, &docType, &taskType, &form, &text, &custom, &distribution, &recurrence,
-			&interval, &monthDay, &end, &lastSeq)
+			&interval, &monthDay, &end, &priority, &lastSeq)
 	if err != nil {
 		return err
 	}
@@ -108,9 +108,9 @@ func createNext(ctx context.Context, tx pgx.Tx, t *state) error {
 	var id int64
 	if err := tx.QueryRow(ctx,
 		`insert into task (number, doc_type_id, task_type_id, form_id, text, custom, giver_id, distribution,
-		                   recurrence, due_date, series_id, series_seq,
+		                   recurrence, due_date, series_id, series_seq, priority,
 		                   needs_reassign)
-		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
 		         exists (select 1 from task_series_executor x join employee e on e.id = x.employee_id
 		                  where x.series_id = $11
 		                    and (e.status <> 'ACTIVE'
@@ -118,7 +118,7 @@ func createNext(ctx context.Context, tx pgx.Tx, t *state) error {
 		                                          and (r.valid_from is null or r.valid_from <= edo_today())
 		                                          and (r.valid_to is null or r.valid_to >= edo_today())))))
 		 returning id`,
-		number, docType, taskType, form, text, custom, giverID, distribution, recurrence, due, *t.seriesID, lastSeq+1).Scan(&id); err != nil {
+		number, docType, taskType, form, text, custom, giverID, distribution, recurrence, due, *t.seriesID, lastSeq+1, priority).Scan(&id); err != nil {
 		return err
 	}
 	moved, err := copyFiles(ctx, tx, "series_id", *t.seriesID, "task_id", id)

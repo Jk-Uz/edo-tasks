@@ -65,6 +65,7 @@ type Card struct {
 	Giver         Person         `json:"giver"`
 	Distribution  string         `json:"distribution"`
 	Recurrence    string         `json:"recurrence"`
+	Priority      *string        `json:"priority"` // HIGH | MEDIUM | LOW, or null
 	DueDate       *string        `json:"dueDate"`
 	Status        string         `json:"status"`        // IN_PROGRESS | OVERDUE | DONE
 	DaysLeft      *int           `json:"daysLeft"`      // negative when overdue; null without a deadline
@@ -126,7 +127,7 @@ func (s *Service) Card(ctx context.Context, p *auth.Principal, id int64, lang st
 		       coalesce(t.text, ''), t.basis_doc_no, to_char(t.basis_doc_date, 'YYYY-MM-DD'), t.custom,
 		       g.id, g.full_name, t.distribution, t.recurrence, to_char(t.due_date, 'YYYY-MM-DD'),
 		       t.status, t.days_left, t.deadline_group, t.completed_at, t.completed_late, t.needs_reassign,
-		       t.closed_by_main_at is not null, t.series_id, t.sent_at, t.version, `+visible+`,
+		       t.closed_by_main_at is not null, t.series_id, t.sent_at, t.version, `+visible+`, t.priority,
 		       t.series_seq, s.status, s.interval_days, s.weekday, s.month_day,
 		       to_char(s.start_date, 'YYYY-MM-DD'), to_char(s.end_date, 'YYYY-MM-DD')
 		  from task_v t
@@ -142,7 +143,7 @@ func (s *Service) Card(ctx context.Context, p *auth.Principal, id int64, lang st
 		&c.Text, &c.BasisDocNo, &c.BasisDocDate, &custom,
 		&c.Giver.ID, &c.Giver.Name, &c.Distribution, &c.Recurrence, &c.DueDate,
 		&c.Status, &c.DaysLeft, &c.DeadlineGroup, &c.CompletedAt, &c.CompletedLate, &c.NeedsReassign,
-		&c.ClosedByMain, &c.SeriesID, &c.SentAt, &c.Version, &allowed,
+		&c.ClosedByMain, &c.SeriesID, &c.SentAt, &c.Version, &allowed, &c.Priority,
 		&sr.seq, &sr.status, &sr.interval, &sr.weekday, &sr.monthDay, &sr.start, &sr.end)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, httpx.NotFound()
@@ -219,7 +220,8 @@ type Item struct {
 	CompletedLate bool    `json:"completedLate"`
 	NeedsReassign bool    `json:"needsReassign"`
 	Recurrence    string  `json:"recurrence"`
-	MyRole        *string `json:"myRole"` // the reader's role on the task, if an executor
+	Priority      *string `json:"priority"` // HIGH | MEDIUM | LOW, or null
+	MyRole        *string `json:"myRole"`   // the reader's role on the task, if an executor
 	// AwaitingReview: how many executors have sent a result the giver has not yet released
 	// or returned (FR-023); shown to those who manage the task.
 	AwaitingReview int `json:"awaitingReview"`
@@ -234,7 +236,8 @@ type Filter struct {
 	DocTypeID     int64
 	TaskTypeID    int64
 	FormID        int64
-	UnitID        int64 // tasks with an executor in this unit or below it
+	Priority      string // HIGH | MEDIUM | LOW, or NONE for tasks without one
+	UnitID        int64  // tasks with an executor in this unit or below it
 	ExecutorID    int64
 	GiverID       int64
 	DueFrom       string
@@ -289,7 +292,7 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f Filter, lang st
 		                   from task_executor x join employee e on e.id = x.employee_id
 		                  where x.task_id = t.id and x.removed_at is null), ''),
 		       to_char(t.due_date, 'YYYY-MM-DD'), t.status, t.days_left, t.deadline_group, t.completed_late,
-		       t.needs_reassign, t.recurrence,
+		       t.needs_reassign, t.recurrence, t.priority,
 		       (select x.role from task_executor x where x.task_id = t.id and x.removed_at is null and x.employee_id = `+me+`),
 		       case when `+manages+` then (select count(*) from task_executor x
 		                 where x.task_id = t.id and x.removed_at is null and x.status = 'RESULT_SUBMITTED') else 0 end,
@@ -308,7 +311,7 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f Filter, lang st
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Item, error) {
 		it := &Item{}
 		return it, r.Scan(&it.ID, &it.Number, &it.DocType, &it.TaskType, &it.Form, &it.Summary, &it.Giver, &it.Executors,
-			&it.DueDate, &it.Status, &it.DaysLeft, &it.DeadlineGroup, &it.CompletedLate, &it.NeedsReassign, &it.Recurrence, &it.MyRole, &it.AwaitingReview, &it.Custom)
+			&it.DueDate, &it.Status, &it.DaysLeft, &it.DeadlineGroup, &it.CompletedLate, &it.NeedsReassign, &it.Recurrence, &it.Priority, &it.MyRole, &it.AwaitingReview, &it.Custom)
 	})
 	return list, total, err
 }
@@ -334,6 +337,15 @@ func (s *Service) Where(ctx context.Context, p *auth.Principal, f Filter, args *
 			return "", httpx.Invalid("status must be IN_PROGRESS, OVERDUE or DONE")
 		}
 		where = append(where, "t.status = "+add(f.Status))
+	}
+	switch p := strings.ToUpper(f.Priority); p {
+	case "":
+	case PriorityHigh, PriorityMedium, PriorityLow:
+		where = append(where, "t.priority = "+add(p))
+	case "NONE":
+		where = append(where, "t.priority is null")
+	default:
+		return "", httpx.Invalid("priority must be HIGH, MEDIUM, LOW or NONE")
 	}
 	switch f.DeadlineGroup {
 	case "":

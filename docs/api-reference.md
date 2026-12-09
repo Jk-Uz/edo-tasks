@@ -2330,6 +2330,7 @@ Paged list of the tasks the caller may see, with filters and sorting.
 | `executorId` | int64 | tasks where this employee is an active (not removed) executor |
 | `giverId` | int64 | tasks given by this employee |
 | `responsible` | bool | `true`: `unitId` and `executorId` count only `MAIN`/`EQUAL` executors (co-executors excluded). The dashboard and svod count co-executors, so their links do not pass it |
+| `priority` | string | `HIGH`, `MEDIUM`, `LOW`, or `NONE` (tasks without a priority); case-insensitive; anything else → 400 "priority must be HIGH, MEDIUM, LOW or NONE" |
 | `mine` | bool | `true`: only tasks where the caller is an active executor (any role, incl. `CO`) |
 | `needsReassign` | bool | `true`: only tasks flagged "needs reassignment" (an unreleased executor has left) |
 | `awaitingReview` | bool | `true`: only open tasks with at least one active executor in `RESULT_SUBMITTED` |
@@ -2364,6 +2365,7 @@ Integer ids that are missing or malformed are ignored (treated as no filter). Bo
     "completedLate": false,
     "needsReassign": false,
     "recurrence": "ONCE",
+    "priority": "HIGH",
     "myRole": "CO",
     "awaitingReview": 0,
     "custom": { "priority": "HIGH" }
@@ -2377,6 +2379,7 @@ Integer ids that are missing or malformed are ignored (treated as no filter). Bo
 | `summary` | first 200 characters of the text, image markers replaced by `🖼` |
 | `executors` | names of active executors, `MAIN` first, then `EQUAL`, then `CO` |
 | `dueDate`, `daysLeft`, `deadlineGroup` | `null` when not applicable |
+| `priority` | `HIGH`, `MEDIUM`, `LOW` or `null` (not set) |
 | `myRole` | caller's role if an active executor, else `null` |
 | `awaitingReview` | number of active executors in `RESULT_SUBMITTED`; always `0` for a caller without the `GIVER` role |
 | `custom` | only values of fields that are active and marked "show in list"; `{}` when none |
@@ -2420,6 +2423,7 @@ The full task card.
   "giver": { "id": 7, "name": "Karimov Aziz" },
   "distribution": "MAIN_WITH_CO",
   "recurrence": "ONCE",
+  "priority": "HIGH",
   "dueDate": "2026-12-10",
   "status": "IN_PROGRESS",
   "daysLeft": 3,
@@ -2485,6 +2489,7 @@ The full task card.
 | `completedLate` | completed after the deadline |
 | `needsReassign` | an unreleased executor has left the organisation |
 | `closedByMain` | 1-tur: the main executor's result is in; co-executor entries are read-only |
+| `priority` | `HIGH`, `MEDIUM`, `LOW` or `null` (not set) |
 | `seriesId` | nullable; set for instances of a recurring task |
 | `series` | nullable; for an instance of a recurring task, the rule it follows: `{id, seq, status, intervalDays, weekday, monthDay, startDate, endDate}`. `seq` is this instance's place in the series (from 1), `status` is `ACTIVE` or `STOPPED`; only the field for its `recurrence` is set (`intervalDays` for `EVERY_N_DAYS`, `weekday` 1 = Monday for `WEEKLY`, `monthDay` for `MONTHLY`, none for `DAILY`); `endDate` is null when the series has no end. Example: `{"id": 2, "seq": 1, "status": "ACTIVE", "intervalDays": 2, "weekday": null, "monthDay": null, "startDate": "2026-12-08", "endDate": "2026-12-26"}` |
 | `version` | incremented by every action |
@@ -2696,6 +2701,7 @@ Sends a new task: validates, issues the number, creates the task (and its series
     { "employeeId": 52, "role": "CO" }
   ],
   "recurrence": "ONCE",
+  "priority": "HIGH",
   "dueDate": "2026-12-10",
   "number": null,
   "fileIds": [5531, 5532]
@@ -2727,6 +2733,7 @@ Periodic example (only the differing fields):
 | `executors[].employeeId` | int64 | yes | employee id |
 | `executors[].role` | string | yes | `MAIN_WITH_CO`: exactly one `MAIN`, at least one `CO`, no other role (MSG-02). `EQUAL`: every role `EQUAL` |
 | `recurrence` | string | yes | `ONCE`, `DAILY`, `EVERY_N_DAYS`, `WEEKLY`, `MONTHLY`, `PERMANENT` |
+| `priority` | string/null | no | `HIGH`, `MEDIUM` or `LOW` (case-insensitive, stored upper-case); absent, `null` or `""` = no priority. A recurring task keeps it on every instance |
 | `dueDate` | date/null | `ONCE`: yes | `PERMANENT`: must be absent. Periodic: optional — when omitted it is computed from `startDate` and the rule (DAILY: the start day; EVERY_N_DAYS: start + N − 1 days; WEEKLY: first matching weekday from start; MONTHLY: the chosen day this month, or next month if already past; short months use their last day). Not before today (MSG-03). Periodic: not before `startDate` |
 | `startDate` | date/null | no | periodic only; default today; not in the past |
 | `intervalDays` | int/null | `EVERY_N_DAYS`: yes | 1–3650; only for `EVERY_N_DAYS` |
@@ -2759,6 +2766,7 @@ Automatic number: the document type's own template, else the `task.number_templa
 | 400 | `ERR-VALIDATION` | "startDate, intervalDays, weekday, monthDay and endDate apply to recurring tasks only" |
 | 400 | `ERR-VALIDATION` | "intervalDays applies to EVERY_N_DAYS only" / "weekday applies to WEEKLY only" / "monthDay applies to MONTHLY only" |
 | 400 | `ERR-VALIDATION` | "intervalDays must be a whole number from 1 to 3650" |
+| 400 | `ERR-VALIDATION` | "priority must be HIGH, MEDIUM or LOW" |
 | 400 | `ERR-VALIDATION` | "weekday is required" / "weekday must be from 1 (Monday) to 7 (Sunday)" / "dueDate does not fall on weekday `<n>`" |
 | 400 | `ERR-VALIDATION` | "monthDay is required" / "monthDay must be from 1 to 31" / "dueDate does not fall on monthDay `<n>`" |
 | 400 | `ERR-VALIDATION` | "endDate is before dueDate" |
@@ -3493,6 +3501,7 @@ Parsed by `task.FilterFromQuery` for every endpoint in this section and validate
 | `executorId` | int64 | tasks where this employee is an active executor | malformed or `0` = ignored |
 | `giverId` | int64 | tasks given by this employee | malformed or `0` = ignored |
 | `responsible` | bool | with `true`, `unitId` and `executorId` match only `MAIN`/`EQUAL` executors | only the literal `true` enables |
+| `priority` | string | task priority: `HIGH`, `MEDIUM`, `LOW`, or `NONE` (no priority) | case-insensitive; empty = ignored; anything else → 400 |
 | `from` | date | due date ≥ | `YYYY-MM-DD`; else 400 |
 | `to` | date | due date ≤ | `YYYY-MM-DD`; else 400 |
 | `sentFrom` | date | period start: sent on or after this day (00:00 in `app.timezone`) | `YYYY-MM-DD`; else 400 |

@@ -191,7 +191,8 @@ func FilterFromQuery(r *http.Request) Filter {
 	f := Filter{
 		Status: q.Get("status"), DeadlineGroup: q.Get("deadlineGroup"),
 		DocTypeID: httpx.QueryID(r, "docType"), TaskTypeID: httpx.QueryID(r, "taskType"), FormID: httpx.QueryID(r, "form"),
-		UnitID: httpx.QueryID(r, "unitId"), ExecutorID: httpx.QueryID(r, "executorId"), GiverID: httpx.QueryID(r, "giverId"),
+		Priority: q.Get("priority"),
+		UnitID:   httpx.QueryID(r, "unitId"), ExecutorID: httpx.QueryID(r, "executorId"), GiverID: httpx.QueryID(r, "giverId"),
 		DueFrom: q.Get("from"), DueTo: q.Get("to"), SentFrom: q.Get("sentFrom"), SentTo: q.Get("sentTo"), Query: q.Get("q"),
 		NeedsReassign: q.Get("needsReassign") == "true", Mine: q.Get("mine") == "true",
 		AwaitingReview: q.Get("awaitingReview") == "true",

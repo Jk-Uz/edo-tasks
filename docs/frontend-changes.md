@@ -161,6 +161,22 @@ What did not change: a task is still completed when all its main/equal executors
 
 ---
 
+## 6. Task priority (optional)
+
+A task has an optional built-in `priority`: `HIGH`, `MEDIUM`, `LOW`, or `null` (not set).
+
+- **Create** (`POST /tasks`): send `"priority": "HIGH"` (case does not matter). Leave it out, or send `null` or `""`, for no priority. Any other value → 400 `ERR-VALIDATION` "priority must be HIGH, MEDIUM or LOW".
+- **Card** (`GET /tasks/{id}`) and **list** (`GET /tasks`) items carry `priority`.
+- **Filter**: `?priority=HIGH|MEDIUM|LOW|NONE` (`NONE` = tasks without a priority) on the task list, dashboard, svod and Excel export.
+- A recurring task gives its priority to every next instance.
+- It cannot be changed after sending (like the other task fields).
+
+Form: an optional select «Муҳимлиги» with «Юқори» / «Ўрта» / «Паст» and an empty choice. List and card: a small pill, e.g. red for `HIGH`, amber for `MEDIUM`, grey for `LOW`, nothing for `null`.
+
+This is separate from any admin custom field with the code `priority` (staging has none).
+
+---
+
 ## Deploy status
 
 - Backend: pushed to GitLab `master`, deployed to staging by CI.

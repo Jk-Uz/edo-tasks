@@ -61,12 +61,14 @@ type ExecutorInput struct {
 
 // Input is a task as the giver fills it in. A draft stores the same shape, incomplete.
 type Input struct {
-	DocTypeID    int64           `json:"docTypeId"`
-	TaskTypeID   int64           `json:"taskTypeId"`
-	FormID       int64           `json:"formId"`
-	Text         string          `json:"text"`
-	BasisDocNo   string          `json:"basisDocNo"`
-	BasisDocDate *string         `json:"basisDocDate"`
+	DocTypeID    int64   `json:"docTypeId"`
+	TaskTypeID   int64   `json:"taskTypeId"`
+	FormID       int64   `json:"formId"`
+	Text         string  `json:"text"`
+	BasisDocNo   string  `json:"basisDocNo"`
+	BasisDocDate *string `json:"basisDocDate"`
+	// Priority (muhimlik), optional: HIGH | MEDIUM | LOW; null or "" for none.
+	Priority     *string         `json:"priority"`
 	Custom       map[string]any  `json:"custom"`
 	Distribution string          `json:"distribution"`
 	Executors    []ExecutorInput `json:"executors"`
@@ -85,6 +87,13 @@ type Input struct {
 	// FileIDs: the approved basis files, uploaded beforehand through /files.
 	FileIDs []int64 `json:"fileIds"`
 }
+
+// Task priorities (muhimlik darajasi).
+const (
+	PriorityHigh   = "HIGH"
+	PriorityMedium = "MEDIUM"
+	PriorityLow    = "LOW"
+)
 
 // msg is a business-rule refusal with the message code from the requirements (MSG-xx).
 func msg(code string) error {
@@ -210,6 +219,16 @@ func check(in Input) (*checked, error) {
 	}
 	if len(in.BasisDocNo) > 100 {
 		return nil, httpx.Invalid("basisDocNo is too long")
+	}
+	if in.Priority != nil {
+		switch p := strings.ToUpper(strings.TrimSpace(*in.Priority)); p {
+		case "":
+			c.Priority = nil
+		case PriorityHigh, PriorityMedium, PriorityLow:
+			c.Priority = &p
+		default:
+			return nil, httpx.Invalid("priority must be HIGH, MEDIUM or LOW")
+		}
 	}
 	if in.DocTypeID == 0 || in.TaskTypeID == 0 || in.FormID == 0 {
 		return nil, httpx.Invalid("docTypeId, taskTypeId and formId are required") // BR-006
