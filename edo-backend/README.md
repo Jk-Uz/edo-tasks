@@ -227,7 +227,7 @@ Production keeps no secrets in the repository. Set these masked CI/CD variables 
 | `EDO_PROD_S3_BUCKET` | no | RustFS bucket, default `urbanlab-edo-files` |
 | `EDO_PROD_PORT` | no | host port, default 10024 |
 
-Task files and the logo are kept in RustFS, so the services have no volume. Staging's RustFS address (`http://172.24.60.83:9000`), bucket and key are defaults in `configs/application-Staging.yml`, like its database login; the staging deploy passes no `S3_*`, because an empty variable would override them. The key's policy covers `urbanlab-edo-files/edo/*`: changing `S3_BUCKET` or `S3_PREFIX` needs the same change in `deploy/rustfs/edo-policy.json`.
+Task files and the logo are kept in RustFS, so the services have no volume. Staging's RustFS address (`http://172.24.60.83:9000`), bucket and key are defaults in `configs/application-Staging.yml`, like its database login; the staging deploy passes no `S3_*`, because an empty variable would override them. Staging shares the escrow project's bucket `escrow-files` and its key (user `escrow-user`, policy `escrow-files-ew`); edo's files are under `edo/` there. Production has its own bucket `urbanlab-edo-files` and a key with [deploy/rustfs/edo-policy.json](deploy/rustfs/edo-policy.json), which covers `urbanlab-edo-files/edo/*`: changing `S3_BUCKET` or `S3_PREFIX` there needs the same change in the policy.
 
 ## Migrations
 

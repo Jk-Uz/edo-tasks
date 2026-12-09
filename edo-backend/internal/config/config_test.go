@@ -75,7 +75,7 @@ func TestShippedProfilesUseS3(t *testing.T) {
 	t.Setenv("S3_ENDPOINT", "http://rustfs:9000")
 	t.Setenv("S3_ACCESS_KEY", "edo-backend")
 	t.Setenv("S3_SECRET_KEY", "secret")
-	for _, profile := range []string{"Production", "Staging"} {
+	for profile, bucket := range map[string]string{"Production": "urbanlab-edo-files", "Staging": "escrow-files"} {
 		cfg := &Config{}
 		dir := filepath.Join("..", "..", "configs")
 		if err := loadFile(filepath.Join(dir, "application.yml"), cfg); err != nil {
@@ -85,7 +85,7 @@ func TestShippedProfilesUseS3(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := cfg.Files.S3
-		if cfg.Files.Storage != "s3" || s.Endpoint != "http://rustfs:9000" || s.Bucket != "urbanlab-edo-files" ||
+		if cfg.Files.Storage != "s3" || s.Endpoint != "http://rustfs:9000" || s.Bucket != bucket ||
 			s.Prefix != "edo" || !s.PathStyle || s.AccessKey != "edo-backend" || s.SecretKey != "secret" {
 			t.Errorf("%s files = %+v", profile, cfg.Files)
 		}
@@ -109,7 +109,7 @@ func TestStagingS3Defaults(t *testing.T) {
 	}
 	s := cfg.Files.S3
 	if cfg.Files.Storage != "s3" || s.Endpoint != "http://172.24.60.83:9000" || s.Region != "us-east-1" ||
-		s.Bucket != "urbanlab-edo-files" || s.AccessKey == "" || s.SecretKey == "" || !s.PathStyle {
+		s.Bucket != "escrow-files" || s.Prefix != "edo" || s.AccessKey == "" || s.SecretKey == "" || !s.PathStyle {
 		t.Errorf("staging files: storage %q endpoint %q region %q bucket %q key set %v", cfg.Files.Storage, s.Endpoint, s.Region, s.Bucket, s.AccessKey != "" && s.SecretKey != "")
 	}
 }
