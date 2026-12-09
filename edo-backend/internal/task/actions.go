@@ -765,7 +765,9 @@ func activeExecutors(ctx context.Context, tx pgx.Tx, taskID int64, onlyUnrelease
 }
 
 // ChangeDueDate moves the deadline of an open task. An overdue task with a new deadline
-// is simply in progress again, because status is computed from the date (BR-036).
+// is simply in progress again, because status is computed from the date (BR-036). A date
+// already past is allowed too (recording a deadline that was set on paper): the task is
+// then overdue at once.
 func (s *Service) ChangeDueDate(ctx context.Context, p *auth.Principal, taskID int64, dueDate, why string) error {
 	why, err := reason(why)
 	if err != nil {
@@ -784,8 +786,6 @@ func (s *Service) ChangeDueDate(ctx context.Context, p *auth.Principal, taskID i
 			return conflict("the task is completed")
 		case t.recurrence == RecPermanent:
 			return conflict("a permanent task has no deadline")
-		case due.Before(t.today):
-			return msg(i18n.MsgDueInPast)
 		case t.due != nil && due.Equal(*t.due):
 			return httpx.Invalid("this is already the deadline")
 		}

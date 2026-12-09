@@ -110,7 +110,7 @@ Business message codes, kept under their requirement ids:
 |---|---|
 | `MSG-01` | choose at least one executor |
 | `MSG-02` | 1-tur needs exactly one main executor and at least one co-executor |
-| `MSG-03` | the due date can't be before today (when a deadline is moved; a new one-off task may have a past deadline) |
+| `MSG-03` | the due date can't be before today. No longer returned: a new one-off task and a moved deadline may both be in the past |
 | `MSG-04` | enter the task text or upload an approved file |
 | `MSG-05` | this number is already used by another task |
 | `MSG-06` | the employee is inactive and can't be an executor |
@@ -3238,7 +3238,7 @@ Adds a person to an open task: a co-executor in 1-tur, an equal executor in 2-tu
 - **Side effects:** new executor row (`CO` with null status, or `EQUAL` with `IN_PROGRESS`); with `updateSeries`, template row added (no-op if present); history `EXECUTOR_ADDED`, `executor` = new row, `new` `{employeeId, role}`, `comment` = reason; `NTF-12` to the employee `{number, role}`.
 
 #### `PATCH /api/v1/tasks/{id}/due-date`
-Moves the deadline of an open task. An overdue task with a new future deadline is simply in progress again.
+Moves the deadline of an open task. An overdue task with a new future deadline is simply in progress again; a date already past is accepted and leaves the task overdue.
 
 - **Who:** manage.
 - **Path parameters:** `id` (int64, required).
@@ -3250,7 +3250,7 @@ Moves the deadline of an open task. An overdue task with a new future deadline i
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
-| `dueDate` | date | yes | `YYYY-MM-DD`; not before today; different from the current deadline |
+| `dueDate` | date | yes | `YYYY-MM-DD`; may be before today (the task is then `OVERDUE`); different from the current deadline |
 | `reason` | string | yes | reason rules |
 
 - **Response:** updated card.
@@ -3262,7 +3262,6 @@ Moves the deadline of an open task. An overdue task with a new future deadline i
 | 400 | `ERR-VALIDATION` | "dueDate must be a date like 2026-12-31" / "dueDate is required" |
 | 409 | `ERR-CONFLICT` | "the task is completed" |
 | 409 | `ERR-CONFLICT` | "a permanent task has no deadline" |
-| 400 | `MSG-03` | date before today |
 | 400 | `ERR-VALIDATION` | "this is already the deadline" |
 
 - **Side effects:** `due_date` updated; the task's `reminder_log` rows deleted (reminders restart for the new deadline); history `DUE_DATE_CHANGED`, `old` = previous date string, `new` = new date string, `comment` = reason; `NTF-07` to every active (non-removed) executor, released ones included, `{number, old, new, reason}`. Only this instance changes (the series rule is untouched).

@@ -229,7 +229,11 @@ func TestEqualExecutorsFlow(t *testing.T) {
 	g.fails("reopen an open task", "POST", p+"/reopen", map[string]any{"reason": "x"}, 409, "ERR-CONFLICT")
 
 	// Example 6: a new deadline brings an overdue task back to "in progress" (BR-036).
-	g.fails("new deadline in the past", "PATCH", p+"/due-date", map[string]any{"dueDate": day(-1), "reason": "x"}, 400, "MSG-03")
+	// A deadline already past is accepted: the task stays overdue.
+	g.ok("PATCH", p+"/due-date", map[string]any{"dueDate": day(-1), "reason": "Qog'ozdagi muddat"}, &c)
+	if c.Status != "OVERDUE" || *c.DueDate != day(-1) {
+		t.Fatalf("after a past deadline: %+v", c)
+	}
 	g.fails("new deadline without a reason", "PATCH", p+"/due-date", map[string]any{"dueDate": day(7)}, 400, "MSG-10")
 	k.fails("executor moves the deadline", "PATCH", p+"/due-date", map[string]any{"dueDate": day(7), "reason": "x"}, 403, "AUTH-FORBIDDEN")
 	g.ok("PATCH", p+"/due-date", map[string]any{"dueDate": day(7), "reason": "Rais ko'rsatmasi"}, &c)
@@ -244,7 +248,7 @@ func TestEqualExecutorsFlow(t *testing.T) {
 	}
 
 	want := "SENT,RESULT_SUBMITTED,RETURNED,RESULT_SUBMITTED,ENTRY_ADDED,RELEASED,RESULT_SUBMITTED,RELEASED,COMPLETED," +
-		"REOPENED,DUE_DATE_CHANGED,RELEASED,RELEASED,COMPLETED"
+		"REOPENED,DUE_DATE_CHANGED,DUE_DATE_CHANGED,RELEASED,RELEASED,COMPLETED"
 	if got := historyOf(g, id); got != want {
 		t.Fatalf("history:\n got  %s\n want %s", got, want)
 	}
