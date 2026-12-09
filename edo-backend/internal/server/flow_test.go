@@ -422,9 +422,7 @@ func TestReplaceAddAndRenumber(t *testing.T) {
 	}
 	newMain.ok("POST", p+"/result", map[string]any{"text": "Bajarildi", "confirmClose": true}, nil)
 
-	// Number: unique, reason required, old value kept in the history (BR-007).
-	other := w.send(w.base(w.saidovID))
-	g.fails("renumber to a used number", "PATCH", p+"/number", map[string]any{"number": other.Number, "reason": "x"}, 400, "MSG-05")
+	// Number: reason required, old value kept in the history (BR-007).
 	g.fails("renumber without a reason", "PATCH", p+"/number", map[string]any{"number": "RT-A-1"}, 400, "MSG-10")
 	old := c.Number
 	g.ok("PATCH", p+"/number", map[string]any{"number": "RT-A-1", "reason": "Xato raqam"}, &c)

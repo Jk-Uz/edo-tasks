@@ -832,11 +832,7 @@ func (s *Service) ChangeNumber(ctx context.Context, p *auth.Principal, taskID in
 		if number == t.number {
 			return httpx.Invalid("this is already the number")
 		}
-		_, err := tx.Exec(ctx, `update task set number = $2 where id = $1`, taskID, number)
-		if _, dup := httpx.IsUnique(err); dup {
-			return msg(i18n.MsgNumberTaken)
-		}
-		if err != nil {
+		if _, err := tx.Exec(ctx, `update task set number = $2 where id = $1`, taskID, number); err != nil {
 			return err
 		}
 		return addHistory(ctx, tx, taskID, &p.EmployeeID, ActNumberChanged, nil, t.number, number, why)

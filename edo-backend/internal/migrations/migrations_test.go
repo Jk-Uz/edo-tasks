@@ -206,7 +206,10 @@ func TestSchemaRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mustFail(t, pool, "duplicate number", "task_number_key", insTask, "RT-1", x.doc, x.typ, x.form, x.giver, "ONCE", "2030-01-01")
+	// Numbers may repeat: tasks are numbered after their source document (00017).
+	if _, err := pool.Exec(ctx, insTask, "RT-1", x.doc, x.typ, x.form, x.giver, "ONCE", "2030-01-01"); err != nil {
+		t.Fatalf("a repeated number was refused: %v", err)
+	}
 	mustFail(t, pool, "one-off task without deadline", "task_check", insTask, "RT-2", x.doc, x.typ, x.form, x.giver, "ONCE", nil)
 	mustFail(t, pool, "permanent task with deadline", "task_check", insTask, "RT-3", x.doc, x.typ, x.form, x.giver, "PERMANENT", "2030-01-01")
 

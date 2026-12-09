@@ -112,7 +112,7 @@ Business message codes, kept under their requirement ids:
 | `MSG-02` | 1-tur needs exactly one main executor and at least one co-executor |
 | `MSG-03` | the due date can't be before today. No longer returned: a new one-off task and a moved deadline may both be in the past |
 | `MSG-04` | enter the task text or upload an approved file |
-| `MSG-05` | this number is already used by another task |
+| `MSG-05` | (no longer returned: task numbers may repeat) |
 | `MSG-06` | the employee is inactive and can't be an executor |
 | `MSG-07` | enter the result text or attach a file |
 | `MSG-08` | file rejected: format or size not allowed |
@@ -2740,10 +2740,10 @@ Periodic example (only the differing fields):
 | `weekday` | int/null | `WEEKLY`: yes unless `dueDate` given | 1 (Monday) – 7 (Sunday); default: weekday of `dueDate`; `dueDate` must fall on it; only for `WEEKLY` |
 | `monthDay` | int/null | `MONTHLY`: yes unless `dueDate` given | 1–31; default: day of `dueDate`; `dueDate` must be that day (or the month's last day when shorter); only for `MONTHLY` |
 | `endDate` | date/null | no | periodic only; no instance after it; not before `dueDate` / the first deadline |
-| `number` | string/null | no | manual number replacing the automatic one (BR-007): trimmed; `""` → automatic; must match `^[A-Za-z0-9][A-Za-z0-9 _./-]{0,49}$`; must not be used by another task (MSG-05) |
+| `number` | string/null | no | manual number replacing the automatic one (BR-007): trimmed; `""` → automatic; must match `^[A-Za-z0-9][A-Za-z0-9 _./-]{0,49}$`; may repeat another task's number (tasks are numbered after their source document, e.g. `RT-087`) |
 | `fileIds` | int64[] | no | files uploaded beforehand via `/files` by the caller, not withdrawn, not attached to a task/entry/series, and either unattached to a draft or attached to the draft being sent. Non-positive ids and duplicates are dropped |
 
-Automatic number: the document type's own template, else the `task.number_template` setting, else `{DOC}-{N}`: `RT-1`, `RT-2`, … one counter per document type that starts at 1 and never restarts (no year). `number` may be given to keep a task's own number (for example an old task entered with the number it already has); it must be free. Automatic numbering never issues a number that is already taken, however many old numbers were entered: it steps over them (with `RT-1`…`RT-57` entered by hand, the next automatic number is `RT-58`).
+Automatic number: the document type's own template, else the `task.number_template` setting, else `{DOC}-{N}`: `RT-1`, `RT-2`, … one counter per document type that starts at 1 and never restarts (no year). `number` may be given to keep a task's own number (for example an old task entered with the number it already has, or the number of its source document); it may repeat another task's number. Automatic numbering never issues a number that is already taken, however many old numbers were entered: it steps over them (with `RT-1`…`RT-57` entered by hand, the next automatic number is `RT-58`).
 
 - **Response:** the new task's card (same shape as `GET /tasks/{id}`), HTTP 200.
 - **Errors** (in check order):
@@ -2777,7 +2777,6 @@ Automatic number: the document type's own template, else the `task.number_templa
 | 400 | `ERR-VALIDATION` | "a task can have at most `<n>` executors" |
 | 400 | `MSG-06` | an executor is not an `ACTIVE` employee (or does not exist) |
 | 400 | `ERR-VALIDATION` | "`<full name>` cannot be an executor": an executor holds no valid `EXECUTOR` role (a nazoratchi or an administrator). With several such people, the first by name is reported. Checked after MSG-06 |
-| 400 | `MSG-05` | manual number already used (also on a concurrent insert) |
 | 400 | `ERR-VALIDATION` | "fileIds: a file does not exist, was uploaded by someone else, or is already attached" |
 
 - **Side effects:**
@@ -3333,7 +3332,7 @@ Replaces the number of an open task.
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
-| `number` | string | yes | trimmed; `^[A-Za-z0-9][A-Za-z0-9 _./-]{0,49}$`; different from the current number; unique |
+| `number` | string | yes | trimmed; `^[A-Za-z0-9][A-Za-z0-9 _./-]{0,49}$`; different from the current number; may repeat another task's number |
 | `reason` | string | yes | reason rules |
 
 - **Response:** updated card.
@@ -3345,7 +3344,6 @@ Replaces the number of an open task.
 | 400 | `ERR-VALIDATION` | "number: up to 50 letters, digits, space and - _ . /" |
 | 409 | `ERR-CONFLICT` | "a completed task keeps its number" |
 | 400 | `ERR-VALIDATION` | "this is already the number" |
-| 400 | `MSG-05` | number used by another task |
 
 - **Side effects:** history `NUMBER_CHANGED`, `old` = old number, `new` = new number, `comment` = reason. No notification.
 

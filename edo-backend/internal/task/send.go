@@ -118,16 +118,10 @@ func (s *Service) Send(ctx context.Context, p *auth.Principal, in Input, draftID
 			return err
 		}
 
-		// Number: automatic from the template, or the giver's own if it is free (BR-007).
+		// Number: automatic from the template, or the giver's own (BR-007). The giver's own
+		// may repeat another task's: tasks are numbered after their source document.
 		var number string
 		if c.Number != nil {
-			var taken bool
-			if err := tx.QueryRow(ctx, `select exists (select 1 from task where number = $1)`, *c.Number).Scan(&taken); err != nil {
-				return err
-			}
-			if taken {
-				return msg(i18n.MsgNumberTaken)
-			}
 			number = *c.Number
 		} else {
 			tpl, code, err := numbering.ForDocType(ctx, tx, c.DocTypeID)
@@ -169,9 +163,6 @@ func (s *Service) Send(ctx context.Context, p *auth.Principal, in Input, draftID
 			 values ($1, $2, $3, $4, $5, nullif($6, ''), $7, $8, $9, $10, $11, $12, $13, $14, $15) returning id`,
 			number, c.DocTypeID, c.TaskTypeID, c.FormID, c.Text, c.BasisDocNo, c.basisDate, customJSON,
 			p.EmployeeID, c.Distribution, c.Recurrence, c.due, seriesID, seriesSeq, c.Priority).Scan(&taskID)
-		if _, dup := httpx.IsUnique(err); dup {
-			return msg(i18n.MsgNumberTaken) // someone took the same manual number a moment ago
-		}
 		if err != nil {
 			return err
 		}

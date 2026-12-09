@@ -272,8 +272,8 @@ func TestSendTask(t *testing.T) {
 		t.Fatalf("co-executor's card: %+v", mine)
 	}
 
-	// A number entered by hand (an old task keeping its number): accepted once, refused
-	// when taken; automatic numbering and its preview skip it.
+	// A number entered by hand (an old task keeping its number, or the number of its source
+	// document): it may repeat; automatic numbering and its preview skip it.
 	manual := "RT-3"
 	if got := w.send(with(w.base(w.karimovID), "number", manual)); got.Number != manual {
 		t.Fatalf("manual number: %s", got.Number)
@@ -284,7 +284,9 @@ func TestSendTask(t *testing.T) {
 			t.Fatalf("preview after a manual number: %s", prev.Number)
 		}
 	}
-	refuse("manual number already used", with(w.base(w.karimovID), "number", manual), "MSG-05")
+	if got := w.send(with(w.base(w.karimovID), "number", manual)); got.Number != manual {
+		t.Fatalf("a manual number used again: %s", got.Number)
+	}
 	refuse("manual number with bad characters", with(w.base(w.karimovID), "number", "RT<1>"), "ERR-VALIDATION")
 	if got := w.send(w.base(w.karimovID)); got.Number != "RT-4" {
 		t.Fatalf("number after a manual one: %s", got.Number)

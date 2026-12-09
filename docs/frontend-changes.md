@@ -208,6 +208,12 @@ New codes to show:
 
 ---
 
+## 9. Task numbers may repeat
+
+A task number is no longer unique: tasks are numbered after their source document (for example `RT-087`), and one document can give several tasks. A number typed by hand, on a new task or with `PATCH /tasks/{id}/number`, is accepted even if another task has it; `MSG-05` is no longer returned. Automatic numbers still skip numbers in use. Do not use the number as a key in the UI (lists, links, caches): use the task `id`.
+
+---
+
 ## Deploy status
 
 - Backend: pushed to GitLab `master`, deployed to staging by CI.
