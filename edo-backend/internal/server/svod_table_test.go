@@ -70,10 +70,12 @@ func TestSvodTable(t *testing.T) {
 	if tb.Total.InProgress.ByDocType[doc] != 4 || tb.Total.InProgress.ByForm[form] != 4 {
 		t.Errorf("not done by doc type / form: %+v", tb.Total.InProgress)
 	}
-	if len(tb.Groups) != 2 || tb.Groups[0].HeadName == nil || *tb.Groups[0].HeadName != "Heada" {
+	// The Rahbariyat block comes first, with zeros (no "Rais" is left out any more).
+	if len(tb.Groups) != 3 || tb.Groups[0].UnitID != w.structure.rais || tb.Groups[0].Cells.Total != 0 ||
+		tb.Groups[1].HeadName == nil || *tb.Groups[1].HeadName != "Heada" {
 		t.Fatalf("groups: %+v", tb.Groups)
 	}
-	a := tb.Groups[0]
+	a := tb.Groups[1]
 	if len(a.Rows) != 3 || a.Rows[0].Kind != "direct" || a.Rows[0].No != nil ||
 		a.Rows[1].No == nil || *a.Rows[1].No != 1 || a.Rows[2].No == nil || *a.Rows[2].No != 2 {
 		t.Fatalf("block A rows: %+v", a.Rows)

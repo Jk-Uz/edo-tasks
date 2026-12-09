@@ -15,8 +15,8 @@ import (
 //
 //	Executor (anyone named on the task) — that task, also after being replaced (history).
 //	Task giver  — all tasks; with a scope unit: own tasks and tasks with an executor in the scope.
-//	Head        — all tasks without a scope (Rais); with a scope unit: tasks with at least one
-//	              executor in that unit, below it, or in an organisation it curates (BR-057, BR-058).
+//	Head        — tasks with at least one executor in their scope unit, below it, or in an
+//	              organisation it curates (BR-057, BR-058). A head always has a scope unit.
 //	Administrator — nothing through this role (BR-059).
 //
 // A closed task stays with the unit the executor had when released (BR-064).
@@ -35,10 +35,8 @@ func TaskCondition(p *auth.Principal, alias string, args *[]any) string {
 			alias, add(scope))
 	}
 
-	for _, r := range p.Roles {
-		if (r.Role == auth.RoleGiver || r.Role == auth.RoleHead) && r.ScopeUnitID == nil {
-			return "true"
-		}
+	if Unscoped(p) {
+		return "true"
 	}
 	me := add(p.EmployeeID)
 	conds := []string{fmt.Sprintf(
@@ -64,7 +62,7 @@ func TaskCondition(p *auth.Principal, alias string, args *[]any) string {
 // one executor is in the reader's vertical; the other executors' units and figures belong
 // to other verticals and are not shown (BR-057, FR-038).
 //
-//	Unscoped giver or head (Rais) — every executor.
+//	Unscoped giver — every executor.
 //	Scoped head or giver — executors whose unit is in the scope; a scoped giver also every
 //	                       executor of a task they gave.
 //	Anyone — themselves.
@@ -79,10 +77,8 @@ func ExecutorInView(p *auth.Principal, taskAlias, empExpr, unitExpr string, args
 		*args = append(*args, v)
 		return fmt.Sprintf("$%d", len(*args))
 	}
-	for _, r := range p.Roles {
-		if (r.Role == auth.RoleGiver || r.Role == auth.RoleHead) && r.ScopeUnitID == nil {
-			return "true"
-		}
+	if Unscoped(p) {
+		return "true"
 	}
 	me := add(p.EmployeeID)
 	conds := []string{fmt.Sprintf("%s = %s", empExpr, me)}
@@ -99,7 +95,7 @@ func ExecutorInView(p *auth.Principal, taskAlias, empExpr, unitExpr string, args
 
 // EmployeeInView returns a SQL condition on an employee, whether or not they have tasks:
 // may p see that person (and their unit) in breakdowns by person or unit? It is
-// ExecutorInView without the task: unscoped giver or head (Rais) — everyone; scoped head
+// ExecutorInView without the task: unscoped giver — everyone; scoped head
 // or giver — people whose unit is in the scope; anyone — themselves.
 func EmployeeInView(p *auth.Principal, empExpr, unitExpr string, args *[]any) string {
 	if p == nil {
@@ -122,7 +118,7 @@ func EmployeeInView(p *auth.Principal, empExpr, unitExpr string, args *[]any) st
 }
 
 // UnitInView returns a SQL condition on a unit: may p see it in breakdowns by unit even
-// when nobody in it has tasks? Unscoped giver or head — every unit; scoped head or
+// when nobody in it has tasks? Unscoped giver — every unit; scoped head or
 // giver — units in the scope; anyone else — none (their own unit shows through them).
 func UnitInView(p *auth.Principal, unitExpr string, args *[]any) string {
 	if p == nil {
@@ -141,10 +137,11 @@ func UnitInView(p *auth.Principal, unitExpr string, args *[]any) string {
 	return "(" + strings.Join(conds, " or ") + ")"
 }
 
-// Unscoped reports whether p is a giver or head without a scope unit (Rais): they see everything.
+// Unscoped reports whether p is a giver without a scope unit: they see everything. A head
+// always has a scope unit; there is no head over the whole organisation (no "Rais" role).
 func Unscoped(p *auth.Principal) bool {
 	for _, r := range p.Roles {
-		if (r.Role == auth.RoleGiver || r.Role == auth.RoleHead) && r.ScopeUnitID == nil {
+		if r.Role == auth.RoleGiver && r.ScopeUnitID == nil {
 			return true
 		}
 	}

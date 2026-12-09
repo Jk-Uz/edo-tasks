@@ -214,6 +214,14 @@ A task number is no longer unique: tasks are numbered after their source documen
 
 ---
 
+## 10. No «Rais» role
+
+There is no longer a head over the whole organisation («Rais»: a `HEAD` role without a unit, who saw every task). A head (`DEPUTY`, «Rais o'rinbosari») always heads a unit and sees only tasks with executors in it. Who sees everything: a nazoratchi (`CONTROLLER`). Effects in the UI:
+- The dashboard and svod no longer leave a «Rais» or the Rahbariyat block out: the block is listed like any other (people with zeros when they get no tasks), and in the executors view its people appear too.
+- Nothing to change in the staff form: it never offered a head without a unit.
+
+---
+
 ## Deploy status
 
 - Backend: pushed to GitLab `master`, deployed to staging by CI.

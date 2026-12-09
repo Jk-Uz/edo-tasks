@@ -62,11 +62,12 @@ func TestLateRecipients(t *testing.T) {
 	set := func(v ...string) {
 		w.admin.ok("PUT", "/settings/reminder.late_recipients", map[string]any{"value": v}, nil)
 	}
-	// Heads too: each deputy hears about his vertical only, the chairman (no scope) about both.
+	// Heads too: each deputy hears about his vertical only; the head of Rahbariyat (no
+	// executors there) about nothing.
 	set("EXECUTORS", "GIVER", "HEADS")
 	reset()
 	run()
-	if got := who(); got != "Giver digest:2, Heada digest:1, Headb digest:1, Karimov NTF-11, Rais digest:2, Saidov NTF-11" {
+	if got := who(); got != "Giver digest:2, Heada digest:1, Headb digest:1, Karimov NTF-11, Saidov NTF-11" {
 		t.Errorf("with heads: %s", got)
 	}
 
@@ -87,7 +88,7 @@ func TestLateRecipients(t *testing.T) {
 	}
 
 	// Someone who is both giver and head gets one digest counting each task once.
-	grant(t, w.e, w.giverID, map[string]any{"role": "GIVER"}, map[string]any{"role": "HEAD"})
+	grant(t, w.e, w.giverID, map[string]any{"role": "GIVER"}, map[string]any{"role": "HEAD", "scopeUnitId": w.depA})
 	set("GIVER", "HEADS")
 	reset()
 	run()

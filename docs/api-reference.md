@@ -2286,7 +2286,7 @@ All responses use the standard envelope from `internal/response`:
 **Visibility** (`internal/access.TaskCondition`), used by every task read and every action:
 
 - any employee named as an executor on the task (also after being removed/replaced);
-- `GIVER` or `HEAD` role without a scope unit — all tasks;
+- `GIVER` role without a scope unit — all tasks (a `HEAD` role always has a scope unit: there is no organisation-wide head, «Rais»);
 - `HEAD` with a scope unit — tasks with at least one active executor whose unit (the unit at release for a closed task, otherwise the current unit) is in the scope;
 - `GIVER` with a scope unit — the same, plus tasks they gave;
 - `ADMIN` — nothing through that role.
@@ -3499,7 +3499,7 @@ Every figure and every file in this section is computed over the **same filter a
 
 | Reader | Sees |
 |---|---|
-| `GIVER` or `HEAD` role **without** a scope unit (Rais / organisation-wide) | every task (condition is `true`) |
+| `GIVER` role **without** a scope unit | every task (condition is `true`). A `HEAD` role always has a scope unit (no «Rais» role, migration 18) |
 | Anyone | tasks on which they are named as an executor in any role (`MAIN`, `EQUAL`, `CO`), **including** after they were removed/replaced (no `removed_at` check) |
 | `HEAD` with a scope unit | tasks with at least one active (not removed) executor whose unit is inside the scope |
 | `GIVER` with a scope unit | tasks with at least one active executor inside the scope, **plus** tasks they gave (`giver_id` = reader) |
@@ -3706,7 +3706,7 @@ The main table of the home page («Общие показатели»): task–ex
 
   So `total = done + inProgress + overdue`, and `today + near ≤ inProgress`. A pair's unit is the executor's unit at close, else their current unit.
 
-- **Everyone is listed (both views):** besides the people with pairs, every **active employee with a current primary unit** whom the reader may see is listed, with zero `cells` when they have no pairs. Who may be seen is `EmployeeInView`: an unscoped giver or head (Rais) sees everyone; a scoped head or giver (a deputy) sees the people whose unit is in their scope; anyone else sees only themselves. The filters that pick people narrow this list: `executorId` (that person only), `mine=true` (the reader only), `unitId` (people in that unit or below). The other filters (state, deadline, type, form, period, text…) narrow tasks only, so people whose tasks are all filtered out still appear with zeros. Employees with no current unit (for example the built-in `admin`) are not listed unless they have pairs. **The Rais is never listed** (an employee with a `HEAD` role with no scope unit, valid today): he gives tasks and gets none. In `view=units` the people of the Rais's own block are not added to its `direct` row either.
+- **Everyone is listed (both views):** besides the people with pairs, every **active employee with a current primary unit** whom the reader may see is listed, with zero `cells` when they have no pairs. Who may be seen is `EmployeeInView`: an unscoped giver sees everyone; a scoped head or giver (a deputy) sees the people whose unit is in their scope; anyone else sees only themselves. The filters that pick people narrow this list: `executorId` (that person only), `mine=true` (the reader only), `unitId` (people in that unit or below). The other filters (state, deadline, type, form, period, text…) narrow tasks only, so people whose tasks are all filtered out still appear with zeros. Employees with no current unit (for example the built-in `admin`) are not listed unless they have pairs.
 
 - **`Cells` object** (used by `total`, groups, rows and executors):
 
@@ -3782,7 +3782,7 @@ There is no `percent` and no `doneLate` in `Cells`.
 | `columns.docTypes` | **all active** `DOC_TYPE` reference items (whether or not they have counts), ordered by `sort_order`, `id`; `label` in request language with `uz` fallback |
 | `columns.forms` | all active `TASK_FORM` items; codes `TAQDIMOT`, `AXBOROT`, `HISOBOT`, `AMALIY` first in that order, then the rest by `sort_order`, `id` |
 | `total` | `Cells` over all pairs |
-| `groups[]` | one group per **block** (a top unit of the organisation), ordered by `sort_order`, id. A block is listed only when it has at least one row, so a block with no bo'lims and nobody listed in it (the «Rais» block) is left out |
+| `groups[]` | one group per **block** (a top unit of the organisation), ordered by `sort_order`, id. A block is listed only when it has at least one row, so a block with no bo'lims and nobody listed in it is left out. The Rahbariyat block is an ordinary block: its people are listed (with zeros when they get no tasks) |
 | `groups[].unitId`, `label` | the group's unit and its name |
 | `groups[].headName` | an active employee whose current unit is the block and who has a `HEAD` role assignment valid today, in practice the `DEPUTY` placed in the block (preferring one whose scope is exactly this unit, then by name, id); `null` when none |
 | `groups[].cells` | sum of the group's rows |
@@ -4003,7 +4003,7 @@ The svod (summary) report for the Chairman: tasks grouped by one or two fields, 
 
 ##### `table` — the report «Topshiriqlar — ijrochilar kesimida» (`groupBy=organization`)
 
-Laid out like the paper report: a **Jami** row, then per block (deputy) a heading, the block's own people, and its numbered units, each with its people. It is built like the [overview](#get-apiv1dashboardoverview) units view (same pairs, same people, same rules: everyone the reader may see is listed, also with no tasks; the Rais and a block with no rows are not), only with the paper report's columns. **Nothing is ever null or missing:** every count is a number (0 when nothing), and `byDocType` / `byForm` have a key for **every** column in `columns`, in every row and for every person.
+Laid out like the paper report: a **Jami** row, then per block (deputy) a heading, the block's own people, and its numbered units, each with its people. It is built like the [overview](#get-apiv1dashboardoverview) units view (same pairs, same people, same rules: everyone the reader may see is listed, also with no tasks; a block with no rows is not), only with the paper report's columns. **Nothing is ever null or missing:** every count is a number (0 when nothing), and `byDocType` / `byForm` have a key for **every** column in `columns`, in every row and for every person.
 
 ```json
 "table": {

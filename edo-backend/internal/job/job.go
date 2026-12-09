@@ -197,10 +197,9 @@ func (r *Runner) GiverDigest(ctx context.Context) (int64, error) {
 			                             and (ra.valid_to is null or ra.valid_to >= edo_today())
 			      join employee e on e.id = ra.employee_id and e.status = 'ACTIVE'
 			     where `+lateTo("HEADS")+`
-			       and (ra.scope_unit_id is null
-			            or exists (select 1 from task_executor x
-			                        where x.task_id = l.id and x.removed_at is null and x.role <> 'CO' and x.status <> 'RELEASED'
-			                          and edo_unit_in_scope(coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id)), ra.scope_unit_id)))
+			       and exists (select 1 from task_executor x
+			                    where x.task_id = l.id and x.removed_at is null and x.role <> 'CO' and x.status <> 'RELEASED'
+			                      and edo_unit_in_scope(coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id)), ra.scope_unit_id))
 			)
 			insert into notification (recipient_id, type, payload)
 			select d.recipient_id, 'NTF-11-DIGEST', jsonb_build_object('count', count(distinct d.id), 'date', edo_today()::text)

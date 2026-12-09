@@ -96,7 +96,8 @@ func newWorld(t *testing.T) *world {
 
 	exec := map[string]any{"role": "EXECUTOR"}
 	w.giverID, w.giver = w.person("giver", w.structure.rais, map[string]any{"role": "GIVER"})
-	_, w.rais = w.person("rais", w.structure.rais, map[string]any{"role": "HEAD"})
+	// A head is always over a unit: this one heads the Rahbariyat block (no "Rais" who sees all).
+	_, w.rais = w.person("rais", w.structure.rais, map[string]any{"role": "HEAD", "scopeUnitId": w.structure.rais})
 	_, w.headA = w.person("heada", w.depA, map[string]any{"role": "HEAD", "scopeUnitId": w.depA})
 	_, w.headB = w.person("headb", w.depB, map[string]any{"role": "HEAD", "scopeUnitId": w.depB})
 	w.karimovID, w.karimov = w.person("karimov", w.sectionA1, exec)
@@ -434,7 +435,7 @@ func TestVisibility(t *testing.T) {
 		}
 	}
 	check("task giver", w.giver, n(1), n(2), n(3), n(4))
-	check("Rais (head without scope)", w.rais, n(1), n(2), n(3), n(4))
+	check("head of the Rahbariyat block (no executors there)", w.rais)
 	check("head of vertical A", w.headA, n(1), n(4))
 	check("head of block B (incl. the former agency)", w.headB, n(2), n(3), n(4))
 	check("executor Karimov", w.karimov, n(1), n(4))

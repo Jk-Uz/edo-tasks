@@ -160,7 +160,7 @@ func TestEqualExecutorsFlow(t *testing.T) {
 
 	// Only a task giver reviews; an executor cannot release himself, a head cannot either (BR-022).
 	k.fails("executor releases himself", "POST", exPath(kx, "release"), nil, 403, "AUTH-FORBIDDEN")
-	w.rais.fails("head releases", "POST", exPath(kx, "release"), nil, 403, "AUTH-FORBIDDEN")
+	w.headA.fails("head releases", "POST", exPath(kx, "release"), nil, 403, "AUTH-FORBIDDEN")
 	w.headB.fails("head of another vertical returns", "POST", exPath(sx, "return"), map[string]any{"comment": "x"}, 403, "AUTH-FORBIDDEN")
 	w.admin.fails("administrator releases", "POST", exPath(kx, "release"), nil, 403, "MSG-12")
 	w.qodirov.fails("outsider sends a result", "POST", p+"/result", map[string]any{"text": "x"}, 403, "MSG-12")
@@ -444,7 +444,6 @@ func TestHeadsReadResultsWithinTheirScope(t *testing.T) {
 	w.giver.ok("POST", fmt.Sprintf("%s/executors/%d/return", p, sx), map[string]any{"comment": "B ga izoh"}, nil)
 
 	same(t, "task giver", reads(w.giver, id), "RESULT:A natijasi", "RESULT:B natijasi", "RETURN:B ga izoh")
-	same(t, "Rais", reads(w.rais, id), "RESULT:A natijasi", "RESULT:B natijasi", "RETURN:B ga izoh")
 	same(t, "head of vertical A", reads(w.headA, id), "RESULT:A natijasi")
 	same(t, "head of vertical B", reads(w.headB, id), "RESULT:B natijasi", "RETURN:B ga izoh")
 	same(t, "Karimov", reads(w.karimov, id), "RESULT:A natijasi")
