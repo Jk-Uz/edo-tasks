@@ -57,6 +57,8 @@ POST /api/v1/employees
 { "pinfl": "31207850120012", "phone": "+998 90 123 45 67", "userRoles": ["EXECUTOR"], "unitId": 12 }
 ```
 
+`phone` is optional (leave it out or send `""` for none).
+
 With the register on, **`fullName` is not needed and is ignored if sent**: EDO reads the name for the PINFL and saves that. If the register has nobody with the PINFL (404) or does not answer (502), nobody is added.
 
 With the register off, `fullName` is required and saved as sent.
@@ -84,7 +86,7 @@ With the register off, `fullName` changes the name as before.
    - «Реестрда: Abduraximov …» — Ф.И.О. is filled in and locked, with «Ф.И.О. аҳоли реестридан олинади» under it;
    - «Бу ЖШШИР ходимга берилган: …» — the PINFL is already an employee's;
    - the server's message (not found / register down / off) — Ф.И.О. stays open; with the register off it is typed by hand.
-3. Fill phone and bo'lim, save.
+3. Choose the bo'lim (phone is optional), save.
 
 ## 6. Good to know
 

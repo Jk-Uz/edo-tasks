@@ -125,16 +125,20 @@ type Employee struct {
 	RoleSource *string `json:"roleSource"`
 }
 
-// EmployeeInput is the add/edit form: all fields are required on create, optional on update.
+// EmployeeInput is the add/edit form: required on create except the phone (and the name
+// when the population register gives it); optional on update.
 type EmployeeInput struct {
 	FullName *string `json:"fullName"`
-	Phone    *string `json:"phone"`
-	PINFL    *string `json:"pinfl"`
+	// Phone is optional; "" (or only spaces) means no phone, and on update clears it.
+	Phone *string `json:"phone"`
+	PINFL *string `json:"pinfl"`
 	// UserRoles: the roles the person holds together. Role, a single role, is still accepted
 	// and means [Role]; when both are sent, UserRoles wins.
 	Role      *string   `json:"role"`
 	UserRoles *[]string `json:"userRoles"`
 	UnitID    *int64    `json:"unitId"`
+
+	clearPhone bool // a blank phone was sent: store none
 }
 
 type Employment struct {
@@ -349,6 +353,9 @@ func checkEmployeeFields(in *EmployeeInput) error {
 		}
 		in.FullName = &n
 	}
+	if in.Phone != nil && strings.TrimSpace(*in.Phone) == "" {
+		in.Phone, in.clearPhone = nil, true
+	}
 	if in.Phone != nil {
 		p, err := NormalizePhone(*in.Phone)
 		if err != nil {
@@ -514,11 +521,11 @@ func (s *Service) CreateEmployee(ctx context.Context, actor int64, lang string, 
 	if s.rolesFromUrban {
 		// Roles come from urban.uz at sign-in; until then the person has none.
 		in.Role, in.UserRoles = nil, nil
-		if noName || in.Phone == nil || in.PINFL == nil || in.UnitID == nil {
-			return nil, httpx.Invalid("fullName, phone, pinfl and unitId are required")
+		if noName || in.PINFL == nil || in.UnitID == nil {
+			return nil, httpx.Invalid("fullName, pinfl and unitId are required")
 		}
-	} else if noName || in.Phone == nil || in.PINFL == nil || (in.Role == nil && in.UserRoles == nil) || in.UnitID == nil {
-		return nil, httpx.Invalid("fullName, phone, pinfl, role and unitId are required")
+	} else if noName || in.PINFL == nil || (in.Role == nil && in.UserRoles == nil) || in.UnitID == nil {
+		return nil, httpx.Invalid("fullName, pinfl, role and unitId are required")
 	}
 	if byReestr {
 		in.FullName = nil // the register's name replaces it; a sent one is not even checked
@@ -547,7 +554,7 @@ func (s *Service) CreateEmployee(ctx context.Context, actor int64, lang string, 
 		}
 		if err := tx.QueryRow(ctx,
 			`insert into employee (full_name, login, phone, pinfl) values ($1, $2, $3, $2) returning id`,
-			*in.FullName, *in.PINFL, *in.Phone).Scan(&id); err != nil {
+			*in.FullName, *in.PINFL, in.Phone).Scan(&id); err != nil {
 			return uniqueEmployeeError(err)
 		}
 		if err := moveTo(ctx, tx, id, *in.UnitID); err != nil {
@@ -623,20 +630,24 @@ func (s *Service) UpdateEmployee(ctx context.Context, actor, id int64, lang stri
 			return httpx.Conflict("the employee has left")
 		}
 
-		if in.FullName != nil || in.Phone != nil || in.PINFL != nil {
+		if in.FullName != nil || in.Phone != nil || in.clearPhone || in.PINFL != nil {
 			// The login follows the PINFL, except for an administrator, who keeps theirs for the login form.
 			keepLogin := hasRole(newRoles, UserAdmin)
 			if _, err := tx.Exec(ctx,
 				`update employee
-				    set full_name = coalesce($2, full_name), phone = coalesce($3, phone), pinfl = coalesce($4, pinfl),
+				    set full_name = coalesce($2, full_name), pinfl = coalesce($4, pinfl),
+				        phone = case when $6 then null else coalesce($3, phone) end,
 				        login = case when $5 or $4::text is null then login else $4 end, updated_at = now()
-				  where id = $1`, id, in.FullName, in.Phone, in.PINFL, keepLogin); err != nil {
+				  where id = $1`, id, in.FullName, in.Phone, in.PINFL, keepLogin, in.clearPhone); err != nil {
 				return uniqueEmployeeError(err)
 			}
 			for k, v := range map[string]*string{"fullName": in.FullName, "phone": in.Phone, "pinfl": in.PINFL} {
 				if v != nil {
 					changed[k] = true
 				}
+			}
+			if in.clearPhone {
+				changed["phone"] = true
 			}
 		}
 

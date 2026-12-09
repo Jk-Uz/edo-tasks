@@ -248,7 +248,7 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee?: Employee; onC
       </Field>
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('admin.emp.phone')}>
-          <input className={inputClass} type="tel" required autoComplete="off" placeholder="+998 90 123 45 67" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+          <input className={inputClass} type="tel" autoComplete="off" placeholder="+998 90 123 45 67" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
         </Field>
         <Field label={t('admin.emp.unit')}>
           <select className={inputClass} required value={f.unitId} onChange={(e) => setF({ ...f, unitId: e.target.value ? Number(e.target.value) : '' })}>

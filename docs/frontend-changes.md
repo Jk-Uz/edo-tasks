@@ -17,7 +17,8 @@ What the frontend has to know about the latest backend changes, and what the fro
 
 ### Rules (server)
 
-- `POST /employees`: `fullName`, `phone`, `pinfl`, `unitId` (and `userRoles` when roles are not taken from urban.uz) are required. Without one → `400 ERR-VALIDATION` "fullName, phone, pinfl and unitId are required".
+- `POST /employees`: `pinfl`, `unitId` (and `userRoles` when roles are not taken from urban.uz) are required, and `fullName` when the population register is off. Without one → `400 ERR-VALIDATION` "fullName, pinfl and unitId are required".
+- `phone` is **optional**: left out, `null` or `""` → no phone. On `PATCH`, `""` clears it. The form's phone field is no longer `required`.
 - `pinfl` must be exactly 14 digits → otherwise `400` "pinfl must be 14 digits". Spaces around it are trimmed.
 - `PATCH /employees/{id}` with `pinfl: ""` → `400` "pinfl is required" (it cannot be cleared).
 - A PINFL already used by another employee → `400` "pinfl is already used by another employee".

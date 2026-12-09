@@ -605,7 +605,7 @@ func TestEmployeesWorkplacesAndRoles(t *testing.T) {
 	s := buildStructure(t, a)
 	ctx := context.Background()
 
-	// The add form: name, phone, PINFL, role and bo'lim, all required.
+	// The add form: name, PINFL, role and bo'lim required; the phone is optional.
 	const pinfl = "31234567890123"
 	var k person
 	a.ok("POST", "/employees", map[string]any{"fullName": " Karimov Alisher ", "phone": "+998 (90) 123-45-67", "pinfl": pinfl,
@@ -626,7 +626,6 @@ func TestEmployeesWorkplacesAndRoles(t *testing.T) {
 		return m
 	}
 	for name, body := range map[string]map[string]any{
-		"no phone":            full("phone", nil),
 		"no pinfl":            full("pinfl", nil),
 		"no role":             full("role", nil),
 		"no bo'lim":           full("unitId", nil),
@@ -638,6 +637,31 @@ func TestEmployeesWorkplacesAndRoles(t *testing.T) {
 	} {
 		a.fails(name, "POST", "/employees", body, 400, "ERR-VALIDATION")
 	}
+	// No phone, or a blank one: added without a phone.
+	var np person
+	a.ok("POST", "/employees", full("phone", nil), &np)
+	if np.Phone != nil {
+		t.Errorf("no phone sent, stored %q", *np.Phone)
+	}
+	a.ok("POST", fmt.Sprintf("/employees/%d/dismiss", np.ID), nil, nil) // keeps the pickers below as they were
+	a.ok("POST", "/employees", full("phone", "  "), &np)
+	if np.Phone != nil {
+		t.Errorf("blank phone sent, stored %q", *np.Phone)
+	}
+	// A blank phone clears it on update; leaving it out keeps it.
+	a.ok("PATCH", fmt.Sprintf("/employees/%d", np.ID), map[string]any{"phone": "90 765 43 21"}, &np)
+	if np.Phone == nil || *np.Phone != "+998907654321" {
+		t.Fatalf("phone set: %v", np.Phone)
+	}
+	a.ok("PATCH", fmt.Sprintf("/employees/%d", np.ID), map[string]any{"unitId": s.deptB}, &np)
+	if np.Phone == nil {
+		t.Fatal("phone lost when not sent")
+	}
+	a.ok("PATCH", fmt.Sprintf("/employees/%d", np.ID), map[string]any{"phone": ""}, &np)
+	if np.Phone != nil {
+		t.Errorf("phone not cleared: %q", *np.Phone)
+	}
+	a.ok("POST", fmt.Sprintf("/employees/%d/dismiss", np.ID), nil, nil)
 	a.fails("pinfl cleared", "PATCH", fmt.Sprintf("/employees/%d", k.ID), map[string]any{"pinfl": ""}, 400, "ERR-VALIDATION")
 	a.fails("unknown employee", "GET", "/employees/999999", nil, 404, "ERR-NOT-FOUND")
 
