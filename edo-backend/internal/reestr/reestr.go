@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"edo-backend/internal/config"
 )
@@ -47,6 +48,8 @@ type Name struct {
 
 // FullName joins the names in the order they are written in Uzbekistan:
 // last, first, middle. lang "ru" takes the Russian spelling, anything else the Uzbek one.
+// The register writes names in capitals; they come back as names are written in EDO:
+// "ABDURAXIMOV MUXAMMADYUSUF MAXAMMATJON O'G'LI" → "Abduraximov Muxammadyusuf Maxammatjon o'g'li".
 func (p *Person) FullName(lang string) string {
 	pick := func(n Name) string {
 		if lang == "ru" && n.Ru != "" {
@@ -59,11 +62,38 @@ func (p *Person) FullName(lang string) string {
 	}
 	var parts []string
 	for _, n := range []Name{p.LastName, p.FirstName, p.MiddleName} {
-		if s := strings.TrimSpace(pick(n)); s != "" {
-			parts = append(parts, s)
+		for _, w := range strings.Fields(pick(n)) {
+			parts = append(parts, nameWord(w))
 		}
 	}
 	return strings.Join(parts, " ")
+}
+
+// patronymic endings are written in small letters: "Maxammatjon o'g'li", "Aliyevna qizi".
+var patronymic = map[string]bool{
+	"o'g'li": true, "oʻgʻli": true, "o‘g‘li": true, "o’g’li": true, "ogli": true, "qizi": true,
+	"угли": true, "ўғли": true, "кизи": true, "қизи": true, "оглы": true, "кызы": true,
+}
+
+// nameWord turns a word written in capitals into a name: first letter capital, the rest
+// small (each part of a hyphenated name too). A word already in mixed case is kept.
+func nameWord(w string) string {
+	if strings.ToUpper(w) != w {
+		return w
+	}
+	low := strings.ToLower(w)
+	if patronymic[low] {
+		return low
+	}
+	parts := strings.Split(low, "-")
+	for i, s := range parts {
+		r := []rune(s)
+		if len(r) > 0 {
+			r[0] = unicode.ToUpper(r[0])
+		}
+		parts[i] = string(r)
+	}
+	return strings.Join(parts, "-")
 }
 
 // Client talks to the register. The token from the login is kept and reused until the

@@ -84,10 +84,10 @@ Rules in `EmployeeForm`:
 
 - The PINFL field is now **first**, above Ф.И.О.
 - The lookup runs when the PINFL has 14 digits and differs from the person's saved one (so opening the edit form does not look anyone up). React Query key `['admin', 'pinfl-lookup', pinfl]`, no retry, cached 10 minutes.
-- The name found fills Ф.И.О. only if Ф.И.О. is empty or still holds the previous name found; a name the administrator typed is never overwritten. It can be edited after filling.
+- The name found fills Ф.И.О. and locks it (`readOnly`), with «Ф.И.О. аҳоли реестридан олинади» under it. With the register on, the server ignores `fullName` on create and update and saves the register's name for the PINFL ([pinfl-lookup.md](pinfl-lookup.md)); with it off (503) Ф.И.О. is typed by hand.
 - `employee` equal to the person being edited is not a conflict.
 
-New i18n keys (`admin.emp.*`): `lookingUp`, `foundInReestr` (`{{name}}`), `pinflTaken` (`{{name}}`).
+New i18n keys (`admin.emp.*`): `lookingUp`, `foundInReestr` (`{{name}}`), `pinflTaken` (`{{name}}`), `nameFromReestr`.
 
 ---
 

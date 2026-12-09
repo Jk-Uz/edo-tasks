@@ -492,6 +492,7 @@
       "lookingUp": "Аҳоли реестридан қидирилмоқда…",
       "foundInReestr": "Реестрда: {{name}}",
       "pinflTaken": "Бу ЖШШИР ходимга берилган: {{name}}",
+      "nameFromReestr": "Ф.И.О. аҳоли реестридан олинади",
       "roles": "Роллар",
       "rolesFromUrban": "Роллар urban.uz да берилади (EDO_ADMIN, EDO_NAZORATCHI, EDO_RAIS_ORINBOSARI, EDO_IJROCHI) ва ходим тизимга кирганда олинади.",
       "roleFromUrban": "Роль urban.uz да берилади ва ўша ерда ўзгартирилади",

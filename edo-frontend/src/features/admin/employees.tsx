@@ -235,7 +235,16 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee?: Employee; onC
         {lookupOn && !lookup.isFetching && lookup.error instanceof ApiError && <small className="t-warn">{lookup.error.message}</small>}
       </Field>
       <Field label={t('admin.emp.fullName')}>
-        <input className={inputClass} required maxLength={200} value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} />
+        {/* With the register on, the server takes the name from it and ignores this field. */}
+        <input
+          className={inputClass}
+          required
+          maxLength={200}
+          readOnly={!!found?.fullName}
+          value={f.fullName}
+          onChange={(e) => setF({ ...f, fullName: e.target.value })}
+        />
+        {found?.fullName && <small className="muted">{t('admin.emp.nameFromReestr')}</small>}
       </Field>
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('admin.emp.phone')}>

@@ -492,6 +492,7 @@
       "lookingUp": "Поиск в реестре населения…",
       "foundInReestr": "В реестре: {{name}}",
       "pinflTaken": "Этот ПИНФЛ уже у сотрудника: {{name}}",
+      "nameFromReestr": "Ф.И.О. берётся из реестра населения",
       "roles": "Роли",
       "rolesFromUrban": "Роли назначаются в urban.uz (EDO_ADMIN, EDO_NAZORATCHI, EDO_RAIS_ORINBOSARI, EDO_IJROCHI) и подтягиваются при входе сотрудника.",
       "roleFromUrban": "Роль назначается в urban.uz и меняется там",

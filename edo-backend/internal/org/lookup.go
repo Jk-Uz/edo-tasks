@@ -56,10 +56,22 @@ func (s *Service) LookupPinfl(ctx context.Context, actor int64, pinfl string) (*
 		return nil, err
 	}
 
+	p, err := s.findPerson(ctx, actor, pinfl)
+	if err != nil {
+		return nil, err
+	}
+	out.FullName, out.FullNameRu = p.FullName("uz"), p.FullName("ru")
+	out.LastName, out.FirstName, out.MiddleName = p.LastName.Uz, p.FirstName.Uz, p.MiddleName.Uz
+	out.BirthDate = p.BirthDate
+	return out, nil
+}
+
+// findPerson asks the register, writes the audit record and turns the register's failures
+// into API errors.
+func (s *Service) findPerson(ctx context.Context, actor int64, pinfl string) (*reestr.Person, error) {
 	p, err := s.reestr.Find(ctx, pinfl)
-	found := err == nil
 	s.audit.Write(ctx, history.Entry{ActorID: &actor, Action: history.ActionPinflLookup, ObjectType: "pinfl",
-		ObjectID: maskPinfl(pinfl), Details: map[string]any{"found": found}})
+		ObjectID: maskPinfl(pinfl), Details: map[string]any{"found": err == nil}})
 	switch {
 	case errors.Is(err, reestr.ErrNotFound):
 		return nil, &response.AppError{Status: http.StatusNotFound, Code: i18n.CodePinflNotFound}
@@ -67,10 +79,31 @@ func (s *Service) LookupPinfl(ctx context.Context, actor int64, pinfl string) (*
 		slog.WarnContext(ctx, "population register lookup failed", "err", err)
 		return nil, &response.AppError{Status: http.StatusBadGateway, Code: i18n.CodePinflLookupFailed, Err: err}
 	}
-	out.FullName, out.FullNameRu = p.FullName("uz"), p.FullName("ru")
-	out.LastName, out.FirstName, out.MiddleName = p.LastName.Uz, p.FirstName.Uz, p.MiddleName.Uz
-	out.BirthDate = p.BirthDate
-	return out, nil
+	return p, nil
+}
+
+// nameFromReestr: with the register configured, a person's name is the register's, never
+// what the form sent. On create the name is read for the PINFL; on update it is read again
+// when a PINFL is sent, and a fullName sent alone is ignored. Without the register the
+// name sent is used (an installation that has no access to it).
+func (s *Service) nameFromReestr(ctx context.Context, actor int64, in *EmployeeInput) error {
+	if !s.reestr.Enabled() {
+		return nil
+	}
+	in.FullName = nil
+	if in.PINFL == nil {
+		return nil
+	}
+	p, err := s.findPerson(ctx, actor, *in.PINFL)
+	if err != nil {
+		return err
+	}
+	name := p.FullName("uz")
+	if name == "" {
+		return &response.AppError{Status: http.StatusNotFound, Code: i18n.CodePinflNotFound}
+	}
+	in.FullName = &name
+	return nil
 }
 
 // maskPinfl keeps the first and last four digits, as the staff screens show it.

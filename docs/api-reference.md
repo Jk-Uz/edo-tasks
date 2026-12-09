@@ -1792,11 +1792,13 @@ Adds a person with their unit and role in one step: the employee row, a primary 
 
   | field | type | required | rules |
   |---|---|---|---|
-  | `fullName` | string | yes | Trimmed. Must be 1–200 characters. |
+  | `fullName` | string | yes² | Trimmed. Must be 1–200 characters. |
   | `phone` | string | yes | Spaces (including non-breaking ones), `-`, `(` and `)` are removed, then a leading `+`. What is left must be `998` and 9 digits, or 9 digits alone, which get `998` in front. Stored as `+998XXXXXXXXX`. Need not be unique. |
   | `pinfl` | string | yes | Trimmed. Exactly 14 digits. Must be unique. It also becomes the person's (hidden) `login`. |
   | `userRoles` | string[] | yes¹ | One or more of `ADMIN` \| `CONTROLLER` \| `DEPUTY` \| `EXECUTOR`, case-sensitive. The person holds them together. Repeats are removed, and `EXECUTOR` next to `DEPUTY` is dropped (a deputy executes anyway). `[]` gives `ERR-VALIDATION` `"userRoles must have at least one role"`. |
   | `role` | string | yes¹ | The old single role. It means `userRoles: [role]` and is ignored when `userRoles` is sent. |
+
+  ² **With the population register on** (`REESTR_USERNAME` / `REESTR_PASSWORD`, see [pinfl-lookup.md](pinfl-lookup.md)) `fullName` is not required and is ignored: the name is read from the register for `pinfl` (as `GET /employees/lookup` returns it) and saved. The register having nobody with the PINFL → 404 `PINFL-NOT-FOUND`; the register not answering → 502 `PINFL-LOOKUP-FAILED`; nobody is added in either case. With the register off, `fullName` is required and saved as sent.
 
   ¹ One of `userRoles` and `role` is required, **except when the urban.uz sign-in is on**. Then roles come only from the person's `EDO_*` roles in urban.uz, copied at sign-in: both fields are ignored here and in `PATCH`, and the new person has no roles until their first sign-in (`docs/user-creation.md`).
   | `unitId` | int64 | yes | An active unit, block or bo'lim. |
@@ -1891,9 +1893,9 @@ Changes any of the five fields of the add form. Fields that are omitted or `null
 
   | field | type | required | rules |
   |---|---|---|---|
-  | `fullName` | string | no | As on create. |
+  | `fullName` | string | no | As on create. **Ignored with the population register on**: the name cannot be typed by hand. |
   | `phone` | string | no | As on create. It cannot be cleared. |
-  | `pinfl` | string | no | As on create. `""` is refused: a PINFL cannot be cleared. |
+  | `pinfl` | string | no | As on create. `""` is refused: a PINFL cannot be cleared. With the population register on, the name is read again for the PINFL sent and replaces the old one (404 `PINFL-NOT-FOUND` / 502 `PINFL-LOOKUP-FAILED` change nothing). |
   | `role` | string | no | As on create. |
   | `unitId` | int64 | no | As on create. |
 

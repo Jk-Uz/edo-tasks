@@ -508,16 +508,25 @@ func moveTo(ctx context.Context, tx pgx.Tx, employeeID, unitID int64) error {
 // CreateEmployee registers a person with their bo'lim and role in one step. They sign in
 // through urban.uz, which finds them by PINFL; the PINFL is also their (hidden) login.
 func (s *Service) CreateEmployee(ctx context.Context, actor int64, lang string, in EmployeeInput) (*EmployeeDetail, error) {
+	// With the population register the name comes from there, so the form need not send it.
+	byReestr := s.reestr.Enabled()
+	noName := in.FullName == nil && !byReestr
 	if s.rolesFromUrban {
 		// Roles come from urban.uz at sign-in; until then the person has none.
 		in.Role, in.UserRoles = nil, nil
-		if in.FullName == nil || in.Phone == nil || in.PINFL == nil || in.UnitID == nil {
+		if noName || in.Phone == nil || in.PINFL == nil || in.UnitID == nil {
 			return nil, httpx.Invalid("fullName, phone, pinfl and unitId are required")
 		}
-	} else if in.FullName == nil || in.Phone == nil || in.PINFL == nil || (in.Role == nil && in.UserRoles == nil) || in.UnitID == nil {
+	} else if noName || in.Phone == nil || in.PINFL == nil || (in.Role == nil && in.UserRoles == nil) || in.UnitID == nil {
 		return nil, httpx.Invalid("fullName, phone, pinfl, role and unitId are required")
 	}
+	if byReestr {
+		in.FullName = nil // the register's name replaces it; a sent one is not even checked
+	}
 	if err := checkEmployeeFields(&in); err != nil {
+		return nil, err
+	}
+	if err := s.nameFromReestr(ctx, actor, &in); err != nil {
 		return nil, err
 	}
 	var id int64
@@ -567,7 +576,13 @@ func (s *Service) UpdateEmployee(ctx context.Context, actor, id int64, lang stri
 	if s.rolesFromUrban {
 		in.Role, in.UserRoles = nil, nil // changed in urban.uz only
 	}
+	if s.reestr.Enabled() {
+		in.FullName = nil // the register's name replaces it; a sent one is not even checked
+	}
 	if err := checkEmployeeFields(&in); err != nil {
+		return nil, err
+	}
+	if err := s.nameFromReestr(ctx, actor, &in); err != nil {
 		return nil, err
 	}
 	changed := map[string]any{}
