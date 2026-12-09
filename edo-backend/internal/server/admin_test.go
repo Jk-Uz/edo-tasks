@@ -63,7 +63,8 @@ type idOnly struct {
 	ID int64 `json:"id"`
 }
 
-func name(uz string) map[string]string { return map[string]string{"uz": uz} }
+// name gives a text in all three languages (units require them all).
+func name(uz string) map[string]string { return map[string]string{"uz": uz, "uz-Cyrl": uz, "ru": uz} }
 
 func asAdmin(t *testing.T, e *env) api {
 	return api{t: t, c: adminClient(t, e), base: e.url + "/api/v1"}
@@ -457,6 +458,8 @@ func buildStructure(t *testing.T, a api) structure {
 		body := map[string]any{"name": name(label)}
 		if parent != 0 {
 			body["parentId"] = parent
+		} else {
+			body["block"] = true
 		}
 		var out struct {
 			ID             int64 `json:"id"`
@@ -582,6 +585,34 @@ func TestUnitTree(t *testing.T) {
 
 	// Two levels only.
 	a.fails("bo'lim under a bo'lim", "POST", "/org-units", map[string]any{"name": name("x"), "parentId": s.deptA}, 400, "ERR-VALIDATION")
+
+	// A bo'lim says which block (rais o'rinbosari) it is under; a block says it is one.
+	a.fails("bo'lim without a block", "POST", "/org-units", map[string]any{"name": name("x")}, 400, "ERR-VALIDATION")
+	a.fails("block with a parent", "POST", "/org-units", map[string]any{"name": name("x"), "block": true, "parentId": s.depA}, 400, "ERR-VALIDATION")
+	// The name in all three languages, on create and on rename.
+	for lang := range name("x") {
+		n := name("x")
+		delete(n, lang)
+		a.fails("bo'lim without "+lang, "POST", "/org-units", map[string]any{"name": n, "parentId": s.depA}, 400, "ERR-VALIDATION")
+		n[lang] = "  "
+		a.fails("rename with a blank "+lang, "PATCH", fmt.Sprintf("/org-units/%d", s.deptA), map[string]any{"name": n}, 400, "ERR-VALIDATION")
+	}
+	// Without an order a new bo'lim goes last in its block.
+	var last struct {
+		ID        int64
+		SortOrder int
+	}
+	e.pool.Exec(context.Background(), `update org_unit set sort_order = 7 where id = $1`, s.deptA)
+	a.ok("POST", "/org-units", map[string]any{"name": map[string]string{"uz": "Yangi bo'lim", "uz-Cyrl": "Янги бўлим", "ru": "Новый отдел"}, "parentId": s.depA}, &last)
+	if last.SortOrder < 8 {
+		t.Errorf("new bo'lim order %d, want after 7", last.SortOrder)
+	}
+	if _, err := e.pool.Exec(context.Background(), `delete from org_unit_closure where descendant_id = $1; `, last.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(context.Background(), `delete from org_unit where id = $1`, last.ID); err != nil {
+		t.Fatal(err)
+	}
 	a.fails("move a block", "POST", fmt.Sprintf("/org-units/%d/move", s.depA), map[string]any{"parentId": s.depB}, 400, "ERR-VALIDATION")
 	a.fails("move a bo'lim under a bo'lim", "POST", fmt.Sprintf("/org-units/%d/move", s.deptA), map[string]any{"parentId": s.deptB}, 400, "ERR-VALIDATION")
 	a.fails("move a bo'lim to the top", "POST", fmt.Sprintf("/org-units/%d/move", s.deptA), map[string]any{"parentId": nil}, 400, "ERR-VALIDATION")

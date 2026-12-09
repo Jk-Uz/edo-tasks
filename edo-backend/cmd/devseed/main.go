@@ -448,6 +448,8 @@ func (s *seeder) seed() {
 		in := org.UnitInput{Name: n, SortOrder: &order}
 		if parent != 0 {
 			in.ParentID = &parent
+		} else {
+			in.Block = true
 		}
 		return must(s.orgs.CreateUnit(ctx, admin, "uz", in)).ID
 	}

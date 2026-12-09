@@ -492,7 +492,7 @@ func TestLogoAndAuditLog(t *testing.T) {
 	a.fails("bad date", "GET", "/audit-log?from=yesterday", nil, 400, "ERR-VALIDATION")
 	signInAs(t, e, e.login, e.password) // another LOGIN line, by the administrator again
 	var unit idOnly
-	a.ok("POST", "/org-units", map[string]any{"name": name("Blok")}, &unit)
+	a.ok("POST", "/org-units", map[string]any{"name": name("Blok"), "block": true}, &unit)
 	x := addPerson(t, a, "X", "CONTROLLER", unit.ID)
 	signInAs(t, e, x.Login, "").fails("a giver reads the audit log", "GET", "/audit-log", nil, 403, "AUTH-FORBIDDEN")
 }

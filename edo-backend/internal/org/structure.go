@@ -169,7 +169,10 @@ type Unit struct {
 }
 
 type UnitInput struct {
-	ParentID  *int64    `json:"parentId"` // create only: null for a block, a block for a bo'lim
+	// ParentID, create only: the block (rais o'rinbosari) a bo'lim is under. Required for a
+	// bo'lim; a block is created with Block true and no ParentID.
+	ParentID  *int64    `json:"parentId"`
+	Block     bool      `json:"block"`
 	Name      i18n.Text `json:"name"`
 	SortOrder *int      `json:"sortOrder"`
 	Active    *bool     `json:"active"` // update only
@@ -252,7 +255,13 @@ func isActiveBlock(ctx context.Context, tx pgx.Tx, id int64) (bool, error) {
 
 // CreateUnit adds a block (no parent) or a bo'lim of a block.
 func (s *Service) CreateUnit(ctx context.Context, actor int64, lang string, in UnitInput) (*Unit, error) {
-	if err := in.Name.Validate("name"); err != nil {
+	switch {
+	case in.Block && in.ParentID != nil:
+		return nil, httpx.Invalid("a block has no parentId")
+	case !in.Block && in.ParentID == nil:
+		return nil, httpx.Invalid(`parentId is required: the block (rais o'rinbosari) the bo'lim is under; a block is created with "block": true`)
+	}
+	if err := in.Name.ValidateAll("name"); err != nil {
 		return nil, httpx.Invalid("%v", err)
 	}
 	var id int64
@@ -278,9 +287,13 @@ func (s *Service) CreateUnit(ctx context.Context, actor int64, lang string, in U
 			return err
 		}
 		name, _ := json.Marshal(in.Name)
-		sortOrder := 0
+		// Without an order the unit goes last among its siblings.
+		var sortOrder int
 		if in.SortOrder != nil {
 			sortOrder = *in.SortOrder
+		} else if err := tx.QueryRow(ctx,
+			`select coalesce(max(sort_order) + 1, 0) from org_unit where parent_id is not distinct from $1`, in.ParentID).Scan(&sortOrder); err != nil {
+			return err
 		}
 		if err := tx.QueryRow(ctx,
 			`insert into org_unit (organization_id, parent_id, name, type_id, sort_order)
@@ -314,7 +327,7 @@ func (s *Service) UpdateUnit(ctx context.Context, actor, id int64, lang string, 
 		return nil, httpx.Invalid("parentId cannot be changed here; use move")
 	}
 	if in.Name != nil {
-		if err := in.Name.Validate("name"); err != nil {
+		if err := in.Name.ValidateAll("name"); err != nil {
 			return nil, httpx.Invalid("%v", err)
 		}
 	}

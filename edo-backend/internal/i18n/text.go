@@ -1,6 +1,9 @@
 package i18n
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Text is a name kept in several languages: {"uz": "...", "uz-Cyrl": "...", "ru": "..."}.
 // Uzbek Latin is required; the others fall back to it.
@@ -18,6 +21,19 @@ func (t Text) Validate(field string) error {
 		}
 		if len(v) > 500 {
 			return fmt.Errorf("%s.%s is longer than 500 characters", field, lang)
+		}
+	}
+	return nil
+}
+
+// ValidateAll is Validate plus: every language (uz, uz-Cyrl, ru) must be filled in.
+func (t Text) ValidateAll(field string) error {
+	if err := t.Validate(field); err != nil {
+		return err
+	}
+	for _, lang := range Languages {
+		if strings.TrimSpace(t[lang]) == "" {
+			return fmt.Errorf("%s: uz, uz-Cyrl and ru are all required (%s is missing)", field, lang)
 		}
 	}
 	return nil

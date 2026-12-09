@@ -1648,19 +1648,20 @@ Lists the units of the tree as a flat list. The client builds the tree from `par
 - **Side effects:** none.
 
 #### `POST /api/v1/org-units`
-Creates a block (no parent) or a bo'lim of a block.
+Creates a bo'lim of a block (the usual case), or a block with `"block": true`. How-to: [creating-sections.md](creating-sections.md).
 - **Who:** Admin.
 - **Path / query parameters:** none.
 - **Request body:**
   ```json
-  { "parentId": 3, "name": { "uz": "Moliya bo'limi", "ru": "Финансовый отдел" }, "sortOrder": 10 }
+  { "parentId": 7, "name": { "uz": "Moliya bo'limi", "uz-Cyrl": "Молия бўлими", "ru": "Финансовый отдел" } }
   ```
 
   | field | type | required | rules |
   |---|---|---|---|
-  | `parentId` | int64 \| null | no | `null` or omitted makes a **block**. Otherwise it must be an active **block** of the organisation, which makes a **bo'lim**. A bo'lim cannot be a parent. |
-  | `name` | i18n.Text | yes | i18n.Text rules. |
-  | `sortOrder` | int | no | Default `0`. |
+  | `parentId` | int64 | **yes for a bo'lim** | The block (rais o'rinbosari) the bo'lim is under: an active block (`depth` 0 in `GET /org-units`). A bo'lim cannot be a parent. Left out without `"block": true` → 400. |
+  | `block` | bool | no | `true` creates a **block**; then `parentId` must not be sent. Default `false`. |
+  | `name` | i18n.Text | yes | **All three** of `uz`, `uz-Cyrl`, `ru`, none blank (blocks too). |
+  | `sortOrder` | int | no | Left out: last among the block's bo'lims (or last among blocks). |
   | `active` | — | — | Ignored here. A new unit is always active. |
 
   `organizationId`, `typeId`, `headPositionId`, `staffCount`, `validFrom` and `validTo` are no longer accepted; they are ignored like any unknown field. The server sets the type to the `UNIT_TYPE` value `BLOCK` or `DEPARTMENT` by level.
@@ -1669,7 +1670,9 @@ Creates a block (no parent) or a bo'lim of a block.
 
   | HTTP | code | When |
   |---|---|---|
-  | 400 | `ERR-VALIDATION` | i18n.Text errors for `name` |
+  | 400 | `ERR-VALIDATION` | `"parentId is required: the block (rais o'rinbosari) the bo'lim is under; a block is created with \"block\": true"` |
+  | 400 | `ERR-VALIDATION` | `"a block has no parentId"` (`block: true` with `parentId`) |
+  | 400 | `ERR-VALIDATION` | `"name: uz, uz-Cyrl and ru are all required (ru is missing)"`, or other i18n.Text errors |
   | 400 | `ERR-VALIDATION` | `"parentId must be an active block: a bo'lim cannot contain another bo'lim"`. The parent is unknown, inactive, or itself a bo'lim. |
 - **Side effects:** on a fresh installation, first creates the organisation (and the `ORG_TYPE` value `MAIN` if missing). Inserts the unit and its closure rows. Audit `object_type = "org_unit"`, `details = {"op": "created"}`. Runs under the structure lock.
 
@@ -1683,13 +1686,13 @@ Changes a unit's name, order or active flag. Fields that are omitted or `null` a
   | `id` | int64 (path) | yes | The unit id. |
 - **Request body:**
   ```json
-  { "name": { "uz": "Moliya va hisob bo'limi" }, "sortOrder": 20, "active": false }
+  { "name": { "uz": "Moliya va hisob bo'limi", "uz-Cyrl": "Молия ва ҳисоб бўлими", "ru": "Отдел финансов и учёта" }, "sortOrder": 20, "active": false }
   ```
 
   | field | type | required | rules |
   |---|---|---|---|
   | `parentId` | — | — | **Must not be sent.** A non-null value gives a 400. |
-  | `name` | i18n.Text | no | Replaces the whole object. i18n.Text rules. |
+  | `name` | i18n.Text | no | Replaces the whole object. All three of `uz`, `uz-Cyrl`, `ru` are required, as on create. |
   | `sortOrder` | int | no | |
   | `active` | bool | no | `false` is refused while the unit has members or active bo'lims. `true` is refused for a bo'lim whose block is inactive. |
 - **Response:** the updated [Unit object](#unit-object).

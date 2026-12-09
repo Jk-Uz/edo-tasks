@@ -145,8 +145,29 @@ func (c *Client) login(ctx context.Context, fresh bool) (string, error) {
 	if c.token != "" && !fresh {
 		return c.token, nil
 	}
-	body, _ := json.Marshal(map[string]string{"username": c.cfg.Username, "password": c.cfg.Password})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.LoginURL, bytes.NewReader(body))
+	token, err := c.loginOnce(ctx)
+	if errors.Is(err, errLoginServer) {
+		// The register's login now and then answers 500 to a first attempt; once more.
+		token, err = c.loginOnce(ctx)
+	}
+	if err != nil {
+		return "", err
+	}
+	c.token = token
+	return token, nil
+}
+
+var errLoginServer = errors.New("reestr login: server error")
+
+func (c *Client) loginOnce(ctx context.Context) (string, error) {
+	// Sent as typed: no HTML escaping, so a password with & < > reaches the register as is.
+	var body bytes.Buffer
+	enc := json.NewEncoder(&body)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(map[string]string{"username": c.cfg.Username, "password": c.cfg.Password}); err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.LoginURL, &body)
 	if err != nil {
 		return "", err
 	}
@@ -157,6 +178,9 @@ func (c *Client) login(ctx context.Context, fresh bool) (string, error) {
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode >= 500 {
+		return "", fmt.Errorf("%w: HTTP %d", errLoginServer, resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("reestr login: HTTP %d", resp.StatusCode)
 	}
@@ -165,7 +189,6 @@ func (c *Client) login(ctx context.Context, fresh bool) (string, error) {
 	if token == "" {
 		return "", errors.New("reestr login: empty token")
 	}
-	c.token = token
 	return token, nil
 }
 
@@ -192,11 +215,11 @@ func (c *Client) find(ctx context.Context, token, pinfl string) (*Person, int, e
 		Success bool   `json:"success"`
 		Message string `json:"message"`
 		Data    *struct {
-			PINFL      string `json:"pinfl"`
-			LastName   Name   `json:"lastName"`
-			FirstName  Name   `json:"firstName"`
-			MiddleName Name   `json:"middleName"`
-			BirthDate  string `json:"birthDate"`
+			PINFL      flexString `json:"pinfl"` // a number in the register's answer
+			LastName   Name       `json:"lastName"`
+			FirstName  Name       `json:"firstName"`
+			MiddleName Name       `json:"middleName"`
+			BirthDate  flexString `json:"birthDate"`
 		} `json:"data"`
 	}
 	if resp.StatusCode == http.StatusNotFound {
@@ -213,9 +236,32 @@ func (c *Client) find(ctx context.Context, token, pinfl string) (*Person, int, e
 		return nil, resp.StatusCode, ErrNotFound
 	}
 	d := out.Data
-	p := &Person{PINFL: d.PINFL, LastName: d.LastName, FirstName: d.FirstName, MiddleName: d.MiddleName, BirthDate: d.BirthDate}
+	p := &Person{PINFL: string(d.PINFL), LastName: d.LastName, FirstName: d.FirstName, MiddleName: d.MiddleName, BirthDate: string(d.BirthDate)}
 	if p.PINFL == "" {
 		p.PINFL = pinfl
 	}
 	return p, resp.StatusCode, nil
+}
+
+// flexString takes a JSON string, number or null: the register sends the PINFL as a number.
+type flexString string
+
+func (f *flexString) UnmarshalJSON(b []byte) error {
+	var v any
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	if err := dec.Decode(&v); err != nil {
+		return err
+	}
+	switch x := v.(type) {
+	case nil:
+		*f = ""
+	case string:
+		*f = flexString(x)
+	case json.Number:
+		*f = flexString(x.String())
+	default:
+		*f = flexString(strings.Trim(string(b), `"`))
+	}
+	return nil
 }
