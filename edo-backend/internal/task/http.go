@@ -61,6 +61,8 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/tasks/{id}/executors", h.action(func(r *http.Request, b *actionBody, id int64) error {
 			return h.svc.AddExecutor(r.Context(), who(r), id, b.EmployeeID, b.Reason, b.UpdateSeries)
 		}))
+		// Edit a sent task: everything but the document type, number and recurrence.
+		r.Patch("/tasks/{id}", h.update)
 		r.Patch("/tasks/{id}/due-date", h.action(func(r *http.Request, b *actionBody, id int64) error {
 			return h.svc.ChangeDueDate(r.Context(), who(r), id, b.DueDate, b.Reason)
 		}))
@@ -233,6 +235,16 @@ func (h *Handler) send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := h.svc.Send(r.Context(), who(r), in, nil, lang(r))
+	httpx.Write(w, r, c, err)
+}
+
+func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
+	id, ok := httpx.ID(w, r, "id")
+	var in UpdateInput
+	if !ok || !httpx.Decode(w, r, &in) {
+		return
+	}
+	c, err := h.svc.Update(r.Context(), who(r), id, in, lang(r))
 	httpx.Write(w, r, c, err)
 }
 

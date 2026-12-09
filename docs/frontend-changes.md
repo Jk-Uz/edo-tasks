@@ -187,6 +187,27 @@ Unchanged: a recurring task's `startDate` still cannot be in the past. `MSG-03` 
 
 ---
 
+## 8. Editing a sent task — `PATCH /tasks/{id}`
+
+The giver (anyone who can manage tasks) can now edit an open task in one request. Full rules: `api-reference.md`, «PATCH /api/v1/tasks/{id}».
+
+- **Editable:** task type, form, text, basis document number and date, priority, custom fields, deadline (past dates allowed), executors with the distribution, basis files.
+- **Not editable:** document type (РТ / ИФ), number, recurrence. Show them read-only in the edit form. Sending their current values is fine; another value → 400.
+- **Partial:** send only what changed, or the whole form; unchanged values write nothing.
+- **Executors:** send `distribution` and the full `executors` list together. People who stay keep their progress; people left out are taken off; new people get the task.
+- **Files:** `fileIds` is the full new list: upload new files with `POST /files` first, leave out the ones to remove.
+- **No reason** is asked (unlike the separate deadline and executor actions, which stay).
+- **Completed task:** 409; reopen it first.
+- **Response:** the updated card.
+
+Suggested UI: an «Таҳрирлаш» button on the card for the giver while the task is open, opening the new-task form filled from the card, with document type, number and recurrence locked.
+
+New codes to show:
+- history action `TASK_EDITED`: «Топшириқ таҳрирланди» / «Topshiriq tahrirlandi» / «Поручение отредактировано» (add to `history.actions` in the three locale files); `old` / `new` hold the changed fields.
+- notification `NTF-18`: text comes from the backend («{number} топшириғи таҳрирланди»).
+
+---
+
 ## Deploy status
 
 - Backend: pushed to GitLab `master`, deployed to staging by CI.

@@ -1181,7 +1181,7 @@ Notification shape:
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | int64 | |
-| `type` | string | Message code `NTF-01` … `NTF-17` |
+| `type` | string | Message code `NTF-01` … `NTF-18` |
 | `taskId` | int64 or null | Related task |
 | `text` | string | The type's template in the request language, with `{placeholders}` filled from string and number values in `payload` |
 | `payload` | object | Raw stored payload; the keys depend on the type |
@@ -2303,9 +2303,9 @@ A task that exists but is outside the caller's visibility is refused with **403 
 - Errors common to all task actions: `404 ERR-NOT-FOUND` (task does not exist), `403 MSG-12` (task not visible; audit-logged), and for giver actions `403 AUTH-FORBIDDEN` (visible but caller is not a giver).
 - Sub-ids in the path (`{executorId}`, `{fileId}`, `{entryId}`) are parsed leniently: a non-numeric value becomes `0` and ends as `404 ERR-NOT-FOUND` from the lookup.
 
-**Notifications** are rows in `notification` (`recipient_id`, `type`, `task_id`, `payload` JSON). Every task-action payload contains `"number"` (the task number) plus the extra keys listed per endpoint. Types used here: `NTF-01` new task, `NTF-02` next instance of a series, `NTF-03` result sent, `NTF-04` result returned, `NTF-05` released, `NTF-06` task completed, `NTF-07` deadline changed, `NTF-12` reassigned, `NTF-14` reopened, `NTF-15` stop of series requested, `NTF-16` series decision.
+**Notifications** are rows in `notification` (`recipient_id`, `type`, `task_id`, `payload` JSON). Every task-action payload contains `"number"` (the task number) plus the extra keys listed per endpoint. Types used here: `NTF-01` new task, `NTF-02` next instance of a series, `NTF-03` result sent, `NTF-04` result returned, `NTF-05` released, `NTF-06` task completed, `NTF-07` deadline changed, `NTF-12` reassigned, `NTF-14` reopened, `NTF-15` stop of series requested, `NTF-16` series decision, `NTF-18` task edited.
 
-**History** lines are rows in `task_history` (`action`, `actor`, `executor`, `old`, `new`, `comment`). Actions written by these endpoints: `SENT`, `RESULT_SUBMITTED`, `ENTRY_ADDED`, `ENTRY_WITHDRAWN`, `FILE_WITHDRAWN`, `RELEASED`, `RETURNED`, `EXECUTOR_REPLACED`, `EXECUTOR_ADDED`, `MAIN_CHANGED`, `DUE_DATE_CHANGED`, `NUMBER_CHANGED`, `REOPENED`, `COMPLETED`, `SERIES_STOPPED`, `SERIES_STOP_REJECTED`. The background job also writes `OVERDUE` lines (actor = system).
+**History** lines are rows in `task_history` (`action`, `actor`, `executor`, `old`, `new`, `comment`). Actions written by these endpoints: `SENT`, `RESULT_SUBMITTED`, `ENTRY_ADDED`, `ENTRY_WITHDRAWN`, `FILE_WITHDRAWN`, `RELEASED`, `RETURNED`, `EXECUTOR_REPLACED`, `EXECUTOR_ADDED`, `MAIN_CHANGED`, `DUE_DATE_CHANGED`, `NUMBER_CHANGED`, `TASK_EDITED`, `REOPENED`, `COMPLETED`, `SERIES_STOPPED`, `SERIES_STOP_REJECTED`. The background job also writes `OVERDUE` lines (actor = system).
 
 ---
 
@@ -3236,6 +3236,60 @@ Adds a person to an open task: a co-executor in 1-tur, an equal executor in 2-tu
 | 409 | `ERR-CONFLICT` | "the main executor has closed the task; return the result first" (1-tur, closed by main) |
 
 - **Side effects:** new executor row (`CO` with null status, or `EQUAL` with `IN_PROGRESS`); with `updateSeries`, template row added (no-op if present); history `EXECUTOR_ADDED`, `executor` = new row, `new` `{employeeId, role}`, `comment` = reason; `NTF-12` to the employee `{number, role}`.
+
+#### `PATCH /api/v1/tasks/{id}`
+Edits a sent, open task in one request. Only the fields sent change. The **document type, number and recurrence cannot be changed**: they may be sent (a form may send the whole task back) but only with the task's current values, otherwise 400. The number still has its own action, `PATCH /tasks/{id}/number`. No reason is asked.
+
+- **Who:** manage (same as the other giver actions).
+- **Path parameters:** `id` (int64, required).
+- **Request body** (every field optional):
+
+```json
+{
+  "taskTypeId": 14,
+  "formId": 18,
+  "text": "Hisobot 25-dekabrgacha tayyorlansin",
+  "basisDocNo": "090-РТ",
+  "basisDocDate": "2026-12-02",
+  "priority": "HIGH",
+  "custom": {},
+  "dueDate": "2026-12-25",
+  "distribution": "MAIN_WITH_CO",
+  "executors": [
+    { "employeeId": 45, "role": "MAIN" },
+    { "employeeId": 52, "role": "CO" }
+  ],
+  "fileIds": [5531, 5540]
+}
+```
+
+| Field | Type | Rules |
+|---|---|---|
+| `taskTypeId`, `formId` | int64 | non-zero; an active value of its list |
+| `text` | string | trimmed; up to 20 000 characters; the task must keep text or at least one file (MSG-04); every `[[img:<id>]]` must be one of the task's files after the edit |
+| `basisDocNo` | string | up to 100 bytes; `""` clears |
+| `basisDocDate` | date/null | `YYYY-MM-DD`; `null` or `""` clears |
+| `priority` | string/null | `HIGH`, `MEDIUM`, `LOW` (any case); `null` or `""` clears |
+| `custom` | object | replaces all custom values; validated as on create |
+| `dueDate` | date | not empty; may be in the past (the task is then `OVERDUE`); not for `PERMANENT` tasks |
+| `distribution` + `executors` | string + array | sent together; the same rules as on create (one `MAIN` and ≥ 1 `CO`, or all `EQUAL`; active people with the executor role; ≤ `task.max_executors`). The list **replaces** the active executors: someone who stays keeps their row and what they wrote (`MAIN` ↔ `EQUAL` keeps the status; becoming `CO` drops it; leaving `CO` starts `IN_PROGRESS`); someone left out is taken off (`removed`); someone new starts `IN_PROGRESS` (`CO`: no status). A new main executor, or a change of distribution, lets co-executors write again |
+| `fileIds` | int64[] | the task's whole list of basis files: ids not in it are withdrawn, new ids are attached (uploaded by the caller through `/files`, not attached elsewhere) |
+| `docTypeId`, `number`, `recurrence` | — | only the current value is accepted |
+
+- **Response:** the updated card.
+- **Errors:**
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `ERR-VALIDATION` | "the document type of a sent task cannot be changed" / "the number cannot be changed here" / "the recurrence of a sent task cannot be changed" |
+| 400 | `ERR-VALIDATION` | "distribution and executors are changed together" / "taskTypeId and formId cannot be empty" / "`<field>` must be an active value of its list" / "priority must be HIGH, MEDIUM or LOW" / date format / "dueDate cannot be empty" / "a permanent task has no deadline" / file and image errors / "a task can have at most N executors" / "`<name>` cannot be an executor" |
+| 400 | `MSG-01` / `MSG-02` | no executors / wrong 1-tur roles |
+| 400 | `MSG-04` | no text and no file left |
+| 400 | `MSG-06` | a new executor is not active |
+| 403 | `AUTH-FORBIDDEN` | caller cannot manage tasks |
+| 409 | `ERR-CONFLICT` | "the task is completed; reopen it first" |
+
+- **Side effects:** one history line `TASK_EDITED` with `old` and `new` holding only the changed fields (`taskTypeId`, `formId`, `text`, `basisDocNo`, `basisDocDate`, `priority`, `custom`, `dueDate`, `executors`, `fileIds`); none when nothing changed. A changed deadline restarts reminders. Notifications: `NTF-12` to new executors `{number, role}` and to removed ones `{number, removed: true}`; `NTF-18` («task edited») to everyone else still on the task `{number, fields}`. If only released executors are left, the task is completed. Only this instance of a recurring task changes; its series is untouched.
 
 #### `PATCH /api/v1/tasks/{id}/due-date`
 Moves the deadline of an open task. An overdue task with a new future deadline is simply in progress again; a date already past is accepted and leaves the task overdue.
