@@ -1,5 +1,5 @@
 services:
-  edo-backend:
+  urbanlab-edo-backend:
     image: ${IMAGE}
     environment:
       - TZ=Asia/Tashkent
@@ -18,8 +18,6 @@ services:
       - REESTR_PASSWORD=${REESTR_PASSWORD:-}
     ports:
       - "${EDO_PROD_PORT:-10024}:8080"
-    volumes:
-      - edo-files:/app/data/files
     deploy:
       mode: replicated
       replicas: 1
@@ -37,9 +35,6 @@ services:
 # Task files and the logo. A local volume: it lives on the node that runs the service.
 # To keep files when the service moves to another node, switch to NFS as
 # urban-concil-application-api does (driver_opts type nfs, addr=pure-2.soliq.uz).
-volumes:
-  edo-files:
-
 networks:
   gnk_apps:
     external: true
