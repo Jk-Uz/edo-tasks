@@ -32,6 +32,9 @@ const (
 
 	ActionFileDownloaded = "FILE_DOWNLOADED"
 	ActionFileRejected   = "FILE_REJECTED" // a virus was found
+
+	// ActionPinflLookup: an administrator asked the population register for a person by PINFL.
+	ActionPinflLookup = "PINFL_LOOKUP"
 )
 
 // Entry is one audit record. ActorID is nil for the system or an unknown caller.

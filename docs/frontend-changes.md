@@ -1,0 +1,167 @@
+# Frontend changes — December 2026
+
+What the frontend has to know about the latest backend changes, and what the frontend in `edo-frontend` already does for them. Every endpoint is under `/api/v1`; full field lists are in [api-reference.md](api-reference.md).
+
+| # | Change | Backend on staging | Frontend |
+|---|---|---|---|
+| 1 | [Employees: PINFL required, shown masked](#1-employees-pinfl-required-shown-masked) | already in place | `employees.tsx` (local) |
+| 1a | [Employees: name filled in from the PINFL](#1a-employees-name-filled-in-from-the-pinfl) | pushed; needs the register account | `employees.tsx` (local) |
+| 2 | [Employees: people who left are in no list](#2-employees-people-who-left-are-in-no-list) | `650cda0` | `employees.tsx` (local) |
+| 3 | [Task card: the recurring rule (`series`)](#3-task-card-the-recurring-rule-series) | `bed2218` | not used yet |
+| 4 | [Svod and dashboard count co-executors](#4-svod-and-dashboard-count-co-executors) | `f32627f` | `overview.tsx` (local) |
+| 5 | [Svod table by organisation](#5-svod-table-by-organisation) | `a67feca` | see [svod-table.md](svod-table.md) |
+
+---
+
+## 1. Employees: PINFL required, shown masked
+
+### Rules (server)
+
+- `POST /employees`: `fullName`, `phone`, `pinfl`, `unitId` (and `userRoles` when roles are not taken from urban.uz) are required. Without one → `400 ERR-VALIDATION` "fullName, phone, pinfl and unitId are required".
+- `pinfl` must be exactly 14 digits → otherwise `400` "pinfl must be 14 digits". Spaces around it are trimmed.
+- `PATCH /employees/{id}` with `pinfl: ""` → `400` "pinfl is required" (it cannot be cleared).
+- A PINFL already used by another employee → `400` "pinfl is already used by another employee".
+- The PINFL is also the person's login (hidden) and how urban.uz sign-in finds them.
+
+### Form (`EmployeeForm`)
+
+| What | How |
+|---|---|
+| Label | `ЖШШИР` with a red `*` (`<b className="t-bad">*</b>`) |
+| Input | `required`, `inputMode="numeric"`, `pattern="\d{14}"`, `maxLength={14}`, classes `inp num tracking-widest` |
+| Mask | placeholder `______________` (14 cells) |
+| Typing | non-digits are dropped, cut at 14: `value.replace(/\D/g, '').slice(0, 14)` |
+| Counter | under the input: `14 та рақам · 9/14`; red (`t-bad`) while 1–13 digits, grey (`muted`) when empty or complete |
+| Submit | the browser blocks the form until there are 14 digits |
+
+### Display
+
+Masking: the first 4 and the last 4 digits stay, the middle 6 become `•`.
+
+```ts
+const maskPinfl = (p: string | null) =>
+  p && p.length > 8 ? `${p.slice(0, 4)}${'•'.repeat(p.length - 8)}${p.slice(-4)}` : (p ?? '')
+// "31207850120012" → "3120••••••0012"
+```
+
+| Where | What is shown |
+|---|---|
+| Employee list, column «Ф.И.О.» | name, then on a second line in grey: `ЖШШИР: 3120••••••0012`. A person without a PINFL keeps the «SSO орқали кира олмайди» pill instead |
+| Employee page, «ЖШШИР» | `3120••••••0012` and a link button «Кўрсатиш» that shows the full PINFL; it turns into «Яшириш» |
+| Edit form | the full PINFL (the admin is editing it) |
+
+The API still returns the full `pinfl`; masking is display only.
+
+New i18n keys (`admin.emp.*`):
+
+| Key | uz-Cyrl | uz | ru |
+|---|---|---|---|
+| `showPinfl` | Кўрсатиш | Ko'rsatish | Показать |
+| `hidePinfl` | Яшириш | Yashirish | Скрыть |
+
+---
+
+## 1a. Employees: name filled in from the PINFL
+
+`GET /employees/lookup?pinfl=31207850120012` (admin only) returns the name the state population register has. EDO asks the register itself (the same one urban-dashboard-api uses for `/api/exchange/fiz-own`), not urban-dashboard-api.
+
+```json
+{ "pinfl": "31207850120012", "fullName": "ABDURAXIMOV MUXAMMADYUSUF MAXAMMATJON O'G'LI",
+  "fullNameRu": "АБДУРАХИМОВ МУХАММАДЮСУФ МАХАММАТЖОН УГЛИ", "lastName": "ABDURAXIMOV",
+  "firstName": "MUXAMMADYUSUF", "middleName": "MAXAMMATJON O'G'LI", "birthDate": "1985-07-12",
+  "employee": null }
+```
+
+| Answer | Form shows (under the PINFL) |
+|---|---|
+| while asking | «Аҳоли реестридан қидирилмоқда…» (grey) |
+| 200, `employee: null` | «Реестрда: ABDURAXIMOV …» (green); Ф.И.О. is filled in |
+| 200, `employee: {…}` | «Бу ЖШШИР ходимга берилган: Karimov A.» (red); saving would fail |
+| 404 `PINFL-NOT-FOUND` | the server's message (amber); Ф.И.О. typed by hand |
+| 502 `PINFL-LOOKUP-FAILED`, 503 `PINFL-LOOKUP-OFF` | the server's message (amber); Ф.И.О. typed by hand |
+
+Rules in `EmployeeForm`:
+
+- The PINFL field is now **first**, above Ф.И.О.
+- The lookup runs when the PINFL has 14 digits and differs from the person's saved one (so opening the edit form does not look anyone up). React Query key `['admin', 'pinfl-lookup', pinfl]`, no retry, cached 10 minutes.
+- The name found fills Ф.И.О. only if Ф.И.О. is empty or still holds the previous name found; a name the administrator typed is never overwritten. It can be edited after filling.
+- `employee` equal to the person being edited is not a conflict.
+
+New i18n keys (`admin.emp.*`): `lookingUp`, `foundInReestr` (`{{name}}`), `pinflTaken` (`{{name}}`).
+
+---
+
+## 2. Employees: people who left are in no list
+
+- `GET /employees` returns **active** people only. `status` may be left out or be `ACTIVE`; `status=LEFT` (or anything else) → `400 ERR-VALIDATION` "status must be ACTIVE; people who left are not listed".
+- `POST /employees/{id}/dismiss` frees the person's login, PINFL, e-mail, password and linked urban.uz accounts, so the same person (same PINFL) can be added again as a new employee.
+- Their past tasks keep their name and still count in the dashboard and svod.
+
+Frontend: the «Ҳолат» filter and the status column were removed from the employee list; `status` is no longer sent.
+
+---
+
+## 3. Task card: the recurring rule (`series`)
+
+`GET /tasks/{id}` (and the card returned by `POST /tasks`) now has `series` next to `seriesId`. It is `null` for one-off (`ONCE`) and permanent (`PERMANENT`) tasks.
+
+```json
+"recurrence": "EVERY_N_DAYS",
+"seriesId": 2,
+"series": {
+  "id": 2,
+  "seq": 1,
+  "status": "ACTIVE",
+  "intervalDays": 2,
+  "weekday": null,
+  "monthDay": null,
+  "startDate": "2026-12-08",
+  "endDate": "2026-12-26"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `seq` | this task's place in the series, from 1 |
+| `status` | `ACTIVE` or `STOPPED` (taken off control, or past `endDate`) |
+| `intervalDays` | `EVERY_N_DAYS` only |
+| `weekday` | `WEEKLY` only, 1 = Monday … 7 = Sunday |
+| `monthDay` | `MONTHLY` only, 1–31 (a shorter month uses its last day) |
+| `startDate` | `YYYY-MM-DD` |
+| `endDate` | `YYYY-MM-DD` or `null` (no end) |
+| — | `DAILY` has none of the three rule fields |
+
+Suggested text on the card: «Ҳар 2 кунда · 08.12.2026 – 26.12.2026 · №1», «Ҳар душанба», «Ҳар ойнинг 31-куни», «Ҳар куни»; a `STOPPED` series as a grey pill «Тўхтатилган».
+
+The full series is still at `GET /series/{id}` (with `instances`, `lastNumber`, `executors`, …).
+
+---
+
+## 4. Svod and dashboard count co-executors
+
+Every per-person and per-unit figure now counts **all** active executors: main (`MAIN`), equal (`EQUAL`) **and co-executors (`CO`)**. This applies to:
+
+- `GET /dashboard/overview`, `/dashboard/by-executor`, `/dashboard/by-unit`
+- `GET /reports/svod?groupBy=executor|unit|organization` and its `table`
+
+A co-executor sends no result, so their figure follows the task: done when the task is done, otherwise in progress / near / today / overdue like the task.
+
+Example: RT-24 (main Xoliqov, co-executor Abduraximov) and IF-1 (main Abduraximov, co-executor Xoliqov) → Abduraximov **2**, Xoliqov **2** (before: 1 each).
+
+**Frontend change:** a number on the dashboard opens the task list with `executorId=…` or `unitId=…`, **without** `responsible=true` (removed in `overview.tsx`). With `responsible=true` the list leaves co-executors out and would show fewer tasks than the number. The `responsible` parameter itself still works.
+
+What did not change: a task is still completed when all its main/equal executors are released; co-executors are never released.
+
+---
+
+## 5. Svod table by organisation
+
+`GET /reports/svod?groupBy=organization` returns `table`, laid out like the paper report «Топшириқлар — ижрочилар кесимида», with every column present (zeros, never `null`). Shape, Excel column → field mapping and examples: [svod-table.md](svod-table.md).
+
+---
+
+## Deploy status
+
+- Backend: pushed to GitLab `master`, deployed to staging by CI.
+- Backend PINFL lookup: answers 503 `PINFL-LOOKUP-OFF` on staging until the GitLab variables `EDO_STG_REESTR_USERNAME` and `EDO_STG_REESTR_PASSWORD` are set.
+- Frontend (`employees.tsx`, `overview.tsx`, i18n): committed locally only; not deployed. Until it is, the staging UI still sends `responsible=true` from the dashboard and does not mask the PINFL.

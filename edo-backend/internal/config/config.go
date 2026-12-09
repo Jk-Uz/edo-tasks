@@ -24,6 +24,7 @@ type Config struct {
 	Jobs       Jobs       `yaml:"jobs"`
 	Files      Files      `yaml:"files"`
 	Telegram   Telegram   `yaml:"telegram"`
+	Reestr     Reestr     `yaml:"reestr"`
 	CORS       CORS       `yaml:"cors"`
 }
 
@@ -64,6 +65,17 @@ type Jobs struct {
 // stores through the API, not configuration.
 type Telegram struct {
 	APIURL string `yaml:"api-url"`
+}
+
+// Reestr: the state population register, asked for a person's name by PINFL when an
+// administrator adds an employee (the same register urban-dashboard-api reads for
+// /api/exchange/fiz-own). Without the URLs or the credentials the lookup is off.
+type Reestr struct {
+	LoginURL   string        `yaml:"login-url"`   // reestr-user-api/anonymous/login
+	ServiceURL string        `yaml:"service-url"` // reestr-indv-admin-api/individual/get-individual-full-data
+	Username   string        `yaml:"username"`
+	Password   string        `yaml:"password"`
+	Timeout    time.Duration `yaml:"timeout"`
 }
 
 type App struct {

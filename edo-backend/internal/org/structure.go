@@ -18,6 +18,7 @@ import (
 	"edo-backend/internal/history"
 	"edo-backend/internal/httpx"
 	"edo-backend/internal/i18n"
+	"edo-backend/internal/reestr"
 	"edo-backend/internal/response"
 )
 
@@ -29,6 +30,14 @@ type Service struct {
 	// rolesFromUrban: roles come only from urban.uz (the EDO_* roles, copied at sign-in), so the
 	// staff form does not set them. On when the urban.uz sign-in is on.
 	rolesFromUrban bool
+	// reestr: the population register, for the name by PINFL; nil means the lookup is off.
+	reestr *reestr.Client
+}
+
+// WithReestr lets administrators look a person up by PINFL (GET /employees/lookup).
+func (s *Service) WithReestr(c *reestr.Client) *Service {
+	s.reestr = c
+	return s
 }
 
 // WithRolesFromUrban makes urban.uz the only source of roles: the staff form's roles are ignored.

@@ -1822,6 +1822,43 @@ Adds a person with their unit and role in one step: the employee row, a primary 
 
   Audit `object_type = "employee"`, `details = {"op": "created", "role": "<role>", "unitId": <id>}`.
 
+#### `GET /api/v1/employees/lookup`
+Looks a person up in the state population register by PINFL, so the staff form can fill in the name. The same register urban-dashboard-api reads for `/api/exchange/fiz-own`; EDO asks it directly (config `reestr`, `REESTR_USERNAME` / `REESTR_PASSWORD`), not through urban-dashboard-api.
+- **Who:** Admin.
+- **Query parameters:** `pinfl` (string, required) — exactly 14 digits.
+- **Response:**
+  ```json
+  {
+    "pinfl": "31207850120012",
+    "fullName": "ABDURAXIMOV MUXAMMADYUSUF MAXAMMATJON O'G'LI",
+    "fullNameRu": "АБДУРАХИМОВ МУХАММАДЮСУФ МАХАММАТЖОН УГЛИ",
+    "lastName": "ABDURAXIMOV",
+    "firstName": "MUXAMMADYUSUF",
+    "middleName": "MAXAMMATJON O'G'LI",
+    "birthDate": "1985-07-12",
+    "employee": null
+  }
+  ```
+
+  | field | meaning |
+  |---|---|
+  | `fullName` | last, first and middle name in the register's Uzbek (Latin) spelling, as the register writes it (often upper case) |
+  | `fullNameRu` | the same in the Russian spelling; empty when the register has none |
+  | `lastName`, `firstName`, `middleName` | the Uzbek parts |
+  | `birthDate` | as the register gives it |
+  | `employee` | `{id, fullName}` of the **active** employee who already has this PINFL, else `null`. Adding a second one fails with `"pinfl is already used by another employee"` |
+
+  Nothing else from the register (passport, address, contacts, TIN) is returned, logged or stored.
+- **Errors:**
+
+  | HTTP | code | When |
+  |---|---|---|
+  | 400 | `ERR-VALIDATION` | `"pinfl must be 14 digits"` |
+  | 404 | `PINFL-NOT-FOUND` | the register has nobody with this PINFL |
+  | 502 | `PINFL-LOOKUP-FAILED` | the register did not answer, refused EDO's login, or answered something unreadable |
+  | 503 | `PINFL-LOOKUP-OFF` | the register's account is not configured on this installation; the name is typed by hand |
+- **Side effects:** audit `action = "PINFL_LOOKUP"`, `object_type = "pinfl"`, `object_id` = the PINFL masked (`3120******0012`), `details = {"found": true|false}` — for every lookup that reached the register. The register's login token is kept in memory and reused; a refused token is replaced by a new login once.
+
 #### `GET /api/v1/employees/{id}`
 Returns one employee with their workplace history, role rows and linked SSO accounts.
 - **Who:** Read access.

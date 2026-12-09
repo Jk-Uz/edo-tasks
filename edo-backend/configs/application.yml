@@ -93,6 +93,16 @@ telegram:
   # Change only when the Bot API is reached through a proxy or a local Bot API server.
   api-url: ${TELEGRAM_API_URL:https://api.telegram.org}
 
+reestr:
+  # The state population register: an employee's name by PINFL (GET /employees/lookup).
+  # The same register and account urban-dashboard-api uses (api.fizOwn there). Without
+  # the username and password the lookup answers 503 and the name is typed by hand.
+  login-url: ${REESTR_LOGIN_URL:http://172.24.58.11:11765/reestr-user-api/anonymous/login}
+  service-url: ${REESTR_SERVICE_URL:http://172.24.58.11:11765/reestr-indv-admin-api/individual/get-individual-full-data}
+  username: ${REESTR_USERNAME:}
+  password: ${REESTR_PASSWORD:}
+  timeout: 10s
+
 files:
   # filesystem: a directory (mount a volume there); s3: any S3-compatible store.
   storage: ${FILES_STORAGE:filesystem}

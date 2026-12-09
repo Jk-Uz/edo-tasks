@@ -1,9 +1,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
 
-import { api, query } from '@/api/client'
+import { ApiError, api, query } from '@/api/client'
 import { USER_ROLES, type UserRole } from '@/api/types'
 import { Button, Card, Crumbs, ErrorNote, Field, FilterSelect, Pager, Pill, QueryState, formatDate, inputClass } from '@/components/ui'
 import { Icon } from '@/components/icons'
@@ -32,6 +32,15 @@ type Employee = {
   /** 'URBAN': the role comes from the person's urban.uz account and is changed there. */
   roleSource: 'URBAN' | null
 }
+/** What the population register has for a PINFL (GET /employees/lookup). */
+type PinflLookup = {
+  pinfl: string
+  fullName: string
+  fullNameRu: string
+  birthDate: string
+  /** The active employee who already has this PINFL. */
+  employee: { id: number; fullName: string } | null
+}
 type Detail = Employee & {
   employments: { id: number; unitId: number; unitName: string; startDate: string; endDate: string | null; isPrimary: boolean }[]
 }
@@ -40,6 +49,12 @@ const SIZE = 20
 
 /** The bo'lim with its block, when the person sits in a bo'lim rather than in the block itself. */
 const unitText = (e: Pick<Employee, 'unitName' | 'blockName'>) => (e.blockName && e.unitName && e.blockName !== e.unitName ? `${e.blockName} › ${e.unitName}` : e.unitName)
+
+/** A PINFL with its middle hidden: 3120••••••0012. */
+const maskPinfl = (p: string | null) => (p && p.length > 8 ? `${p.slice(0, 4)}${'•'.repeat(p.length - 8)}${p.slice(-4)}` : (p ?? ''))
+
+/** The PINFL as typed into the 14-cell mask: digits so far, then a gap per missing digit. */
+const PINFL_MASK = '_'.repeat(14)
 
 /** Warnings for people the migration left incomplete: no JShShIR (no SSO sign-in) or no bo'lim. */
 function Gaps({ e }: { e: Pick<Employee, 'pinfl' | 'unitId'> }) {
@@ -115,6 +130,11 @@ export function EmployeesPage() {
                   <tr key={e.id} className="click" tabIndex={0} onClick={() => void navigate(`/admin/employees/${e.id}`)} onKeyDown={(ev) => ev.key === 'Enter' && void navigate(`/admin/employees/${e.id}`)}>
                     <td>
                       <span className="t-acc font-medium">{e.fullName}</span> <Gaps e={e} />
+                      {e.pinfl && (
+                        <small className="muted num block" title={t('admin.emp.pinfl')}>
+                          {t('admin.emp.pinfl')}: {maskPinfl(e.pinfl)}
+                        </small>
+                      )}
                     </td>
                     <td>{unitText(e)}</td>
                     <td>{rolesText(e.userRoles, t)}</td>
@@ -146,6 +166,24 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee?: Employee; onC
   })
   const fromUrban = employee?.roleSource === 'URBAN'
   const rolesFromUrban = useRolesFromUrban()
+  // A complete, new PINFL is looked up in the population register; the name found fills
+  // Ф.И.О. unless the administrator has typed one of their own.
+  const lookupOn = f.pinfl.length === 14 && f.pinfl !== employee?.pinfl
+  const lookup = useQuery({
+    queryKey: ['admin', 'pinfl-lookup', f.pinfl],
+    queryFn: () => api.get<PinflLookup>('/employees/lookup' + query({ pinfl: f.pinfl })),
+    enabled: lookupOn,
+    retry: false,
+    staleTime: 10 * 60_000,
+  })
+  const filled = useRef('')
+  const found = lookupOn ? lookup.data : undefined
+  useEffect(() => {
+    if (!found?.fullName) return
+    setF((cur) => (cur.fullName.trim() === '' || cur.fullName === filled.current ? { ...cur, fullName: found.fullName } : cur))
+    filled.current = found.fullName
+  }, [found])
+  const taken = found?.employee && found.employee.id !== employee?.id ? found.employee : null
   const deputy = f.userRoles.includes('DEPUTY')
   const toggle = (r: UserRole, on: boolean) => {
     const next = on ? [...f.userRoles, r] : f.userRoles.filter((x) => x !== r)
@@ -173,26 +211,35 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee?: Employee; onC
   })
   return (
     <FormModal title={employee ? employee.fullName : `${t('admin.section.employees')} — ${t('admin.add')}`} onClose={onClose} onSubmit={() => save.mutate()} pending={save.isPending} error={save.error}>
+      <Field label={<>{t('admin.emp.pinfl')} <b className="t-bad">*</b></>}>
+        <input
+          className={`${inputClass} num tracking-widest`}
+          required
+          aria-required
+          inputMode="numeric"
+          autoComplete="off"
+          spellCheck={false}
+          pattern="\d{14}"
+          maxLength={14}
+          title={t('admin.emp.pinflHint')}
+          placeholder={PINFL_MASK}
+          value={f.pinfl}
+          onChange={(e) => setF({ ...f, pinfl: e.target.value.replace(/\D/g, '').slice(0, 14) })}
+        />
+        <small className={f.pinfl && f.pinfl.length !== 14 ? 't-bad' : 'muted'}>
+          {t('admin.emp.pinflHint')} · {f.pinfl.length}/14
+        </small>
+        {lookupOn && lookup.isFetching && <small className="muted">{t('admin.emp.lookingUp')}</small>}
+        {lookupOn && !lookup.isFetching && found && !taken && <small className="t-ok">{t('admin.emp.foundInReestr', { name: found.fullName })}</small>}
+        {taken && <small className="t-bad">{t('admin.emp.pinflTaken', { name: taken.fullName })}</small>}
+        {lookupOn && !lookup.isFetching && lookup.error instanceof ApiError && <small className="t-warn">{lookup.error.message}</small>}
+      </Field>
       <Field label={t('admin.emp.fullName')}>
         <input className={inputClass} required maxLength={200} value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} />
       </Field>
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('admin.emp.phone')}>
           <input className={inputClass} type="tel" required autoComplete="off" placeholder="+998 90 123 45 67" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
-        </Field>
-        <Field label={t('admin.emp.pinfl')}>
-          <input
-            className={inputClass}
-            required
-            inputMode="numeric"
-            autoComplete="off"
-            pattern="\d{14}"
-            maxLength={14}
-            title={t('admin.emp.pinflHint')}
-            placeholder={t('admin.emp.pinflHint')}
-            value={f.pinfl}
-            onChange={(e) => setF({ ...f, pinfl: e.target.value.replace(/\D/g, '') })}
-          />
         </Field>
         <Field label={t('admin.emp.unit')}>
           <select className={inputClass} required value={f.unitId} onChange={(e) => setF({ ...f, unitId: e.target.value ? Number(e.target.value) : '' })}>
@@ -259,6 +306,7 @@ export function EmployeeDetailPage() {
   })
 
   const [password, setPassword] = useState('')
+  const [showPinfl, setShowPinfl] = useState(false)
 
   if (!emp.data) return <QueryState loading={emp.isLoading} error={emp.error} onRetry={() => void emp.refetch()} />
   const e = emp.data
@@ -313,7 +361,17 @@ export function EmployeeDetailPage() {
           {(
             [
               [t('admin.emp.phone'), e.phone],
-              [t('admin.emp.pinfl'), e.pinfl],
+              [
+                t('admin.emp.pinfl'),
+                e.pinfl && (
+                  <span className="row gap-2">
+                    <span className="num">{showPinfl ? e.pinfl : maskPinfl(e.pinfl)}</span>
+                    <button type="button" className="t-acc text-sm" onClick={() => setShowPinfl(!showPinfl)}>
+                      {t(showPinfl ? 'admin.emp.hidePinfl' : 'admin.emp.showPinfl')}
+                    </button>
+                  </span>
+                ),
+              ],
               [t('admin.emp.roles'), e.userRoles.length ? rolesText(e.userRoles, t) : null],
               [t('admin.emp.unit'), unitText(e)],
               ...(admin ? [[t('admin.emp.login'), e.login] as const] : []),

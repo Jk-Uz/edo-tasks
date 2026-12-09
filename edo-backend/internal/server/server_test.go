@@ -30,6 +30,7 @@ import (
 	"edo-backend/internal/history"
 	"edo-backend/internal/job"
 	"edo-backend/internal/migrations"
+	"edo-backend/internal/reestr"
 	"edo-backend/internal/secret"
 	"edo-backend/internal/server"
 	"edo-backend/internal/telegram"
@@ -50,7 +51,8 @@ type env struct {
 	// jobs and Telegram
 	jobs        *job.Runner
 	tg          *telegram.Service
-	telegramAPI string // address of the fake Bot API, when a test sets one
+	telegramAPI string         // address of the fake Bot API, when a test sets one
+	reestr      *reestr.Client // population register for GET /employees/lookup; nil: off
 
 	devLogin bool // development sign-in without a password
 
@@ -153,6 +155,7 @@ func setup(t *testing.T, opts ...func(*env)) *env {
 	handler = server.New(server.Deps{
 		Pool: pool, Auth: svc, Session: e.authCfg.Session, Audit: audit, Box: e.box, Telegram: e.tg, Files: e.files, Version: "test",
 		DevLogin: e.devLogin, CORS: config.CORS{AllowedOrigins: []string{"http://localhost:3000"}},
+		Reestr: e.reestr,
 	})
 	return e
 }

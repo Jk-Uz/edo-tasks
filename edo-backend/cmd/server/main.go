@@ -22,6 +22,7 @@ import (
 	"edo-backend/internal/history"
 	"edo-backend/internal/job"
 	"edo-backend/internal/migrations"
+	"edo-backend/internal/reestr"
 	"edo-backend/internal/secret"
 	"edo-backend/internal/server"
 	"edo-backend/internal/telegram"
@@ -108,6 +109,7 @@ func run() error {
 			Version:  cfg.App.Version,
 			DevLogin: cfg.Auth.DevLogin,
 			CORS:     cfg.CORS,
+			Reestr:   reestr.New(cfg.Reestr),
 		}),
 		ReadTimeout:  cfg.Server.ReadTimeout,
 		WriteTimeout: cfg.Server.WriteTimeout,

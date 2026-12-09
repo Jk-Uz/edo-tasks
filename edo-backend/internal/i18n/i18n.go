@@ -42,6 +42,10 @@ const (
 	CodeNotRegistered      = "AUTH-NOT-REGISTERED"
 	CodeNoRole             = "AUTH-NO-ROLE" // signed in at urban.uz, but no EDO_* role there
 	CodeLastProvider       = "AUTH-LAST-PROVIDER"
+	// The population register (PINFL lookup): not configured, has nobody, does not answer.
+	CodePinflLookupOff    = "PINFL-LOOKUP-OFF"
+	CodePinflNotFound     = "PINFL-NOT-FOUND"
+	CodePinflLookupFailed = "PINFL-LOOKUP-FAILED"
 
 	// Messages from section 6.4 of the requirements, under their document ids.
 	MsgNoExecutor       = "MSG-01"

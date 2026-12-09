@@ -24,6 +24,7 @@ import (
 	"edo-backend/internal/i18n"
 	"edo-backend/internal/notify"
 	"edo-backend/internal/org"
+	"edo-backend/internal/reestr"
 	"edo-backend/internal/reference"
 	"edo-backend/internal/report"
 	"edo-backend/internal/response"
@@ -44,7 +45,8 @@ type Deps struct {
 	Telegram *telegram.Service // nil: no Telegram endpoints
 	Files    *file.Service
 	Version  string
-	DevLogin bool // development sign-in without a password (config auth.dev-login)
+	DevLogin bool           // development sign-in without a password (config auth.dev-login)
+	Reestr   *reestr.Client // population register for the name by PINFL; nil: lookup off
 	CORS     config.CORS
 }
 
@@ -89,7 +91,7 @@ func New(d Deps) http.Handler {
 		settings.NewHandler(settings.NewService(d.Pool, d.Audit, d.Box)).Routes(r)
 		reference.NewHandler(refs).Routes(r)
 		customfield.NewHandler(fields).Routes(r)
-		org.NewHandler(org.NewService(d.Pool, d.Audit, auth.HashPassword).WithRolesFromUrban(d.Auth.UrbanEnabled())).Routes(r)
+		org.NewHandler(org.NewService(d.Pool, d.Audit, auth.HashPassword).WithRolesFromUrban(d.Auth.UrbanEnabled()).WithReestr(d.Reestr)).Routes(r)
 		tasks := d.Tasks
 		if tasks == nil {
 			tasks = task.NewService(d.Pool, d.Audit, fields)

@@ -9,6 +9,9 @@ services:
       # Optional GitLab CI/CD variables, passed by .gitlab/scripts/service-deploy.sh:
       - EDO_SECRET_KEY=${EDO_SECRET_KEY:-}
       - EDO_PUBLIC_URL=${EDO_PUBLIC_URL:-}
+      # Population register account for the name by PINFL (GET /employees/lookup).
+      - REESTR_USERNAME=${REESTR_USERNAME:-}
+      - REESTR_PASSWORD=${REESTR_PASSWORD:-}
     ports:
       - "${EDO_STG_PORT:-10021}:8080"
     volumes:

@@ -39,6 +39,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Patch("/org-units/{id}", h.updateUnit)
 		r.Post("/org-units/{id}/move", h.moveUnit)
 
+		r.Get("/employees/lookup", h.lookupPinfl)
 		r.Post("/employees", h.createEmployee)
 		r.Patch("/employees/{id}", h.updateEmployee)
 		r.Post("/employees/{id}/password", h.setPassword)
@@ -47,6 +48,12 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/employees/{id}/identities", h.linkIdentity)
 		r.Delete("/identities/{id}", h.unlinkIdentity)
 	})
+}
+
+// lookupPinfl: the name the population register has for ?pinfl=, for the staff form.
+func (h *Handler) lookupPinfl(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.LookupPinfl(r.Context(), actor(r), r.URL.Query().Get("pinfl"))
+	httpx.Write(w, r, out, err)
 }
 
 func actor(r *http.Request) int64 { return auth.PrincipalFrom(r.Context()).EmployeeID }

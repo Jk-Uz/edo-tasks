@@ -1,0 +1,191 @@
+// Package reestr finds a person in the state population register by PINFL, the same
+// register urban-dashboard-api reads for /api/exchange/fiz-own: a login at
+// reestr-user-api gives a token, and reestr-indv-admin-api returns the person.
+//
+// Only the name is used by EDO. The register's answer carries far more (passport,
+// address, contacts); it is never logged or stored.
+package reestr
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"edo-backend/internal/config"
+)
+
+var (
+	// ErrOff: the register's address or credentials are not configured.
+	ErrOff = errors.New("reestr: not configured")
+	// ErrNotFound: the register has nobody with this PINFL.
+	ErrNotFound = errors.New("reestr: person not found")
+)
+
+// Person is a person's name as the register has it.
+type Person struct {
+	PINFL      string
+	LastName   Name
+	FirstName  Name
+	MiddleName Name
+	BirthDate  string
+}
+
+// Name is one name in the register's languages.
+type Name struct {
+	Uz string `json:"uz"`
+	Ru string `json:"ru"`
+	En string `json:"en"`
+}
+
+// FullName joins the names in the order they are written in Uzbekistan:
+// last, first, middle. lang "ru" takes the Russian spelling, anything else the Uzbek one.
+func (p *Person) FullName(lang string) string {
+	pick := func(n Name) string {
+		if lang == "ru" && n.Ru != "" {
+			return n.Ru
+		}
+		if n.Uz != "" {
+			return n.Uz
+		}
+		return n.Ru
+	}
+	var parts []string
+	for _, n := range []Name{p.LastName, p.FirstName, p.MiddleName} {
+		if s := strings.TrimSpace(pick(n)); s != "" {
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+// Client talks to the register. The token from the login is kept and reused until the
+// register refuses it.
+type Client struct {
+	cfg  config.Reestr
+	http *http.Client
+
+	mu    sync.Mutex
+	token string
+}
+
+func New(cfg config.Reestr) *Client {
+	timeout := cfg.Timeout
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	return &Client{cfg: cfg, http: &http.Client{Timeout: timeout}}
+}
+
+// Enabled reports whether the register can be asked at all.
+func (c *Client) Enabled() bool {
+	return c != nil && c.cfg.LoginURL != "" && c.cfg.ServiceURL != "" && c.cfg.Username != "" && c.cfg.Password != ""
+}
+
+// Find returns the person with this PINFL.
+func (c *Client) Find(ctx context.Context, pinfl string) (*Person, error) {
+	if !c.Enabled() {
+		return nil, ErrOff
+	}
+	token, err := c.login(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	p, status, err := c.find(ctx, token, pinfl)
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		// The kept token has expired: log in again once.
+		if token, err = c.login(ctx, true); err != nil {
+			return nil, err
+		}
+		p, _, err = c.find(ctx, token, pinfl)
+	}
+	return p, err
+}
+
+func (c *Client) login(ctx context.Context, fresh bool) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.token != "" && !fresh {
+		return c.token, nil
+	}
+	body, _ := json.Marshal(map[string]string{"username": c.cfg.Username, "password": c.cfg.Password})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.LoginURL, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("reestr login: %w", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("reestr login: HTTP %d", resp.StatusCode)
+	}
+	// The login answers with the bare token.
+	token := strings.Trim(strings.TrimSpace(string(raw)), `"`)
+	if token == "" {
+		return "", errors.New("reestr login: empty token")
+	}
+	c.token = token
+	return token, nil
+}
+
+func (c *Client) find(ctx context.Context, token, pinfl string) (*Person, int, error) {
+	u, err := url.Parse(c.cfg.ServiceURL)
+	if err != nil {
+		return nil, 0, err
+	}
+	q := u.Query()
+	q.Set("pinfl", pinfl)
+	u.RawQuery = q.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("reestr: %w", err)
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Success bool   `json:"success"`
+		Message string `json:"message"`
+		Data    *struct {
+			PINFL      string `json:"pinfl"`
+			LastName   Name   `json:"lastName"`
+			FirstName  Name   `json:"firstName"`
+			MiddleName Name   `json:"middleName"`
+			BirthDate  string `json:"birthDate"`
+		} `json:"data"`
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, resp.StatusCode, ErrNotFound
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, resp.StatusCode, fmt.Errorf("reestr: HTTP %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return nil, resp.StatusCode, fmt.Errorf("reestr: bad answer: %w", err)
+	}
+	// The register answers success=false when it has nobody with the PINFL.
+	if !out.Success || out.Data == nil || (out.Data.LastName == Name{} && out.Data.FirstName == Name{}) {
+		return nil, resp.StatusCode, ErrNotFound
+	}
+	d := out.Data
+	p := &Person{PINFL: d.PINFL, LastName: d.LastName, FirstName: d.FirstName, MiddleName: d.MiddleName, BirthDate: d.BirthDate}
+	if p.PINFL == "" {
+		p.PINFL = pinfl
+	}
+	return p, resp.StatusCode, nil
+}
