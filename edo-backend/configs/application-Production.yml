@@ -1,0 +1,56 @@
+# Production (APP_PROFILE=Production), laid over application.yml.
+# No secret is kept here: the database password, the urban.uz client secret, the population
+# register account and the first administrator come from GitLab CI/CD variables
+# (EDO_PROD_*, see .gitlab-ci.yml), passed by .gitlab/scripts/service-deploy.sh.
+
+log:
+  format: json
+
+# The production council application database (the one urban-concil-application-api uses
+# for its own tables), in our own schema "urbanlab_edo": its tables are in "public" with
+# their goose history in public.goose_db_version, ours in urbanlab_edo.goose_db_version, so the
+# two services never touch each other's tables. The schema is created on the first start
+# (the user needs CREATE on the database).
+datasource:
+  host: ${DB_HOST:172.24.53.236}
+  port: ${DB_PORT:5432}
+  database: ${DB_NAME:council_applications_db}
+  username: ${DB_USER:council_applications_user}
+  password: ${DB_PASSWORD:}
+  schema: ${DB_SCHEMA:urbanlab_edo}
+  max-conns: ${DB_MAX_CONNS:10}
+  application-name: edo-backend-prod
+
+auth:
+  public-url: ${EDO_PUBLIC_URL:}
+  session:
+    secure: ${AUTH_COOKIE_SECURE:true}
+  dev-login: false
+  # urban.uz sign-in on production: the same user-api (auth.kadastr.uz) and client (2865) as
+  # urban-operator-api and urban-concil-application-api in production.
+  urban-sso:
+    enabled: ${AUTH_URBAN_SSO_ENABLED:true}
+    authorize-uri: ${AUTH_URBAN_SSO_AUTHORIZE_URI:https://auth.kadastr.uz/api/user-api/v1/oauth/authorize}
+    token-uri: ${AUTH_URBAN_SSO_TOKEN_URI:https://auth.kadastr.uz/api/user-api/v1/oauth/token}
+    account-uri: ${AUTH_URBAN_SSO_ACCOUNT_URI:https://auth.kadastr.uz/api/user-api/oauth/account}
+    logout-uri: ${AUTH_URBAN_SSO_LOGOUT_URI:https://auth.kadastr.uz/api/user-api/logout-application}
+    client-id: ${AUTH_URBAN_SSO_CLIENT_ID:2865}
+    client-secret: ${AUTH_URBAN_SSO_CLIENT_SECRET:}
+    redirect-uri: ${AUTH_URBAN_SSO_REDIRECT_URI:}
+    cookie:
+      secure: true
+  # First administrator, created only while the installation has no active administrator.
+  # Empty by default: set EDO_PROD_ADMIN_LOGIN / EDO_PROD_ADMIN_PASSWORD for the first deploy.
+  bootstrap-admin:
+    login: ${EDO_ADMIN_LOGIN:}
+    password: ${EDO_ADMIN_PASSWORD:}
+    full-name: ${EDO_ADMIN_NAME:Administrator}
+
+# The production population register, as urban-dashboard-api (api.fizOwn) uses it.
+reestr:
+  login-url: ${REESTR_LOGIN_URL:http://reestr-api.soliq.local/reestr-user-api/anonymous/login}
+  service-url: ${REESTR_SERVICE_URL:http://reestr-api.soliq.local/reestr-indv-admin-api/individual/get-individual-full-data}
+
+files:
+  storage: filesystem
+  path: ${FILES_PATH:/app/data/files} # the edo-files volume in docker-compose.Production.yml

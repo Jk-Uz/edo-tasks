@@ -1,0 +1,45 @@
+services:
+  edo-backend:
+    image: ${IMAGE}
+    environment:
+      - TZ=Asia/Tashkent
+      - APP_PROFILE=Production
+      - SERVER_PORT=8080
+      # Settings: configs/application-Production.yml. Secrets from GitLab CI/CD variables
+      # (EDO_PROD_*), passed by .gitlab/scripts/service-deploy.sh.
+      - DB_PASSWORD=${DB_PASSWORD:-}
+      - EDO_SECRET_KEY=${EDO_SECRET_KEY:-}
+      - EDO_PUBLIC_URL=${EDO_PUBLIC_URL:-}
+      - AUTH_URBAN_SSO_CLIENT_SECRET=${AUTH_URBAN_SSO_CLIENT_SECRET:-}
+      - AUTH_URBAN_SSO_REDIRECT_URI=${AUTH_URBAN_SSO_REDIRECT_URI:-}
+      - EDO_ADMIN_LOGIN=${EDO_ADMIN_LOGIN:-}
+      - EDO_ADMIN_PASSWORD=${EDO_ADMIN_PASSWORD:-}
+      - REESTR_USERNAME=${REESTR_USERNAME:-}
+      - REESTR_PASSWORD=${REESTR_PASSWORD:-}
+    ports:
+      - "${EDO_PROD_PORT:-10024}:8080"
+    volumes:
+      - edo-files:/app/data/files
+    deploy:
+      mode: replicated
+      replicas: 1
+      update_config:
+        parallelism: 1
+        delay: 1s
+        order: start-first
+    networks:
+      - gnk_apps
+    dns:
+      - 172.24.34.1
+      - 172.24.34.17
+      - 172.24.34.18
+
+# Task files and the logo. A local volume: it lives on the node that runs the service.
+# To keep files when the service moves to another node, switch to NFS as
+# urban-concil-application-api does (driver_opts type nfs, addr=pure-2.soliq.uz).
+volumes:
+  edo-files:
+
+networks:
+  gnk_apps:
+    external: true

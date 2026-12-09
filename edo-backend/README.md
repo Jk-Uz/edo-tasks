@@ -195,6 +195,33 @@ It uses the same configuration as the server and creates the Committee's structu
 
 `configs/application.yml`; every `${NAME:default}` can be overridden by an environment variable.
 `APP_PROFILE=Staging` lays `configs/application-Staging.yml` over the base file. `CONFIG_DIR` changes the directory.
+`APP_PROFILE=Production` lays `configs/application-Production.yml` over it instead.
+
+## Deploy
+
+GitLab CI (`.gitlab-ci.yml`), as urban-concil-application-api:
+
+| Branch | Stage | Server | Port | Database / schema |
+|---|---|---|---|---|
+| `master` | STAGING, automatic | 172.24.60.33 | 10021 | `council_applications_db` on 172.24.61.11, schema `edo` |
+| `production` | LIVE, by hand | 172.24.55.238 | 10024 (`EDO_PROD_PORT`) | `council_applications_db` on 172.24.53.236, schema `urbanlab_edo` |
+
+The schema and its goose history (`<schema>.goose_db_version`) are created on the first start; the council service's tables in `public` are not touched.
+
+Production keeps no secrets in the repository. Set these masked CI/CD variables before the first LIVE deploy:
+
+| Variable | Needed | What |
+|---|---|---|
+| `EDO_PROD_DB_PASSWORD` | yes | `council_applications_user` on the production council database |
+| `EDO_PROD_SECRET_KEY` | yes | `openssl rand -base64 32` |
+| `EDO_PROD_SSO_CLIENT_SECRET` | for sign-in | user-api client 2865 (same as `CONCIL_PROD_SSO_CLIENT_SECRET`) |
+| `EDO_PROD_PUBLIC_URL` | for sign-in | the address users open, e.g. `https://<host>/api/edo-api` |
+| `EDO_PROD_SSO_REDIRECT_URI` | for sign-in | `<public url>/api/v1/auth/callback/urban`, registered for client 2865 |
+| `EDO_PROD_REESTR_USERNAME`, `EDO_PROD_REESTR_PASSWORD` | for name by PINFL | production population register account (`api.fizOwn` in urban-dashboard-api) |
+| `EDO_PROD_ADMIN_LOGIN`, `EDO_PROD_ADMIN_PASSWORD` | first deploy only | first administrator, created while there is none; remove afterwards |
+| `EDO_PROD_PORT` | no | host port, default 10024 |
+
+Task files are kept in the `edo-files` Docker volume on the node that runs the service.
 
 ## Migrations
 
