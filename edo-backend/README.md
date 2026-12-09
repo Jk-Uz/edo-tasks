@@ -208,24 +208,11 @@ GitLab CI (`.gitlab-ci.yml`), as urban-concil-application-api:
 | Branch | Stage | Server | Port | Database / schema |
 |---|---|---|---|---|
 | `master` | STAGING, automatic | 172.24.60.33 | 10021 | `council_applications_db` on 172.24.61.11, schema `edo` |
-| `production` | LIVE, by hand | 172.24.55.238 | 10024 (`EDO_PROD_PORT`) | `council_applications_db` on 172.24.53.236, schema `urbanlab_edo` |
+| `production` | LIVE, by hand | 172.24.55.238 | 10024 (`EDO_PROD_PORT`) | `qurilish_obj_db` on 172.24.53.248:5432 (the urban project's database), schema `urbanlab_edo` |
 
-The schema and its goose history (`<schema>.goose_db_version`) are created on the first start; the council service's tables in `public` are not touched.
+The schema and its goose history (`<schema>.goose_db_version`) are created on the first start; other services' tables (the council service on staging, the urban services on production) are not touched.
 
-Production keeps no secrets in the repository. Set these masked CI/CD variables before the first LIVE deploy:
-
-| Variable | Needed | What |
-|---|---|---|
-| `EDO_PROD_DB_PASSWORD` | yes | `council_applications_user` on the production council database |
-| `EDO_PROD_SECRET_KEY` | yes | `openssl rand -base64 32` |
-| `EDO_PROD_SSO_CLIENT_SECRET` | for sign-in | user-api client 2865 (same as `CONCIL_PROD_SSO_CLIENT_SECRET`) |
-| `EDO_PROD_PUBLIC_URL` | for sign-in | the address users open, e.g. `https://<host>/api/edo-api` |
-| `EDO_PROD_SSO_REDIRECT_URI` | for sign-in | `<public url>/api/v1/auth/callback/urban`, registered for client 2865 |
-| `EDO_PROD_REESTR_USERNAME`, `EDO_PROD_REESTR_PASSWORD` | for name by PINFL | production population register account (`api.fizOwn` in urban-dashboard-api) |
-| `EDO_PROD_ADMIN_LOGIN`, `EDO_PROD_ADMIN_PASSWORD` | first deploy only | first administrator, created while there is none; remove afterwards |
-| `EDO_PROD_S3_ENDPOINT`, `EDO_PROD_S3_ACCESS_KEY`, `EDO_PROD_S3_SECRET_KEY` | yes | RustFS address and the backend's own key (see «RustFS and permissions»); the server does not start without them |
-| `EDO_PROD_S3_BUCKET` | no | RustFS bucket, default `urbanlab-edo-files` |
-| `EDO_PROD_PORT` | no | host port, default 10024 |
+Production, like staging, keeps every setting in its yml: `configs/application-Production.yml` holds the database login, the secret key, the SSO client secret and redirect, the first administrator, the population register account and the RustFS key. The production deploy passes no variable but `EDO_PROD_PORT` (host port, default 10024), because an empty variable would override a value in the yml. Values marked `TODO: fill in` there must be set before the first LIVE deploy.
 
 Task files and the logo are kept in RustFS, so the services have no volume. Staging's RustFS address (`http://172.24.60.83:9000`), bucket and key are defaults in `configs/application-Staging.yml`, like its database login; the staging deploy passes no `S3_*`, because an empty variable would override them. Staging shares the escrow project's bucket `escrow-files` and its key (user `escrow-user`, policy `escrow-files-ew`); edo's files are under `edo/` there. Production has its own bucket `urbanlab-edo-files` and a key with [deploy/rustfs/edo-policy.json](deploy/rustfs/edo-policy.json), which covers `urbanlab-edo-files/edo/*`: changing `S3_BUCKET` or `S3_PREFIX` there needs the same change in the policy.
 

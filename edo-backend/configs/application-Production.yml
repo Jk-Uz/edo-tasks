@@ -6,23 +6,27 @@
 log:
   format: json
 
-# The production council application database (the one urban-concil-application-api uses
-# for its own tables), in our own schema "urbanlab_edo": its tables are in "public" with
-# their goose history in public.goose_db_version, ours in urbanlab_edo.goose_db_version, so the
-# two services never touch each other's tables. The schema is created on the first start
-# (the user needs CREATE on the database).
+# The urban project's production database qurilish_obj_db (the one urban-dashboard-api and
+# the other urban services use), in our own schema "urbanlab_edo": our tables and their goose
+# history (urbanlab_edo.goose_db_version) stay there, so EDO never touches the urban tables.
+# The schema is created on the first start (the user needs CREATE on the database).
 datasource:
-  host: ${DB_HOST:172.24.53.236}
+  # The urban project's production database (as urban-dashboard-api), own schema urbanlab_edo.
+  # Port 5432 is the server itself; 6432 is the pooler, which suits neither the migrations at
+  # start (they hold a session lock) nor prepared statements.
+  host: ${DB_HOST:172.24.53.248}
   port: ${DB_PORT:5432}
-  database: ${DB_NAME:council_applications_db}
-  username: ${DB_USER:council_applications_user}
-  password: ${DB_PASSWORD:}
+  database: ${DB_NAME:qurilish_obj_db}
+  username: ${DB_USER:qurilish_obj_user}
+  password: '${DB_PASSWORD:yXrlqr6FKR2MW893}' # qurilish_obj_user (as urban-dashboard-api)
   schema: ${DB_SCHEMA:urbanlab_edo}
   max-conns: ${DB_MAX_CONNS:10}
   application-name: edo-backend-prod
 
 auth:
-  public-url: ${EDO_PUBLIC_URL:}
+  public-url: ${EDO_PUBLIC_URL:https://operator.urban.uz/api/edo-api} # as staging: stg-operator.urban.uz/api/edo-api
+  # Production's own key (made for production, not staging's). Keep it unchanged.
+  secret-key: '${EDO_SECRET_KEY:gI8sWHL4gU0KOg4fA58lcJtUs+EbSuwUQmGpdAIHBps=}'
   session:
     secure: ${AUTH_COOKIE_SECURE:true}
   dev-login: false
@@ -35,29 +39,33 @@ auth:
     account-uri: ${AUTH_URBAN_SSO_ACCOUNT_URI:https://auth.kadastr.uz/api/user-api/oauth/account}
     logout-uri: ${AUTH_URBAN_SSO_LOGOUT_URI:https://auth.kadastr.uz/api/user-api/logout-application}
     client-id: ${AUTH_URBAN_SSO_CLIENT_ID:2865}
-    client-secret: ${AUTH_URBAN_SSO_CLIENT_SECRET:}
-    redirect-uri: ${AUTH_URBAN_SSO_REDIRECT_URI:}
+    client-secret: '${AUTH_URBAN_SSO_CLIENT_SECRET:123$}' # client 2865 (as urban-dashboard-api)
+    redirect-uri: ${AUTH_URBAN_SSO_REDIRECT_URI:https://operator.urban.uz/api/edo-api/api/v1/auth/callback/urban} # must be registered for client 2865
     cookie:
       secure: true
   # First administrator, created only while the installation has no active administrator.
-  # Empty by default: set EDO_PROD_ADMIN_LOGIN / EDO_PROD_ADMIN_PASSWORD for the first deploy.
   bootstrap-admin:
-    login: ${EDO_ADMIN_LOGIN:}
-    password: ${EDO_ADMIN_PASSWORD:}
+    login: ${EDO_ADMIN_LOGIN:admin}
+    password: '${EDO_ADMIN_PASSWORD:2yoOK47AmQQPwdvBWMb5}'
     full-name: ${EDO_ADMIN_NAME:Administrator}
 
 # The production population register, as urban-dashboard-api (api.fizOwn) uses it.
 reestr:
   login-url: ${REESTR_LOGIN_URL:http://reestr-api.soliq.local/reestr-user-api/anonymous/login}
   service-url: ${REESTR_SERVICE_URL:http://reestr-api.soliq.local/reestr-indv-admin-api/individual/get-individual-full-data}
+  username: '${REESTR_USERNAME:reestr_data}' # as urban-dashboard-api api.fizOwn
+  password: '${REESTR_PASSWORD:reestrdata123#}'
 
 files:
-  # RustFS (S3-compatible). Set S3_ENDPOINT, S3_ACCESS_KEY, S3_SECRET_KEY: the key of the
+  # RustFS (S3-compatible): the key of the
   # backend's own RustFS user with deploy/rustfs/edo-policy.json, never the root key.
   # The start fails if the bucket is missing or the key may not use it.
   storage: ${FILES_STORAGE:s3}
   s3:
-    endpoint: ${S3_ENDPOINT:}
+    endpoint: ${S3_ENDPOINT:http://172.24.55.232:9000}
+    region: ${S3_REGION:us-east-1}
     bucket: ${S3_BUCKET:urbanlab-edo-files}
     prefix: ${S3_PREFIX:edo}
+    access-key: '${S3_ACCESS_KEY:486BCDC171F32BE98AEE}'
+    secret-key: '${S3_SECRET_KEY:40e36604f4448e52d45f24ff0366c638fd603d8d}'
     path-style: ${S3_PATH_STYLE:true}
