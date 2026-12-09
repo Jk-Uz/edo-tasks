@@ -94,9 +94,8 @@ func (s *Service) Send(ctx context.Context, p *auth.Principal, in Input, draftID
 		if err := c.plan(today); err != nil {
 			return err
 		}
-		if c.due != nil && c.due.Before(today) {
-			return msg(i18n.MsgDueInPast) // BR-015
-		}
+		// A one-off task may be sent with a deadline already past (recording late paperwork):
+		// it is OVERDUE from the start. A recurring one still starts today or later.
 		if len(c.Executors) > maxExecutors {
 			return httpx.Invalid("a task can have at most %d executors", maxExecutors) // BR-010
 		}

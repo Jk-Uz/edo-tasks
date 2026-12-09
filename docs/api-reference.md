@@ -110,7 +110,7 @@ Business message codes, kept under their requirement ids:
 |---|---|
 | `MSG-01` | choose at least one executor |
 | `MSG-02` | 1-tur needs exactly one main executor and at least one co-executor |
-| `MSG-03` | the due date can't be before today |
+| `MSG-03` | the due date can't be before today (when a deadline is moved; a new one-off task may have a past deadline) |
 | `MSG-04` | enter the task text or upload an approved file |
 | `MSG-05` | this number is already used by another task |
 | `MSG-06` | the employee is inactive and can't be an executor |
@@ -2734,7 +2734,7 @@ Periodic example (only the differing fields):
 | `executors[].role` | string | yes | `MAIN_WITH_CO`: exactly one `MAIN`, at least one `CO`, no other role (MSG-02). `EQUAL`: every role `EQUAL` |
 | `recurrence` | string | yes | `ONCE`, `DAILY`, `EVERY_N_DAYS`, `WEEKLY`, `MONTHLY`, `PERMANENT` |
 | `priority` | string/null | no | `HIGH`, `MEDIUM` or `LOW` (case-insensitive, stored upper-case); absent, `null` or `""` = no priority. A recurring task keeps it on every instance |
-| `dueDate` | date/null | `ONCE`: yes | `PERMANENT`: must be absent. Periodic: optional — when omitted it is computed from `startDate` and the rule (DAILY: the start day; EVERY_N_DAYS: start + N − 1 days; WEEKLY: first matching weekday from start; MONTHLY: the chosen day this month, or next month if already past; short months use their last day). Not before today (MSG-03). Periodic: not before `startDate` |
+| `dueDate` | date/null | `ONCE`: yes | `PERMANENT`: must be absent. Periodic: optional — when omitted it is computed from `startDate` and the rule (DAILY: the start day; EVERY_N_DAYS: start + N − 1 days; WEEKLY: first matching weekday from start; MONTHLY: the chosen day this month, or next month if already past; short months use their last day). `ONCE`: may be before today — the task is then `OVERDUE` from the start. Periodic: not before `startDate` (which is not in the past) |
 | `startDate` | date/null | no | periodic only; default today; not in the past |
 | `intervalDays` | int/null | `EVERY_N_DAYS`: yes | 1–3650; only for `EVERY_N_DAYS` |
 | `weekday` | int/null | `WEEKLY`: yes unless `dueDate` given | 1 (Monday) – 7 (Sunday); default: weekday of `dueDate`; `dueDate` must fall on it; only for `WEEKLY` |
@@ -2774,7 +2774,6 @@ Automatic number: the document type's own template, else the `task.number_templa
 | 400 | `ERR-VALIDATION` | custom fields: "`<code>`: a value is required", "`<code>`: no such field", "`<code>`: must be text / must be a number / must be a date like 2026-12-31 / must be true or false / must be one of the field's active options / must be a list of option codes / every item must be one of the field's active options / longer than N characters" |
 | 400 | `ERR-VALIDATION` | "document type, task type and form must be active values of their lists" |
 | 400 | `ERR-VALIDATION` | "startDate cannot be in the past" / "dueDate is before startDate" / "endDate is before the first deadline" |
-| 400 | `MSG-03` | deadline before today |
 | 400 | `ERR-VALIDATION` | "a task can have at most `<n>` executors" |
 | 400 | `MSG-06` | an executor is not an `ACTIVE` employee (or does not exist) |
 | 400 | `ERR-VALIDATION` | "`<full name>` cannot be an executor": an executor holds no valid `EXECUTOR` role (a nazoratchi or an administrator). With several such people, the first by name is reported. Checked after MSG-06 |

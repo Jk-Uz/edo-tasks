@@ -210,7 +210,6 @@ func TestSendTask(t *testing.T) {
 	refuse("1-tur with an equal executor", with(type1, "executors", []any{main(w.karimovID), co(w.saidovID), map[string]any{"employeeId": w.qodirovID, "role": "EQUAL"}}), "MSG-02")
 	refuse("2-tur with a main executor", with(w.base(), "executors", []any{main(w.karimovID)}), "ERR-VALIDATION")
 	refuse("same person twice", w.base(w.karimovID, w.karimovID), "ERR-VALIDATION")
-	refuse("deadline yesterday", with(w.base(w.karimovID), "dueDate", day(-1)), "MSG-03")
 	refuse("no deadline", with(w.base(w.karimovID), "dueDate", nil), "ERR-VALIDATION")
 	refuse("permanent with a deadline", with(w.base(w.karimovID), "recurrence", "PERMANENT"), "ERR-VALIDATION")
 	refuse("unknown recurrence", with(w.base(w.karimovID), "recurrence", "YEARLY"), "ERR-VALIDATION")
@@ -575,4 +574,26 @@ func TestVisibility(t *testing.T) {
 	if c := customOf(); c["region"] != "Toshkent" || len(c) != 1 {
 		t.Errorf("list row custom values: %v", c)
 	}
+}
+
+// A one-off task may be sent with a deadline already past: it is overdue from the start.
+// Moving a deadline later still refuses a past date (MSG-03).
+func TestTaskPastDeadline(t *testing.T) {
+	w := newWorld(t)
+	g := w.giver
+	var c struct {
+		ID            int64
+		DueDate       string
+		Status        string
+		DaysLeft      *int
+		DeadlineGroup *string
+	}
+	g.ok("POST", "/tasks", with(w.base(w.karimovID), "dueDate", day(-3)), &c)
+	if c.DueDate != day(-3) || c.Status != "OVERDUE" || c.DaysLeft == nil || *c.DaysLeft != -3 || c.DeadlineGroup == nil || *c.DeadlineGroup != "OVERDUE" {
+		t.Fatalf("past deadline: %+v", c)
+	}
+	if n := listTotal(g, "deadlineGroup=OVERDUE"); n != 1 {
+		t.Errorf("overdue list: %d", n)
+	}
+	g.fails("recurring start in the past", "POST", "/tasks", with(w.base(w.karimovID), "recurrence", "DAILY", "dueDate", nil, "startDate", day(-1)), 400, "ERR-VALIDATION")
 }

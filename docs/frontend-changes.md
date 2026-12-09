@@ -177,6 +177,14 @@ This is separate from any admin custom field with the code `priority` (staging h
 
 ---
 
+## 7. One-off task with a past deadline
+
+`POST /tasks` with `"recurrence": "ONCE"` now accepts a `dueDate` before today (no more `MSG-03` there). The task is `OVERDUE` at once (`daysLeft` negative, `deadlineGroup` `OVERDUE`). The form's due-date field already has no minimum, so nothing to change; optionally warn «Муддат ўтган — топшириқ дарҳол муддати ўтган бўлади».
+
+Unchanged: a recurring task's `startDate` still cannot be in the past, and moving a deadline (`PATCH /tasks/{id}/due-date`) still refuses a past date with `MSG-03`.
+
+---
+
 ## Deploy status
 
 - Backend: pushed to GitLab `master`, deployed to staging by CI.
