@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
@@ -47,7 +48,7 @@ func NewStorage(ctx context.Context, cfg config.Files) (Storage, error) {
 		}
 		return &fsStorage{dir: dir}, nil
 	case "s3":
-		return newS3(cfg.S3)
+		return newS3(ctx, cfg.S3)
 	default:
 		return nil, fmt.Errorf("files.storage must be filesystem or s3, not %q", cfg.Storage)
 	}
@@ -120,9 +121,15 @@ type s3Storage struct {
 	prefix string
 }
 
-func newS3(c config.S3) (Storage, error) {
+// newS3 connects to any S3-compatible store (RustFS, MinIO, Ceph, AWS) and checks, before
+// the server starts, that the bucket is there and the key may use it: a wrong endpoint,
+// key or bucket stops the start instead of failing the first upload.
+func newS3(ctx context.Context, c config.S3) (Storage, error) {
 	if c.Bucket == "" {
 		return nil, errors.New("files.s3.bucket is required")
+	}
+	if c.AccessKey == "" || c.SecretKey == "" {
+		return nil, errors.New("files.s3.access-key and files.s3.secret-key are required")
 	}
 	region := c.Region
 	if region == "" {
@@ -140,7 +147,14 @@ func newS3(c config.S3) (Storage, error) {
 	if c.Endpoint != "" {
 		opts.BaseEndpoint = aws.String(c.Endpoint)
 	}
-	return &s3Storage{client: s3.New(opts), bucket: c.Bucket, prefix: strings.Trim(c.Prefix, "/")}, nil
+	st := &s3Storage{client: s3.New(opts), bucket: c.Bucket, prefix: strings.Trim(c.Prefix, "/")}
+	check, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if _, err := st.client.HeadBucket(check, &s3.HeadBucketInput{Bucket: &st.bucket}); err != nil {
+		return nil, fmt.Errorf("files.s3: bucket %q at %s is not usable with the configured key "+
+			"(the bucket must exist and the key's policy must allow s3:ListBucket on it): %w", c.Bucket, c.Endpoint, err)
+	}
+	return st, nil
 }
 
 func (s *s3Storage) key(k string) string {

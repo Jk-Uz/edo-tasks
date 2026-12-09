@@ -68,3 +68,26 @@ func TestMissingProfileFileIsNotAnError(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Production and Staging keep files in RustFS; the keys come from the environment
+// through application.yml, which the profile's s3 block must not erase.
+func TestShippedProfilesUseS3(t *testing.T) {
+	t.Setenv("S3_ENDPOINT", "http://rustfs:9000")
+	t.Setenv("S3_ACCESS_KEY", "edo-backend")
+	t.Setenv("S3_SECRET_KEY", "secret")
+	for _, profile := range []string{"Production", "Staging"} {
+		cfg := &Config{}
+		dir := filepath.Join("..", "..", "configs")
+		if err := loadFile(filepath.Join(dir, "application.yml"), cfg); err != nil {
+			t.Fatal(err)
+		}
+		if err := loadFile(filepath.Join(dir, "application-"+profile+".yml"), cfg); err != nil {
+			t.Fatal(err)
+		}
+		s := cfg.Files.S3
+		if cfg.Files.Storage != "s3" || s.Endpoint != "http://rustfs:9000" || s.Bucket != "edo-files" ||
+			s.Prefix != "edo" || !s.PathStyle || s.AccessKey != "edo-backend" || s.SecretKey != "secret" {
+			t.Errorf("%s files = %+v", profile, cfg.Files)
+		}
+	}
+}

@@ -16,6 +16,11 @@ services:
       - EDO_ADMIN_PASSWORD=${EDO_ADMIN_PASSWORD:-}
       - REESTR_USERNAME=${REESTR_USERNAME:-}
       - REESTR_PASSWORD=${REESTR_PASSWORD:-}
+      # RustFS file storage (S3-compatible): the backend's own key, never the root key.
+      - S3_ENDPOINT=${S3_ENDPOINT:-}
+      - S3_BUCKET=${S3_BUCKET:-edo-files}
+      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-}
+      - S3_SECRET_KEY=${S3_SECRET_KEY:-}
     ports:
       - "${EDO_PROD_PORT:-10024}:8080"
     deploy:
@@ -32,9 +37,7 @@ services:
       - 172.24.34.17
       - 172.24.34.18
 
-# Task files and the logo. A local volume: it lives on the node that runs the service.
-# To keep files when the service moves to another node, switch to NFS as
-# urban-concil-application-api does (driver_opts type nfs, addr=pure-2.soliq.uz).
+# Task files and the logo are kept in RustFS (S3_* above), so the service needs no volume.
 networks:
   gnk_apps:
     external: true

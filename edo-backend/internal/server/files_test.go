@@ -386,6 +386,10 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method {
+	case "HEAD": // HeadBucket at start
+		if r.URL.Path != "/edo-files" && r.URL.Path != "/edo-files/" {
+			w.WriteHeader(404)
+		}
 	case "PUT":
 		b, _ := io.ReadAll(r.Body)
 		f.objects[r.URL.Path] = b

@@ -23,7 +23,7 @@ Status: **design only, no code yet.** Section 11 lists what is still open.
 | Fixed for all buyers | Four roles, three task statuses, two distribution types |
 | Notifications | In-app + **Telegram bot**; e-mail deferred (see 7) |
 | Reminders | 3 days, 1 day, **due day (new)**, overdue — all at 09:00 |
-| Files | Filesystem by default, S3-compatible optional; max 50 MB; PDF, Office, images; ClamAV optional |
+| Files | RustFS (S3-compatible): private bucket, the backend's own key, who sees a file decided by the backend; a directory for local `go run`; max 50 MB; PDF, Office, images; ClamAV optional |
 | Audit | Kept forever |
 | Existing tasks | Not imported by the system; loaded manually by us at go-live if needed |
 | HR sync | Not now |
