@@ -3743,8 +3743,8 @@ The main table of the home page («Общие показатели»): task–ex
 | `today` | in-progress pairs, task due today |
 | `near` | in-progress pairs, task due in 1–3 days |
 | `overdue` | pairs in state `OVERDUE` |
-| `byDocType` | object: key = document-type reference id **as a string**, value = pairs (all states) of tasks with that type; only non-zero keys present |
-| `byForm` | object: key = task-form reference id as a string, value = pairs (all states); only non-zero keys present |
+| `byDocType` | object: key = document-type reference id **as a string**, value = **overdue** pairs of tasks with that type; only non-zero keys present. They add up to `overdue`, not to `total` |
+| `byForm` | object: key = task-form reference id as a string, value = **overdue** pairs of tasks with that form; only non-zero keys present. They add up to `overdue` |
 
 There is no `percent` and no `doneLate` in `Cells`.
 
@@ -3761,14 +3761,14 @@ There is no `percent` and no `doneLate` in `Cells`.
   },
   "total": {
     "total": 8, "done": 4, "inProgress": 3, "today": 1, "near": 1, "overdue": 1,
-    "byDocType": { "10": 8 }, "byForm": { "31": 8 }
+    "byDocType": { "10": 1 }, "byForm": { "31": 1 }
   },
   "groups": [
     {
       "unitId": 2,
       "label": "Raisning birinchi o'rinbosari",
       "headName": "Heada",
-      "cells": { "total": 4, "done": 3, "inProgress": 1, "today": 0, "near": 1, "overdue": 0, "byDocType": { "10": 4 }, "byForm": { "31": 4 } },
+      "cells": { "total": 4, "done": 3, "inProgress": 1, "today": 0, "near": 1, "overdue": 0, "byDocType": {}, "byForm": {} },
       "rows": [
         {
           "kind": "unit",
@@ -3777,9 +3777,9 @@ There is no `percent` and no `doneLate` in `Cells`.
           "external": false,
           "people": [
             { "id": 42, "fullName": "Karimov",
-              "cells": { "total": 4, "done": 3, "inProgress": 1, "today": 0, "near": 1, "overdue": 0, "byDocType": { "10": 4 }, "byForm": { "31": 4 } } }
+              "cells": { "total": 4, "done": 3, "inProgress": 1, "today": 0, "near": 1, "overdue": 0, "byDocType": {}, "byForm": {} } }
           ],
-          "cells": { "total": 4, "done": 3, "inProgress": 1, "today": 0, "near": 1, "overdue": 0, "byDocType": { "10": 4 }, "byForm": { "31": 4 } }
+          "cells": { "total": 4, "done": 3, "inProgress": 1, "today": 0, "near": 1, "overdue": 0, "byDocType": {}, "byForm": {} }
         }
       ]
     },
@@ -3787,10 +3787,10 @@ There is no `percent` and no `doneLate` in `Cells`.
       "unitId": 3,
       "label": "Rais o'rinbosari (B)",
       "headName": null,
-      "cells": { "total": 4, "done": 1, "inProgress": 2, "today": 1, "near": 0, "overdue": 1, "byDocType": { "10": 4 }, "byForm": { "31": 4 } },
+      "cells": { "total": 4, "done": 1, "inProgress": 2, "today": 1, "near": 0, "overdue": 1, "byDocType": { "10": 1 }, "byForm": { "31": 1 } },
       "rows": [
         { "kind": "unit", "unitId": 6, "label": "Department B", "external": false, "people": [ { "id": 43, "fullName": "Saidov", "cells": { "total": 3, "…": "…" } } ],
-          "cells": { "total": 3, "done": 1, "inProgress": 2, "today": 1, "near": 0, "overdue": 0, "byDocType": { "10": 3 }, "byForm": { "31": 3 } } },
+          "cells": { "total": 3, "done": 1, "inProgress": 2, "today": 1, "near": 0, "overdue": 0, "byDocType": {}, "byForm": {} } },
         { "kind": "unit", "unitId": 90, "label": "Kadastr agentligi", "external": false, "people": [ { "id": 44, "fullName": "Qodirov", "cells": { "total": 1, "…": "…" } } ],
           "cells": { "total": 1, "done": 0, "inProgress": 0, "today": 0, "near": 0, "overdue": 1, "byDocType": { "10": 1 }, "byForm": { "31": 1 } } }
       ]
@@ -3826,7 +3826,7 @@ Note: `total` counts every pair, but a pair appears in a group only if its unit 
 ```json
 {
   "columns": { "docTypes": [], "forms": [] },
-  "total": { "total": 8, "done": 4, "inProgress": 3, "today": 1, "near": 1, "overdue": 1, "byDocType": {}, "byForm": {} },
+  "total": { "total": 8, "done": 4, "inProgress": 3, "today": 1, "near": 1, "overdue": 1, "byDocType": { "10": 1 }, "byForm": { "31": 1 } },
   "groups": [],
   "executors": {
     "items": [
@@ -3835,7 +3835,7 @@ Note: `total` counts every pair, but a pair appears in a group only if its unit 
         "fullName": "Karimov",
         "unitName": "Department A",
         "external": false,
-        "cells": { "total": 4, "done": 3, "inProgress": 1, "today": 0, "near": 1, "overdue": 0, "byDocType": { "10": 4 }, "byForm": { "31": 4 } }
+        "cells": { "total": 4, "done": 3, "inProgress": 1, "today": 0, "near": 1, "overdue": 0, "byDocType": {}, "byForm": {} }
       }
     ],
     "total": 3
@@ -4043,8 +4043,8 @@ Laid out like the paper report: a **Jami** row, then per block (deputy) a headin
     "inProgress": {
       "total": 3,
       "byDeadline": { "withTime": 3, "near": 0, "overdue": 0 },
-      "byDocType": { "11": 3, "12": 0 },
-      "byForm": { "16": 0, "17": 0, "18": 3, "19": 0 }
+      "byDocType": { "11": 0, "12": 0 },
+      "byForm": { "16": 0, "17": 0, "18": 0, "19": 0 }
     }
   },
   "groups": [
@@ -4077,8 +4077,8 @@ Laid out like the paper report: a **Jami** row, then per block (deputy) a headin
 | Muddati bo'yicha — Muddati bor | `inProgress.byDeadline.withTime`: more than 3 days left, or no due date |
 | Muddati bo'yicha — Muddati 1–3 kun | `inProgress.byDeadline.near`: 0–3 days left (due today included) |
 | Muddati bo'yicha — Muddati o'tgan | `inProgress.byDeadline.overdue` |
-| Shakllar bo'yicha — RT, IF | `inProgress.byDocType["<column id>"]`, columns from `columns.docTypes` |
-| Shakllar bo'yicha — Taqdimot, Axborot, Hisobot, Amaliy chora-tadbir… | `inProgress.byForm["<column id>"]`, columns from `columns.forms` (paper-report forms first) |
+| Shakllar bo'yicha — RT, IF | `inProgress.byDocType["<column id>"]`: **overdue** pairs only, columns from `columns.docTypes` |
+| Shakllar bo'yicha — Taqdimot, Axborot, Hisobot, Amaliy chora-tadbir… | `inProgress.byForm["<column id>"]`: **overdue** pairs only, columns from `columns.forms` (paper-report forms first). Doc-type columns and form columns each add up to `inProgress.byDeadline.overdue` |
 
 | Field | Meaning |
 |---|---|

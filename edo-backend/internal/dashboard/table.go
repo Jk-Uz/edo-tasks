@@ -9,9 +9,9 @@ import (
 )
 
 // The svod table ("Topshiriqlar — ijrochilar kesimida") is the overview's units view with
-// the columns of the paper report: done on time and late, and the tasks not done yet by
-// deadline, doc type and form. Every figure is present, zero when there is nothing, and
-// every doc-type and form column has a value in every row.
+// the columns of the paper report: done on time and late, the tasks not done yet by
+// deadline, and the overdue ones by doc type and form. Every figure is present, zero when
+// there is nothing, and every doc-type and form column has a value in every row.
 
 type TableDone struct {
 	Total  int64 `json:"total"`
@@ -30,7 +30,7 @@ type TableDeadline struct {
 type TableOpen struct {
 	Total      int64            `json:"total"`
 	ByDeadline TableDeadline    `json:"byDeadline"`
-	ByDocType  map[string]int64 `json:"byDocType"` // column id -> count
+	ByDocType  map[string]int64 `json:"byDocType"` // column id -> overdue count (not all of Total)
 	ByForm     map[string]int64 `json:"byForm"`
 }
 
@@ -127,11 +127,11 @@ func tableCells(c Cells, cols OverviewColumns) TableCells {
 	}
 	for _, d := range cols.DocTypes {
 		k := strconv.FormatInt(d.ID, 10)
-		t.InProgress.ByDocType[k] = c.openByDoc[k]
+		t.InProgress.ByDocType[k] = c.ByDocType[k]
 	}
 	for _, f := range cols.Forms {
 		k := strconv.FormatInt(f.ID, 10)
-		t.InProgress.ByForm[k] = c.openByForm[k]
+		t.InProgress.ByForm[k] = c.ByForm[k]
 	}
 	return t
 }

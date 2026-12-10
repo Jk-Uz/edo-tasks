@@ -68,7 +68,8 @@ func TestSvodTable(t *testing.T) {
 		t.Fatalf("total: %s", got)
 	}
 	doc, form := fmt.Sprint(w.doc), fmt.Sprint(w.form)
-	if tb.Total.InProgress.ByDocType[doc] != 4 || tb.Total.InProgress.ByForm[form] != 4 {
+	// By doc type and form: overdue pairs only (t4).
+	if tb.Total.InProgress.ByDocType[doc] != 1 || tb.Total.InProgress.ByForm[form] != 1 {
 		t.Errorf("not done by doc type / form: %+v", tb.Total.InProgress)
 	}
 	// The Rahbariyat block comes first, with zeros (no "Rais" is left out any more).

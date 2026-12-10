@@ -84,7 +84,8 @@ func TestDashboardOverview(t *testing.T) {
 	if got := o.Total.short(); got != "7/3/3/1/1/1" {
 		t.Fatalf("total (total/done/inProgress/today/near/overdue): %s", got)
 	}
-	if o.Total.ByForm[fmt.Sprint(w.form)] != 7 || o.Total.ByDocType[fmt.Sprint(w.doc)] != 7 {
+	// By form and doc type: overdue pairs only (t4).
+	if o.Total.ByForm[fmt.Sprint(w.form)] != 1 || o.Total.ByDocType[fmt.Sprint(w.doc)] != 1 {
 		t.Errorf("by form / doc type: %v %v", o.Total.ByForm, o.Total.ByDocType)
 	}
 	if len(o.Columns.DocTypes) != 1 || o.Columns.DocTypes[0].ID != w.doc || len(o.Columns.Forms) != 1 || o.Columns.Forms[0].Code != "AX" {
@@ -134,7 +135,7 @@ func TestDashboardOverview(t *testing.T) {
 		b.Rows[2].UnitID != w.kadUnit || b.Rows[2].External || b.Rows[2].Cells.short() != "1/0/0/0/0/1" {
 		t.Errorf("vertical B: %+v", b.Rows)
 	}
-	if k := a.Rows[2].People[0]; k.Cells.short() != "4/3/1/0/1/0" || k.Cells.ByForm[fmt.Sprint(w.form)] != 4 {
+	if k := a.Rows[2].People[0]; k.Cells.short() != "4/3/1/0/1/0" || k.Cells.ByForm[fmt.Sprint(w.form)] != 0 {
 		t.Errorf("Karimov's cells: %+v", k.Cells)
 	}
 	if h := a.Rows[0].People[0]; h.Cells.Total != 0 || h.Cells.ByForm == nil {

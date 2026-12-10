@@ -253,8 +253,8 @@ func (s *Service) ByUnit(ctx context.Context, p *auth.Principal, f task.Filter, 
 // ---- Overview («Общие показатели») ----
 
 // Cells are the figures of one row of the overview table, counted in pairs (see Pairs), so
-// rows add up to the total. Today and near are in-progress pairs
-// by the task's deadline group. ByDocType and ByForm are keyed by reference item id and
+// rows add up to the total. Today and near are in-progress pairs by the task's deadline
+// group. ByDocType and ByForm count overdue pairs only, keyed by reference item id; they
 // hold only non-zero counts.
 type Cells struct {
 	Total      int64            `json:"total"`
@@ -266,16 +266,13 @@ type Cells struct {
 	ByDocType  map[string]int64 `json:"byDocType"`
 	ByForm     map[string]int64 `json:"byForm"`
 
-	// For the svod table only (Table): done late, not done with 0–3 days left, and the
-	// not-done pairs (overdue included) by doc type and form.
-	doneLate   int64
-	soon       int64
-	openByDoc  map[string]int64
-	openByForm map[string]int64
+	// For the svod table only (Table): done late, and not done with 0–3 days left.
+	doneLate int64
+	soon     int64
 }
 
 func newCells() Cells {
-	return Cells{ByDocType: map[string]int64{}, ByForm: map[string]int64{}, openByDoc: map[string]int64{}, openByForm: map[string]int64{}}
+	return Cells{ByDocType: map[string]int64{}, ByForm: map[string]int64{}}
 }
 
 // pairAgg is a bucket of pairs with the same executor, unit, state, deadline group, doc type and form.
@@ -301,6 +298,9 @@ func (c *Cells) add(a pairAgg) {
 		}
 	case "OVERDUE":
 		c.Overdue += a.n
+		doc, form := strconv.FormatInt(a.docType, 10), strconv.FormatInt(a.form, 10)
+		c.ByDocType[doc] += a.n
+		c.ByForm[form] += a.n
 	default:
 		c.InProgress += a.n
 		if a.deadline != nil {
@@ -313,13 +313,6 @@ func (c *Cells) add(a pairAgg) {
 				c.soon += a.n
 			}
 		}
-	}
-	doc, form := strconv.FormatInt(a.docType, 10), strconv.FormatInt(a.form, 10)
-	c.ByDocType[doc] += a.n
-	c.ByForm[form] += a.n
-	if a.state != "DONE" {
-		c.openByDoc[doc] += a.n
-		c.openByForm[form] += a.n
 	}
 }
 
@@ -338,12 +331,6 @@ func (c *Cells) merge(o Cells) {
 	}
 	c.doneLate += o.doneLate
 	c.soon += o.soon
-	for k, v := range o.openByDoc {
-		c.openByDoc[k] += v
-	}
-	for k, v := range o.openByForm {
-		c.openByForm[k] += v
-	}
 }
 
 // RefColumn is one doc-type or form column of the overview table.

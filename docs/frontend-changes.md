@@ -247,6 +247,10 @@ Example: RT-24 (main Xoliqov, co-executor Abduraximov) and IF-1 (equal Abduraxim
 - A number on the dashboard that opens the task list with `executorId=…` or `unitId=…` should pass `responsible=true` again, so co-executor tasks are left out.
 - The task list still shows each task once, so a card's number is larger than the list's row count when the list has 2-tur tasks with several executors. Don't compare the two.
 
+## 13. Doc type and form columns count overdue tasks only
+
+In `GET /dashboard/overview` (`cells.byDocType`, `cells.byForm`) and in the svod table (`GET /reports/svod?groupBy=organization` → `table…inProgress.byDocType`, `inProgress.byForm`), the doc-type columns (RT, IF…) and form columns (Taqdimot, Axborot, Hisobot, Amaliy…) now count **overdue** tasks only, by the same counting rule as section 12. They add up to `overdue` (overview) / `inProgress.byDeadline.overdue` (table), not to the total. The response shape is unchanged; a link from such a number to the task list should add `status=OVERDUE`.
+
 ---
 
 ## Deploy status

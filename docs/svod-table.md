@@ -70,8 +70,8 @@ When a filter picks people (`executorId`, `unitId`, `mine`), only rows with matc
   "inProgress": {
     "total": 3,
     "byDeadline": { "withTime": 2, "near": 1, "overdue": 0 },
-    "byDocType": { "11": 3, "12": 0 },
-    "byForm": { "16": 0, "17": 0, "18": 3, "19": 0 }
+    "byDocType": { "11": 0, "12": 0 },
+    "byForm": { "16": 0, "17": 0, "18": 0, "19": 0 }
   }
 }
 ```
@@ -104,8 +104,8 @@ Order is as it comes: blocks, then in each block the direct row first and the un
 | H | Муддати бўйича — Муддати бор | `inProgress.byDeadline.withTime` |
 | I | Муддати бўйича — Муддати 1–3 кун | `inProgress.byDeadline.near` |
 | J | Муддати бўйича — Муддати ўтган | `inProgress.byDeadline.overdue` |
-| K, L | Шакллар бўйича — RT, IF | `inProgress.byDocType["<id>"]` for each of `columns.docTypes` (heading = its `code`) |
-| M–P | Шакллар бўйича — Тақдимот, Ахборот, Ҳисобот, Амалий чора-тадбир | `inProgress.byForm["<id>"]` for each of `columns.forms` (heading = its `label`) |
+| K, L | Шакллар бўйича — RT, IF | `inProgress.byDocType["<id>"]` for each of `columns.docTypes` (heading = its `code`): **overdue only** |
+| M–P | Шакллар бўйича — Тақдимот, Ахборот, Ҳисобот, Амалий чора-тадбир | `inProgress.byForm["<id>"]` for each of `columns.forms` (heading = its `label`): **overdue only** |
 
 Build the K… columns from `columns`, not by hard-coding ids: an administrator may add a document type or form, and it then appears as one more column with a value everywhere.
 
@@ -113,9 +113,8 @@ Build the K… columns from `columns`, not by hard-coding ids: an administrator 
 
 - **Counted per task–executor pair:** a 1-tur task once, for its main executor (co-executors are not counted); a 2-tur task once for each equal executor. People add up to their row, rows to their block, blocks to `table.total`, which equals the svod's top-level `total` and the dashboard cards' `total`.
 - **Done:** the task is completed, or that executor was released from it. **On time / late** is the task's own lateness (`completed_late`); `onTime + late = done.total`.
-- **In progress (Ijro etilmoqda):** not done yet, **overdue included**. It splits two ways, each adding up to `inProgress.total`:
-  - by deadline: `withTime` more than 3 days left or no due date; `near` 0–3 days left (due today included); `overdue` past the due date;
-  - by document type (`byDocType`) and, separately, by form (`byForm`).
+- **In progress (Ijro etilmoqda):** not done yet, **overdue included**. By deadline it splits into `withTime` (more than 3 days left or no due date), `near` (0–3 days left, due today included) and `overdue` (past the due date), adding up to `inProgress.total`.
+- **By document type (`byDocType`) and by form (`byForm`):** **overdue only**. The doc-type columns add up to `byDeadline.overdue`, and so do the form columns.
 - `total = done.total + inProgress.total`.
 - A person's tasks are under the unit they worked in when they were released, else the unit they work in now.
 
