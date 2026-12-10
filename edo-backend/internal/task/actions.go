@@ -55,6 +55,7 @@ const (
 	EntryAddition  = "ADDITION"
 	EntryCoComment = "CO_COMMENT"
 	EntryReturn    = "RETURN"
+	EntryRelease   = "RELEASE" // the giver's note when taking the task off control
 )
 
 const maxEntryText = 20000
@@ -403,22 +404,71 @@ func (s *Service) Release(ctx context.Context, p *auth.Principal, taskID, execut
 	})
 }
 
-// ReleaseTask takes a 1-tur task off control as a whole: its main executor's result is
-// accepted and, since co-executors are never released, the task is completed. The giver
-// sees one action for the task instead of one per executor.
-func (s *Service) ReleaseTask(ctx context.Context, p *auth.Principal, taskID int64) error {
+// ReleaseTask takes the task off control as a whole ("nazoratdan olish"): the giver may do
+// it at any time while the task is open, whatever its executors have done, with an optional
+// note and files. Every remaining executor is released and the task is completed; a
+// recurring task then continues with its next instance (only this instance is closed).
+// An executor's open request to stop the series must be answered first (BR-053).
+func (s *Service) ReleaseTask(ctx context.Context, p *auth.Principal, taskID int64, text string, fileIDs []int64) error {
+	text, err := cleanText(text)
+	if err != nil {
+		return err
+	}
 	return s.act(ctx, p, taskID, true, func(tx pgx.Tx, t *state) error {
-		if t.distribution != DistMainWithCo {
-			return conflict("only a task with a main executor is taken off control as a whole; release each executor")
+		if t.completed {
+			return conflict("the task is completed")
 		}
-		e, err := loadExec(ctx, tx, `task_id = $1 and role = $2 and removed_at is null`, taskID, RoleMain)
+		rows, err := tx.Query(ctx,
+			`select id, employee_id, role, status, false from task_executor
+			  where task_id = $1 and removed_at is null and role <> 'CO' and status <> 'RELEASED'
+			  order by id`, taskID)
 		if err != nil {
 			return err
 		}
-		if e == nil {
-			return conflict("the task has no main executor")
+		open, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*exec, error) {
+			e := &exec{}
+			return e, r.Scan(&e.id, &e.employeeID, &e.role, &e.status, &e.removed)
+		})
+		if err != nil {
+			return err
 		}
-		return releaseChecked(ctx, tx, t, e, p)
+		for _, e := range open {
+			pending, err := pendingStop(ctx, tx, e.id)
+			if err != nil {
+				return err
+			}
+			if pending {
+				return conflict("an executor asked to stop the series; approve or reject that first")
+			}
+		}
+		extra := map[string]any{}
+		if text != "" || len(uniqueIDs(fileIDs)) > 0 {
+			id, err := addEntry(ctx, tx, taskID, nil, p.EmployeeID, EntryRelease, text, false)
+			if err != nil {
+				return err
+			}
+			if err := claimFiles(ctx, tx, fileIDs, p.EmployeeID, "entry_id", id, nil); err != nil {
+				return err
+			}
+			if err := addHistory(ctx, tx, taskID, &p.EmployeeID, ActEntryAdded, nil, nil, map[string]any{"entryId": id, "kind": EntryRelease}, ""); err != nil {
+				return err
+			}
+			if text != "" {
+				extra["comment"] = text
+			}
+		}
+		for _, e := range open {
+			if _, err := tx.Exec(ctx, `update task_executor set status = $2, released_at = now() where id = $1`, e.id, ExReleased); err != nil {
+				return err
+			}
+			if err := addHistory(ctx, tx, t.id, &p.EmployeeID, ActReleased, &e.id, e.status, ExReleased, text); err != nil {
+				return err
+			}
+			if err := notify(ctx, tx, e.employeeID, NtfReleased, t, extra); err != nil {
+				return err
+			}
+		}
+		return settle(ctx, tx, t, &p.EmployeeID)
 	})
 }
 

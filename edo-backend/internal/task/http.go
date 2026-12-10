@@ -44,7 +44,7 @@ func (h *Handler) Routes(r chi.Router) {
 			return h.svc.WithdrawEntry(r.Context(), who(r), id, pathID(r, "entryId"))
 		}))
 		r.Post("/tasks/{id}/release", h.action(func(r *http.Request, b *actionBody, id int64) error {
-			return h.svc.ReleaseTask(r.Context(), who(r), id)
+			return h.svc.ReleaseTask(r.Context(), who(r), id, b.Text, b.FileIDs)
 		}))
 		r.Post("/tasks/{id}/executors/{executorId}/release", h.action(func(r *http.Request, b *actionBody, id int64) error {
 			return h.svc.Release(r.Context(), who(r), id, pathID(r, "executorId"))

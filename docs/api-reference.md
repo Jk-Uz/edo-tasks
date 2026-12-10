@@ -2240,8 +2240,8 @@ A **task** (topshiriq) is sent by a task giver to one or more executors. Its `st
 
 | Value | Name | Executors |
 |---|---|---|
-| `MAIN_WITH_CO` | 1-tur | exactly one `MAIN` executor and at least one `CO` (co-executor). When the main executor sends the result, the task is "closed by main" (`closedByMain: true`) and co-executors can no longer write. The giver takes the task off control as a whole (`POST /tasks/{id}/release`). |
-| `EQUAL` | 2-tur | every executor has role `EQUAL`; each sends a result and is released separately. |
+| `MAIN_WITH_CO` | 1-tur | exactly one `MAIN` executor and at least one `CO` (co-executor). When the main executor sends the result, the task is "closed by main" (`closedByMain: true`) and co-executors can no longer write. The giver takes the task off control as a whole (`POST /tasks/{id}/release`, at any time). |
+| `EQUAL` | 2-tur | every executor has role `EQUAL`; each sends a result and is released separately, or the giver takes the whole task off control (`POST /tasks/{id}/release`). |
 
 **Executor roles:** `MAIN`, `CO`, `EQUAL`. An executor row has a `status` — `IN_PROGRESS`, `RESULT_SUBMITTED`, `RETURNED`, `RELEASED`, `REMOVED` — except a co-executor, whose `status` is `null` (co-executors send no result and are never released). The task is completed automatically when every active `MAIN`/`EQUAL` executor is `RELEASED`.
 
@@ -2581,6 +2581,8 @@ What the caller may read of the work on the task: results, additions, co-executo
 | `CO` executor | own entries, `RETURN` entries addressed to them (not the main executor's result) |
 | `EQUAL` executor | own entries and `RETURN` entries on their work (not the others' results) |
 
+`RELEASE` entries (the giver's note when taking the task off control) are returned to everyone who may see the task.
+
 Note: `SERIES_DECISION` entries are authored by the giver and are not in the "addressed to me" rule, so executors without a head scope do not receive them through this endpoint.
 
 Withdrawn entries are listed with `withdrawn: true`; their `text` is `""` unless the caller is the author or has the `GIVER` role. Files of an entry follow the entry; a withdrawn file is listed only to its uploader and to givers.
@@ -2619,10 +2621,10 @@ Withdrawn entries are listed with `withdrawn: true`; their `text` is `""` unless
 
 | Field | Notes |
 |---|---|
-| `kind` | `RESULT`, `ADDITION`, `CO_COMMENT`, `RETURN`, `SERIES_DECISION` |
+| `kind` | `RESULT`, `ADDITION`, `CO_COMMENT`, `RETURN`, `SERIES_DECISION`, `RELEASE` (the giver's note on taking the task off control; `executorId` null) |
 | `executorId` | executor row whose work the entry belongs to; nullable |
 | `executor` | that executor's name; nullable |
-| `author` | `{id, name}` of the writer (the giver for `RETURN` / `SERIES_DECISION`) |
+| `author` | `{id, name}` of the writer (the giver for `RETURN` / `SERIES_DECISION` / `RELEASE`) |
 | `stopSeries` | a `RESULT` that asks to stop the series |
 | `files` | `[]` when none |
 
@@ -3051,22 +3053,34 @@ All require **manage** (task visible + `GIVER` role) and return the updated task
 **Release and completion** (used by `release`, `executors/{executorId}/release` and an approving `series-decision`): the executor's status becomes `RELEASED` (`released_at` set); history `RELEASED` (`old` `"RESULT_SUBMITTED"`, `new` `"RELEASED"`); notification `NTF-05` to the executor (`{number}`). If no active `MAIN`/`EQUAL` executor remains unreleased, the task is completed: `completedAt` = now, `completedLate` = today is after `dueDate`, `needsReassign` cleared, each active executor's unit is frozen; history `COMPLETED` (`new` `{late}`); `NTF-06` (`{number, late}`) to the giver and all active co-executors; for a recurring instance the next instance is created (see the model above: new number, files and text copied from the series, executors from the series template, `needs_reassign` set if a template executor is no longer active (note: the template executors are not checked for the `EXECUTOR` role, so a person who has since become a `CONTROLLER` or `ADMIN` is still put on the next instance, without the flag), history `SENT` with actor `null` and `new` `{number, dueDate, seriesId, after: <previous number>}`, `NTF-02` `{number, dueDate}` to the giver and every executor). Only the latest instance continues the series; if the next deadline is after the series `endDate`, the series is set to `STOPPED` instead.
 
 #### `POST /api/v1/tasks/{id}/release`
-Takes a 1-tur task off control as a whole by releasing its main executor (co-executors are never released, so the task completes).
+Takes the task off control as a whole («nazoratdan olish»). The giver may do it at any time while the task is open — any distribution, whatever the executors have done (no result yet, returned, sent) — with an optional note and files. Every active `MAIN`/`EQUAL` executor not yet released is released (co-executors are never released) and the task is completed. A recurring task closes only this instance: the next one is created as on any completion.
 
-- **Who:** manage.
+- **Who:** manage (the card offers `release` in `actions` while the task is open and no executor's request to stop the series is waiting).
 - **Path parameters:** `id` (int64, required).
-- **Request body:** none.
-- **Response:** updated card.
+- **Request body** (optional; may be empty):
+```json
+{ "text": "Masala hal qilindi", "fileIds": [812] }
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `text` | string | no | The giver's note, up to 20000 characters |
+| `fileIds` | int64[] | no | Files uploaded by the caller (`POST /files`) and not attached elsewhere |
+
+- **Response:** updated card (`status: "DONE"`).
 - **Errors:**
 
 | Status | Code | When |
 |---|---|---|
-| 409 | `ERR-CONFLICT` | "only a task with a main executor is taken off control as a whole; release each executor" (`EQUAL` task) |
-| 409 | `ERR-CONFLICT` | "the task has no main executor" |
-| 409 | `ERR-CONFLICT` | "only an executor whose result is sent can be released" |
-| 409 | `ERR-CONFLICT` | "the executor asked to stop the series; approve or reject that first" |
+| 403 | `AUTH-FORBIDDEN` | the caller may not manage tasks (e.g. an executor) |
+| 400 | `ERR-VALIDATION` | a file is not the caller's, is attached elsewhere, or does not exist; text too long |
+| 409 | `ERR-CONFLICT` | "the task is completed" |
+| 409 | `ERR-CONFLICT` | "an executor asked to stop the series; approve or reject that first" |
 
-- **Side effects:** release and completion (above).
+- **Side effects:**
+  - With a note or files: an entry `RELEASE` (no executor, author the giver) with the files; history `ENTRY_ADDED`. Everyone who may see the task reads it in `GET /tasks/{id}/entries`.
+  - Per released executor: status `RELEASED`, history `RELEASED` (comment = the note), `NTF-05` `{number, comment?}` (`comment` only when a note was written).
+  - Then completion (above): `NTF-06` to the giver and co-executors; for a recurring task the next instance and `NTF-02`.
 
 #### `POST /api/v1/tasks/{id}/executors/{executorId}/release`
 Releases one executor whose result is in (2-tur, or any executor by id).

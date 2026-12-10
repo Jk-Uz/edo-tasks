@@ -13,7 +13,8 @@ import (
 )
 
 // Entry is something written on a task: a result, a later note, a co-executor's comment,
-// or the giver's comment when returning a result.
+// the giver's comment when returning a result, or the giver's note on taking the task off
+// control (RELEASE, no executor).
 type Entry struct {
 	ID         int64     `json:"id"`
 	Kind       string    `json:"kind"`
@@ -35,6 +36,7 @@ type Entry struct {
 //	main executor                  — own entries, co-executors' comments, returns addressed to them
 //	co-executor                    — only own entries (not the main executor's result)
 //	equal executor                 — own entries and returns addressed to them, not the others' results
+//	everyone who sees the task      — the giver's note on taking it off control (RELEASE)
 func (s *Service) Entries(ctx context.Context, p *auth.Principal, taskID int64) ([]Entry, error) {
 	if _, err := s.Card(ctx, p, taskID, "uz"); err != nil { // visibility of the task itself
 		return nil, err
@@ -98,6 +100,8 @@ func EntryCondition(p *auth.Principal, args *[]any) (visible, seeWithdrawn strin
 	}
 	conds := []string{
 		`n.author_id = ` + me,
+		// the giver's note on taking the task off control: for everyone who sees the task
+		`n.kind = 'RELEASE'`,
 		// addressed to me: the giver's return comment on my work
 		`n.kind = 'RETURN' and x.employee_id = ` + me,
 		// I am the active main executor: co-executors' comments are input to my result
@@ -150,6 +154,15 @@ func (c *Card) allowed() {
 		if !(c.Distribution == DistMainWithCo && c.ClosedByMain) {
 			c.Actions = append(c.Actions, "addExecutor")
 		}
+		// The giver takes the task off control at any time ("nazoratdan olish"), unless an
+		// executor's request to stop the series waits for an answer.
+		stopAsked := false
+		for _, x := range c.Executors {
+			stopAsked = stopAsked || (!x.Removed && x.StopRequested)
+		}
+		if !stopAsked {
+			c.Actions = append(c.Actions, "release")
+		}
 	}
 	for i := range c.Executors {
 		x := &c.Executors[i]
@@ -164,8 +177,7 @@ func (c *Card) allowed() {
 		case st == ExSubmitted && x.StopRequested:
 			x.Actions = append(x.Actions, "seriesDecision", "return") // the request is answered before release
 		case st == ExSubmitted && x.Role == RoleMain:
-			// 1-tur: the task is taken off control as a whole (one action on the card).
-			c.Actions = append(c.Actions, "release")
+			// 1-tur: the task is taken off control as a whole (the card's "release").
 			x.Actions = append(x.Actions, "return")
 		case st == ExSubmitted:
 			x.Actions = append(x.Actions, "release", "return")

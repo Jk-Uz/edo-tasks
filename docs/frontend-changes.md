@@ -222,6 +222,15 @@ There is no longer a head over the whole organisation («Rais»: a `HEAD` role w
 
 ---
 
+## 11. «Nazoratdan olish» by the giver, with a note and files
+
+`POST /tasks/{id}/release` now works at any time while the task is open, not only after the main executor's result, and for 2-tur (`EQUAL`) tasks too. Optional body `{ "text": "...", "fileIds": [..] }` (files uploaded with `POST /files` first). Every executor is released and the task is done; a recurring task closes only the current instance and the next one starts. See `docs/task-release.md`.
+- Show the «Nazoratdan olish» button when the card's `actions` contains `release`; open a dialog with a note and file upload, both optional.
+- The note is a new entry kind `RELEASE` in `GET /tasks/{id}/entries` (`executorId: null`), visible to everyone who sees the task.
+- `NTF-05` may carry `payload.comment` (the note).
+
+---
+
 ## Deploy status
 
 - Backend: pushed to GitLab `master`, deployed to staging by CI.

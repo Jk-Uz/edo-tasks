@@ -181,11 +181,11 @@ func TestEqualExecutorsFlow(t *testing.T) {
 	k.ok("POST", p+"/result", map[string]any{"text": "Jadval qo'shildi"}, nil)
 	k.ok("POST", p+"/entries", map[string]any{"text": "Qo'shimcha izoh"}, nil) // may add until released (BR-020)
 
-	// 2-tur: no release for the task as a whole; each executor is released on their own row.
-	if c := open(g, id); c.can("release") || !rowCan(c, w.karimovID, "release") {
+	// 2-tur: each executor whose result is in is released on their own row; the giver may
+	// also take the whole task off control (TestGiverTakesTaskOffControl).
+	if c := open(g, id); !c.can("release") || !rowCan(c, w.karimovID, "release") {
 		t.Fatalf("2-tur release buttons: task %v", c.Actions)
 	}
-	g.fails("release a 2-tur task as a whole", "POST", p+"/release", nil, 409, "ERR-CONFLICT")
 
 	// Example 3: one released, one has not answered, deadline passed → overdue.
 	g.ok("POST", exPath(kx, "release"), nil, &c)
@@ -324,7 +324,6 @@ func TestMainAndCoExecutorsFlow(t *testing.T) {
 
 	// The task is taken off control as a whole (one action on the card, none on the main
 	// executor's row) → done; the co-executor is told, and still has no status.
-	g.fails("release before the result", "POST", p+"/release", nil, 409, "ERR-CONFLICT")
 	k.ok("POST", p+"/result", map[string]any{"text": "To'ldirildi", "confirmClose": true}, nil)
 	if c := open(g, id); !c.can("release") || rowCan(c, w.karimovID, "release") || !rowCan(c, w.karimovID, "return") {
 		t.Fatalf("1-tur release buttons: task %v", c.Actions)
