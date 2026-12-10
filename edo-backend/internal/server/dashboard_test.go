@@ -89,12 +89,14 @@ func TestDashboard(t *testing.T) {
 
 	var s summaryT
 	g.ok("GET", "/dashboard/summary", nil, &s)
-	want := summaryT{countsT{Total: 6, Done: 2, DoneLate: 1, InProgress: 3, Overdue: 1, Percent: 33.3}, 1, 1}
+	// A task counts once for its main executor and once for each equal executor: t1 has two
+	// equal executors, so it counts twice; t5's co-executor is not counted.
+	want := summaryT{countsT{Total: 7, Done: 2, DoneLate: 1, InProgress: 4, Overdue: 1, Percent: 28.6}, 1, 1}
 	if s != want {
 		t.Fatalf("summary:\n got  %+v\n want %+v", s, want)
 	}
-	// Each card's number is the number of rows the list shows for it (FR-041).
-	for query, n := range map[string]int64{"": s.Total, "status=DONE": s.Done, "status=IN_PROGRESS": s.InProgress,
+	// The list shows each task once: t1 is one row there.
+	for query, n := range map[string]int64{"": s.Total - 1, "status=DONE": s.Done, "status=IN_PROGRESS": s.InProgress - 1,
 		"status=OVERDUE": s.Overdue, "deadlineGroup=NEAR": s.Near, "deadlineGroup=TODAY": s.Today} {
 		if got := listTotal(g, query); got != n {
 			t.Errorf("list %q has %d rows, the dashboard says %d", query, got, n)
@@ -106,8 +108,8 @@ func TestDashboard(t *testing.T) {
 		t.Errorf("tasks sent since yesterday: dashboard %d, list %d, want 5", s.Total, listTotal(g, "sentFrom="+day(-1)))
 	}
 	g.ok("GET", "/dashboard/summary?sentTo="+day(-5), nil, &s)
-	if s.Total != 1 {
-		t.Errorf("tasks sent five or more days ago: %d, want 1", s.Total)
+	if s.Total != 2 {
+		t.Errorf("tasks sent five or more days ago: %d, want 2 (t1, once for each equal executor)", s.Total)
 	}
 	g.fails("bad period", "GET", "/dashboard/summary?sentFrom=yesterday", nil, 400, "ERR-VALIDATION")
 
@@ -116,7 +118,7 @@ func TestDashboard(t *testing.T) {
 		who   string
 		a     api
 		total int64
-	}{{"head of vertical A", w.headA, 4}, {"head of vertical B", w.headB, 4}, {"executor Karimov", w.karimov, 4}, {"administrator", w.admin, 0}} {
+	}{{"head of vertical A", w.headA, 4}, {"head of vertical B", w.headB, 3}, {"executor Karimov", w.karimov, 4}, {"administrator", w.admin, 0}} {
 		c.a.ok("GET", "/dashboard/summary", nil, &s)
 		if s.Total != c.total {
 			t.Errorf("%s sees %d tasks on the dashboard, want %d", c.who, s.Total, c.total)
@@ -146,7 +148,7 @@ func TestDashboard(t *testing.T) {
 	}
 	if len(ex) != 3 || ex[0].FullName != "Karimov" ||
 		got["Karimov"] != (countsT{Total: 4, Done: 2, DoneLate: 1, InProgress: 2, Percent: 50}) ||
-		got["Saidov"] != (countsT{Total: 3, Done: 1, InProgress: 2, Percent: 33.3}) ||
+		got["Saidov"] != (countsT{Total: 2, InProgress: 2}) ||
 		got["Qodirov"] != (countsT{Total: 1, Overdue: 1}) {
 		t.Fatalf("by executor: %+v", ex)
 	}
@@ -179,17 +181,19 @@ func TestDashboard(t *testing.T) {
 	// The top level is the blocks; the Rais block has no tasks and is left out.
 	g.ok("GET", "/dashboard/by-unit", nil, &lvl)
 	if len(lvl.Units) != 2 || lvl.Units[0].UnitID != w.depA || lvl.Units[0].Total != 4 || !lvl.Units[0].HasChildren ||
-		lvl.Units[1].UnitID != w.depB || lvl.Units[1].Total != 4 {
+		lvl.Units[1].UnitID != w.depB || lvl.Units[1].Total != 3 {
 		t.Fatalf("top units: %+v", lvl.Units)
 	}
 	for _, u := range lvl.Units {
-		if n := listTotal(g, fmt.Sprintf("unitId=%d", u.UnitID)); n != u.Total {
+		// Here every task has one counted executor in the unit, so the list of its tasks with
+		// a responsible executor there has as many rows (t5's co-executor Saidov is not counted).
+		if n := listTotal(g, fmt.Sprintf("unitId=%d&responsible=true", u.UnitID)); n != u.Total {
 			t.Errorf("unit %s: list has %d, dashboard %d", u.Label, n, u.Total)
 		}
 	}
 	// Under Deputy B: its bo'lims, the former agency among them.
 	g.ok("GET", fmt.Sprintf("/dashboard/by-unit?parentId=%d", w.depB), nil, &lvl)
-	if len(lvl.Units) != 2 || lvl.Units[0].UnitID != w.deptB || lvl.Units[0].Total != 3 || lvl.Units[1].UnitID != w.kadUnit || lvl.Units[1].Total != 1 {
+	if len(lvl.Units) != 2 || lvl.Units[0].UnitID != w.deptB || lvl.Units[0].Total != 2 || lvl.Units[1].UnitID != w.kadUnit || lvl.Units[1].Total != 1 {
 		t.Fatalf("under Deputy B: %+v", lvl.Units)
 	}
 	g.ok("GET", fmt.Sprintf("/dashboard/by-unit?parentId=%d", w.sectionA1), nil, &lvl)
@@ -207,8 +211,7 @@ func TestDashboard(t *testing.T) {
 	}
 	g.ok("GET", "/dashboard/by-unit", nil, &lvl)
 	// Deputy A keeps the two closed tasks; the two open ones move to Deputy B with him
-	// (Deputy B: t1 counted once although both its executors are there now, t2, t3, t4,
-	// and t5 through Saidov, its co-executor).
+	// (Deputy B: t1 twice, once for each equal executor, now both there; t2, t3, t4).
 	if lvl.Units[0].Total != 2 || lvl.Units[0].Done != 2 || lvl.Units[1].Total != 5 {
 		t.Fatalf("after Karimov's transfer: %+v", lvl.Units)
 	}
@@ -331,24 +334,24 @@ func TestSvod(t *testing.T) {
 	for _, r := range s.Rows {
 		byKey[r.Keys[0]] = r.Total
 	}
-	if s.GroupNames[0] != "Статус" || byKey["Исполнено"] != 2 || byKey["Исполняется"] != 3 || byKey["Не исполнено"] != 1 ||
-		s.Total.Total != 6 || s.Filters != "все поручения" {
+	if s.GroupNames[0] != "Статус" || byKey["Исполнено"] != 2 || byKey["Исполняется"] != 4 || byKey["Не исполнено"] != 1 ||
+		s.Total.Total != 7 || s.Filters != "все поручения" {
 		t.Fatalf("svod by status: %+v", s)
 	}
 
-	// By executor: pairs; the grand total still counts each task once, as the dashboard does.
+	// By executor: the rows add up to the grand total, as in every grouping.
 	g.ok("GET", "/reports/svod?groupBy=executor", nil, &s)
 	var sum int64
 	for _, r := range s.Rows {
 		sum += r.Total
 	}
-	if sum != 8 || s.Total.Total != 6 {
-		t.Fatalf("by executor: rows add up to %d (want 8 pairs), total %d (want 6)", sum, s.Total.Total)
+	if sum != 7 || s.Total.Total != 7 {
+		t.Fatalf("by executor: rows add up to %d, total %d (want 7 and 7)", sum, s.Total.Total)
 	}
 
 	// Two levels: unit, then form — with a subtotal per unit.
 	g.ok("GET", "/reports/svod?groupBy=organization,status&status=IN_PROGRESS", nil, &s)
-	if len(s.Rows) != 2 || !s.Rows[0].Subtotal || s.Rows[0].Total != 3 || s.Rows[1].Keys[1] != "Bajarilmoqda" ||
+	if len(s.Rows) != 2 || !s.Rows[0].Subtotal || s.Rows[0].Total != 4 || s.Rows[1].Keys[1] != "Bajarilmoqda" ||
 		!strings.Contains(s.Filters, "Holat: Bajarilmoqda") {
 		t.Fatalf("two-level svod: %+v", s)
 	}
@@ -376,7 +379,7 @@ func TestSvod(t *testing.T) {
 	last := rows[len(rows)-1]
 	if rows[0][0] != "Topshiriqlar ijrosi bo'yicha svod hisobot" || !strings.HasPrefix(rows[1][0], "Sana: ") ||
 		rows[2][0] != "Shartlar: barcha topshiriqlar" || rows[4][0] != "Bo'lim" || rows[4][2] != "Jami" ||
-		last[0] != "JAMI" || last[2] != "6" || last[7] != "33.3" {
+		last[0] != "JAMI" || last[2] != "7" || last[7] != "28.6" {
 		t.Fatalf("svod sheet:\n%v", rows)
 	}
 	layout, _ := x.GetPageLayout("Svod")

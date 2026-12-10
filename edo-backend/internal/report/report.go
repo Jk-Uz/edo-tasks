@@ -290,7 +290,7 @@ type Svod struct {
 	GroupBy     []string  `json:"groupBy"`
 	GroupNames  []string  `json:"groupNames"`
 	Rows        []SvodRow `json:"rows"`
-	Total       Counts    `json:"total"` // each task once: equals the dashboard total
+	Total       Counts    `json:"total"` // equals the dashboard total
 	Filters     string    `json:"filters"`
 	GeneratedAt time.Time `json:"generatedAt"`
 	// Table is the paper report "Topshiriqlar — ijrochilar kesimida": blocks, their units
@@ -298,9 +298,9 @@ type Svod struct {
 	Table *dashboard.Table `json:"table,omitempty"`
 }
 
-// MakeSvod counts the tasks matching f grouped by one or two fields. Grouping by
-// executor counts task–executor pairs; by unit or organisation, a task once per unit;
-// otherwise a task once (BR-068, BR-090). Co-executors are left out (BR-027).
+// MakeSvod counts the tasks matching f grouped by one or two fields, in the same pairs as
+// the dashboard (dashboard.Pairs): a task once for its main executor, or once for each equal
+// executor; co-executors are not counted. So every grouping adds up to the same total.
 func (s *Service) MakeSvod(ctx context.Context, p *auth.Principal, f task.Filter, groupBy []string, lang string) (*Svod, error) {
 	if len(groupBy) == 0 || len(groupBy) > 2 {
 		return nil, httpx.Invalid("groupBy: one or two of executor, unit, organization, docType, taskType, form, status, month")
@@ -308,13 +308,9 @@ func (s *Service) MakeSvod(ctx context.Context, p *auth.Principal, f task.Filter
 	if len(groupBy) == 2 && groupBy[0] == groupBy[1] {
 		return nil, httpx.Invalid("groupBy: two different fields")
 	}
-	perExecutor := false
 	for _, g := range groupBy {
 		if !groupFields[g] {
 			return nil, httpx.Invalid("groupBy: unknown field %q", g)
-		}
-		if g == "executor" || g == "unit" || g == "organization" {
-			perExecutor = true
 		}
 	}
 	args := []any{lang}
@@ -322,7 +318,7 @@ func (s *Service) MakeSvod(ctx context.Context, p *auth.Principal, f task.Filter
 	if err != nil {
 		return nil, err
 	}
-	taskArgs := append([]any{}, args...) // the total below uses only the task condition
+	with := dashboard.Pairs(p, f, cond, &args)
 	out := &Svod{GroupBy: groupBy, GeneratedAt: time.Now()}
 	for _, g := range groupBy {
 		out.GroupNames = append(out.GroupNames, tr(lang, "GRP-"+g))
@@ -337,7 +333,7 @@ func (s *Service) MakeSvod(ctx context.Context, p *auth.Principal, f task.Filter
 		"docType":      label("rd"),
 		"taskType":     label("rt"),
 		"form":         label("rf"),
-		"status":       "r.status",
+		"status":       "r.state",
 		"month":        "to_char(r.due_date, 'YYYY-MM')",
 	}
 	joins := map[string]string{
@@ -347,16 +343,6 @@ func (s *Service) MakeSvod(ctx context.Context, p *auth.Principal, f task.Filter
 		"docType":      "join reference_item rd on rd.id = r.doc_type_id",
 		"taskType":     "join reference_item rt on rt.id = r.task_type_id",
 		"form":         "join reference_item rf on rf.id = r.form_id",
-	}
-	source := `(select t.* from t) r`
-	if perExecutor {
-		// Only executors the reader may see by person or unit: a deputy's svod shows a shared
-		// task under his own vertical, not under another one (BR-057).
-		unit := "coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id))"
-		view := access.ExecutorInView(p, "t", "x.employee_id", unit, &args)
-		source = `(select t.*, x.employee_id, ` + unit + ` as unit_id
-		             from t join task_executor x on x.task_id = t.id and x.removed_at is null
-		            where ` + view + `) r`
 	}
 	var sel, join, grp []string
 	for i, g := range groupBy {
@@ -372,21 +358,20 @@ func (s *Service) MakeSvod(ctx context.Context, p *auth.Principal, f task.Filter
 		grouping = "group by grouping sets ((k0, k1), (k0))"
 		subtotal = "grouping(k1) = 1"
 	}
-	counts := `count(distinct r.id), count(distinct r.id) filter (where r.status = 'DONE'),
-		count(distinct r.id) filter (where r.completed_late), count(distinct r.id) filter (where r.status = 'IN_PROGRESS'),
-		count(distinct r.id) filter (where r.status = 'OVERDUE')`
+	counts := `count(*), count(*) filter (where g.state = 'DONE'), count(*) filter (where g.late),
+		count(*) filter (where g.state = 'IN_PROGRESS'), count(*) filter (where g.state = 'OVERDUE')`
 	keyCols := "k0::text"
 	if len(groupBy) == 2 {
 		keyCols = "k0::text, k1::text"
 	}
 	// $1 (the language) is used only by some groupings; the cast keeps its type known.
-	query := `with t as (select t.* from task_v t where $1::text is not null and ` + cond + `),
-	              g as (select r.id, r.status, r.completed_late, ` + strings.Join(sel, ", ") + `
-	                      from ` + source + ` ` + strings.Join(join, " ") + `)
-	          select ` + keyCols + `, ` + subtotal + `, ` + strings.Replace(counts, "r.", "g.", -1) + `
-	            from g r ` + grouping + `
+	query := with + `,
+	          g as (select r.state, r.late, ` + strings.Join(sel, ", ") + `
+	                  from p r ` + strings.Join(join, " ") + `
+	                 where $1::text is not null)
+	          select ` + keyCols + `, ` + subtotal + `, ` + counts + `
+	            from g ` + grouping + `
 	           order by k0 nulls last` + map[bool]string{true: ", k1 nulls first", false: ""}[len(groupBy) == 2]
-	query = strings.Replace(query, "from g r "+grouping, "from g "+grouping, 1)
 	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -429,9 +414,7 @@ func (s *Service) MakeSvod(ctx context.Context, p *auth.Principal, f task.Filter
 	if out.Rows == nil {
 		out.Rows = []SvodRow{}
 	}
-	tc := strings.Replace(counts, "r.", "t.", -1)
-	// $1 (the language) is not used here; the cast keeps its type known.
-	if err := s.pool.QueryRow(ctx, `select `+tc+` from task_v t where $1::text is not null and `+cond, taskArgs...).Scan(
+	if err := s.pool.QueryRow(ctx, with+` select `+counts+` from p g where $1::text is not null`, args...).Scan(
 		&out.Total.Total, &out.Total.Done, &out.Total.DoneLate, &out.Total.InProgress, &out.Total.Overdue); err != nil {
 		return nil, err
 	}

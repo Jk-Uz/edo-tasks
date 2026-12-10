@@ -525,7 +525,7 @@ Installation time zone; each job takes a PostgreSQL advisory lock so it runs onc
 | 3 | Returning a 1-tur result: are co-executors unlocked? | Yes. |
 | 4 | Series stop: 8.1 vs FR-015/BR-054 | Giver can stop directly; an executor's request needs giver approval. |
 | 5 | Svod grouping lists differ (7.3, BR-062, FR-036) | Union: executor, unit, organisation, doc type, task type, form, status, due month. |
-| 6 | BR-068 pairs vs BR-090 "task counted once per unit" | By-executor = pairs; by-unit = distinct tasks per unit. |
+| 6 | BR-068 pairs vs BR-090 "task counted once per unit" | Replaced (Dec 2026): every figure counts pairs — a 1-tur task once for its main executor, a 2-tur task once per equal executor, co-executors never — so all totals agree (`dashboard.Pairs`). |
 
 ---
 

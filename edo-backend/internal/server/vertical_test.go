@@ -31,19 +31,19 @@ func TestVerticalBreakdowns(t *testing.T) {
 	if got := names(w.headA, "/dashboard/by-executor"); got != "Karimov:4" {
 		t.Errorf("head A by executor: %s", got)
 	}
-	if got := names(w.headB, "/dashboard/by-executor"); got != "Qodirov:1,Saidov:3" {
+	if got := names(w.headB, "/dashboard/by-executor"); got != "Qodirov:1,Saidov:2" {
 		t.Errorf("head B by executor: %s", got)
 	}
 	// The unscoped giver sees everyone; a head over the Rahbariyat block (no "Rais" who sees
 	// all) sees nobody there.
-	if got := names(w.giver, "/dashboard/by-executor"); got != "Karimov:4,Qodirov:1,Saidov:3" {
+	if got := names(w.giver, "/dashboard/by-executor"); got != "Karimov:4,Qodirov:1,Saidov:2" {
 		t.Errorf("giver by executor: %s", got)
 	}
 	if got := names(w.rais, "/dashboard/by-executor"); got != "" {
 		t.Errorf("head of Rahbariyat by executor: %s", got)
 	}
 	// An executor sees only himself.
-	if got := names(w.saidov, "/dashboard/by-executor"); got != "Saidov:3" {
+	if got := names(w.saidov, "/dashboard/by-executor"); got != "Saidov:2" {
 		t.Errorf("Saidov by executor: %s", got)
 	}
 
@@ -65,10 +65,10 @@ func TestVerticalBreakdowns(t *testing.T) {
 	if got := units(w.headA, 0); got != "Rais o'rinbosari A:4" {
 		t.Errorf("head A, blocks: %s", got)
 	}
-	if got := units(w.headB, 0); got != "Rais o'rinbosari B:4" {
+	if got := units(w.headB, 0); got != "Rais o'rinbosari B:3" {
 		t.Errorf("head B, blocks: %s", got)
 	}
-	if got := units(w.giver, 0); got != "Rais o'rinbosari A:4,Rais o'rinbosari B:4" {
+	if got := units(w.giver, 0); got != "Rais o'rinbosari A:4,Rais o'rinbosari B:3" {
 		t.Errorf("giver, blocks: %s", got)
 	}
 

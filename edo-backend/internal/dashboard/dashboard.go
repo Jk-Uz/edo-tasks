@@ -2,9 +2,9 @@
 // is taken over the same filter as the task list, so clicking a number opens a list with
 // exactly that many rows (FR-041).
 //
-// Counting follows BR-068 and BR-090: the cards count tasks (a task once); the executor
-// table counts task–executor pairs; a unit counts a task once however many of its people
-// work on it. Co-executors are left out of the executor and unit figures (BR-027).
+// Every figure counts the same thing, so totals agree everywhere: a task counts once for its
+// main executor; a task of equal executors counts once for each of them. Co-executors are
+// never counted (BR-027). See Pairs.
 package dashboard
 
 import (
@@ -51,12 +51,12 @@ func (c *Counts) finish() {
 	}
 }
 
-// countCols are the aggregate columns of Counts over rows with the task's id, status and late flag.
-const countCols = `count(distinct t.id),
-	count(distinct t.id) filter (where t.status = 'DONE'),
-	count(distinct t.id) filter (where t.completed_late),
-	count(distinct t.id) filter (where t.status = 'IN_PROGRESS'),
-	count(distinct t.id) filter (where t.status = 'OVERDUE')`
+// countCols are the aggregate columns of Counts over pairs (see Pairs) aliased t.
+const countCols = `count(*),
+	count(*) filter (where t.state = 'DONE'),
+	count(*) filter (where t.late),
+	count(*) filter (where t.state = 'IN_PROGRESS'),
+	count(*) filter (where t.state = 'OVERDUE')`
 
 func scanCounts(c *Counts) []any {
 	return []any{&c.Total, &c.Done, &c.DoneLate, &c.InProgress, &c.Overdue}
@@ -75,10 +75,12 @@ func (s *Service) Summary(ctx context.Context, p *auth.Principal, f task.Filter)
 	if err != nil {
 		return nil, err
 	}
+	with := Pairs(p, f, cond, &args)
 	out := &Summary{}
-	err = s.pool.QueryRow(ctx, `select `+countCols+`,
-		count(*) filter (where t.deadline_group = 'NEAR'), count(*) filter (where t.deadline_group = 'TODAY')
-		from task_v t where `+cond, args...).Scan(append(scanCounts(&out.Counts), &out.Near, &out.Today)...)
+	err = s.pool.QueryRow(ctx, with+` select `+countCols+`,
+		count(*) filter (where t.state = 'IN_PROGRESS' and t.deadline_group = 'NEAR'),
+		count(*) filter (where t.state = 'IN_PROGRESS' and t.deadline_group = 'TODAY')
+		from p t`, args...).Scan(append(scanCounts(&out.Counts), &out.Near, &out.Today)...)
 	out.finish()
 	return out, err
 }
@@ -96,10 +98,10 @@ func (s *Service) OverdueByForm(ctx context.Context, p *auth.Principal, f task.F
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `
+	rows, err := s.pool.Query(ctx, Pairs(p, f, cond, &args)+`
 		select r.id, coalesce(nullif(r.name ->> $1, ''), r.name ->> 'uz'), count(*)
-		  from task_v t join reference_item r on r.id = t.form_id
-		 where t.status = 'OVERDUE' and `+cond+`
+		  from p t join reference_item r on r.id = t.form_id
+		 where t.state = 'OVERDUE'
 		 group by r.id, r.name order by count(*) desc, r.id`, args...)
 	if err != nil {
 		return nil, err
@@ -110,21 +112,40 @@ func (s *Service) OverdueByForm(ctx context.Context, p *auth.Principal, f task.F
 	})
 }
 
-// pairs is the visible, filtered tasks joined with all their executors (main, equal and co) and the
-// unit each executor belongs to for this task: where they were when the task was closed,
-// or where they work now (BR-064). $1 is the language.
+// Pairs is the WITH clause of every count: t, the visible tasks matching cond, and p, the
+// counted task–executor pairs. A task with a main executor counts once, for the main
+// executor; a task of equal executors counts once for each of them; co-executors are not
+// counted. So the cards, the tables and the svod give the same totals.
 //
-// Only executors the reader may see in a breakdown are kept: a deputy sees a shared task
-// under his own vertical's units and people, not under another vertical's (BR-057).
-func pairs(p *auth.Principal, cond string, args *[]any) string {
-	view := access.ExecutorInView(p, "t", "x.employee_id", "coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id))", args)
+// Each pair has the unit its executor belongs to for the task (where they were when the task
+// was closed, or where they work now, BR-064) and a state: DONE when the executor was
+// released or the task is done, otherwise OVERDUE or IN_PROGRESS as the task; late when done
+// late. Only executors the reader may see in a breakdown are kept: a deputy sees a shared
+// task under his own vertical's units and people, not under another vertical's (BR-057).
+// The filters that pick people (executor, unit, mine) narrow the pairs as well as the tasks.
+func Pairs(p *auth.Principal, f task.Filter, cond string, args *[]any) string {
+	unit := "coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id))"
+	conds := []string{"x.role <> 'CO'", access.ExecutorInView(p, "t", "x.employee_id", unit, args)}
+	add := func(v any) string { *args = append(*args, v); return "$" + itoa(len(*args)) }
+	if f.ExecutorID != 0 {
+		conds = append(conds, "x.employee_id = "+add(f.ExecutorID))
+	}
+	if f.Mine {
+		conds = append(conds, "x.employee_id = "+add(p.EmployeeID))
+	}
+	if f.UnitID != 0 {
+		conds = append(conds, "edo_unit_in_scope("+unit+", "+add(f.UnitID)+")")
+	}
 	return `
 	with t as (select t.* from task_v t where ` + cond + `),
-	     p as (select t.id, t.status, t.completed_late, x.employee_id,
-	                  coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id)) as unit_id,
-	                  x.status as executor_status, t.deadline_group, t.doc_type_id, t.form_id
+	     p as (select t.id, x.employee_id, ` + unit + ` as unit_id,
+	                  case when x.status = 'RELEASED' or t.status = 'DONE' then 'DONE'
+	                       when t.status = 'OVERDUE' then 'OVERDUE'
+	                       else 'IN_PROGRESS' end as state,
+	                  t.status = 'DONE' and coalesce(t.completed_late, false) as late,
+	                  t.deadline_group, t.doc_type_id, t.task_type_id, t.form_id, t.due_date
 	             from t join task_executor x on x.task_id = t.id and x.removed_at is null
-	            where ` + view + `)`
+	            where ` + strings.Join(conds, " and ") + `)`
 }
 
 // ExecutorRow is one executor's tasks by state (FR-039).
@@ -145,7 +166,7 @@ func (s *Service) ByExecutor(ctx context.Context, p *auth.Principal, f task.Filt
 	if limit <= 0 {
 		limit = 1000
 	}
-	with := pairs(p, cond, &args)
+	with := Pairs(p, f, cond, &args)
 	args = append(args, limit)
 	rows, err := s.pool.Query(ctx, with+`
 		select e.id, e.full_name,
@@ -153,7 +174,7 @@ func (s *Service) ByExecutor(ctx context.Context, p *auth.Principal, f task.Filt
 		       `+countCols+`
 		  from p t join employee e on e.id = t.employee_id
 		 group by e.id, e.full_name
-		 order by count(distinct t.id) desc, e.full_name
+		 order by count(*) desc, e.full_name
 		 limit $`+itoa(len(args)), args...)
 	if err != nil {
 		return nil, err
@@ -187,7 +208,7 @@ func (s *Service) ByUnit(ctx context.Context, p *auth.Principal, f task.Filter, 
 	if err != nil {
 		return nil, err
 	}
-	with := pairs(p, cond, &args)
+	with := Pairs(p, f, cond, &args)
 	args = append(args, parent)
 	ph := "$" + itoa(len(args))
 	rows, err := s.pool.Query(ctx, with+`
@@ -217,7 +238,7 @@ func (s *Service) ByUnit(ctx context.Context, p *auth.Principal, f task.Filter, 
 		select e.id, e.full_name, (select coalesce(nullif(u.name ->> $1, ''), u.name ->> 'uz') from org_unit u where u.id = `+ph+`), `+countCols+`
 		  from p t join employee e on e.id = t.employee_id
 		 where t.unit_id = `+ph+`
-		 group by e.id, e.full_name order by count(distinct t.id) desc, e.full_name`, args...)
+		 group by e.id, e.full_name order by count(*) desc, e.full_name`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -231,10 +252,8 @@ func (s *Service) ByUnit(ctx context.Context, p *auth.Principal, f task.Filter, 
 
 // ---- Overview («Общие показатели») ----
 
-// Cells are the figures of one row of the overview table, counted in task–executor pairs
-// (main and equal executors; co-executors left out, BR-027), so rows add up to the total.
-// A pair is done when its executor was released or the task is done; otherwise it is
-// overdue when the task is overdue, else in progress. Today and near are in-progress pairs
+// Cells are the figures of one row of the overview table, counted in pairs (see Pairs), so
+// rows add up to the total. Today and near are in-progress pairs
 // by the task's deadline group. ByDocType and ByForm are keyed by reference item id and
 // hold only non-zero counts.
 type Cells struct {
@@ -432,13 +451,10 @@ func (s *Service) overviewData(ctx context.Context, p *auth.Principal, f task.Fi
 	if err != nil {
 		return nil, nil, err
 	}
-	with := pairs(p, cond, &args)
+	with := Pairs(p, f, cond, &args)
 	rows, err := s.pool.Query(ctx, with+`
-		select t.employee_id, e.full_name, t.unit_id,
-		       case when t.executor_status = 'RELEASED' or t.status = 'DONE' then 'DONE'
-		            when t.status = 'OVERDUE' then 'OVERDUE'
-		            else 'IN_PROGRESS' end as state,
-		       t.deadline_group, t.doc_type_id, t.form_id, t.completed_late, count(*)
+		select t.employee_id, e.full_name, t.unit_id, t.state,
+		       t.deadline_group, t.doc_type_id, t.form_id, t.late, count(*)
 		  from p t join employee e on e.id = t.employee_id
 		 group by 1, 2, 3, 4, 5, 6, 7, 8`, args...)
 	if err != nil {

@@ -111,7 +111,7 @@ Build the K… columns from `columns`, not by hard-coding ids: an administrator 
 
 ## 6. What the figures mean
 
-- **Counted per task–executor pair** (every active executor: main, equal and co-executors). A co-executor's pair takes the task's state (done when the task is done). A task with two executors counts once under each, so people add up to their row, rows to their block, blocks to `table.total`. (The svod's top-level `total` counts each task once instead, so it can be smaller.)
+- **Counted per task–executor pair:** a 1-tur task once, for its main executor (co-executors are not counted); a 2-tur task once for each equal executor. People add up to their row, rows to their block, blocks to `table.total`, which equals the svod's top-level `total` and the dashboard cards' `total`.
 - **Done:** the task is completed, or that executor was released from it. **On time / late** is the task's own lateness (`completed_late`); `onTime + late = done.total`.
 - **In progress (Ijro etilmoqda):** not done yet, **overdue included**. It splits two ways, each adding up to `inProgress.total`:
   - by deadline: `withTime` more than 3 days left or no due date; `near` 0–3 days left (due today included); `overdue` past the due date;

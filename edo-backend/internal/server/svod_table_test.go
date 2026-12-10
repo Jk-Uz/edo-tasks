@@ -62,8 +62,9 @@ func TestSvodTable(t *testing.T) {
 		t.Fatal("no table with groupBy=organization")
 	}
 	tb := s.Table
-	// 8 pairs (co-executors count): 4 done (t6 late), 4 not done: 1 with time, today + near, 1 overdue.
-	if got := tb.Total.short(); got != "8|4/3/1|4/1/2/1" {
+	// 7 pairs (t1 once for each equal executor, t5's co-executor not counted): 3 done (t1 for
+	// Karimov, released; t6 late), 4 not done: 1 with time, today + near, 1 overdue.
+	if got := tb.Total.short(); got != "7|3/2/1|4/1/2/1" {
 		t.Fatalf("total: %s", got)
 	}
 	doc, form := fmt.Sprint(w.doc), fmt.Sprint(w.form)

@@ -2329,7 +2329,7 @@ Paged list of the tasks the caller may see, with filters and sorting.
 | `unitId` | int64 | tasks with an active executor whose unit (unit at release for closed tasks, else current) is this unit or below it |
 | `executorId` | int64 | tasks where this employee is an active (not removed) executor |
 | `giverId` | int64 | tasks given by this employee |
-| `responsible` | bool | `true`: `unitId` and `executorId` count only `MAIN`/`EQUAL` executors (co-executors excluded). The dashboard and svod count co-executors, so their links do not pass it |
+| `responsible` | bool | `true`: `unitId` and `executorId` count only `MAIN`/`EQUAL` executors (co-executors excluded). The dashboard and svod never count co-executors, so their links to the list should pass it |
 | `priority` | string | `HIGH`, `MEDIUM`, `LOW`, or `NONE` (tasks without a priority); case-insensitive; anything else → 400 "priority must be HIGH, MEDIUM, LOW or NONE" |
 | `mine` | bool | `true`: only tasks where the caller is an active executor (any role, incl. `CO`) |
 | `needsReassign` | bool | `true`: only tasks flagged "needs reassignment" (an unreleased executor has left) |
@@ -3548,7 +3548,18 @@ Task status is derived in the view `task_v` (never stored); "today" is `edo_toda
 | `doneLate` | tasks whose stored `completed_late` flag is true: set when the task was completed on a day after its due date |
 | `percent` | `done / total × 100`, rounded to one decimal; `0` when `total = 0` |
 
-Executor roles: `MAIN`, `EQUAL`, `CO`. Co-executors (`CO`) **are counted** in every per-person and per-unit figure, like main and equal executors; a co-executor sends no result, so their pair is `DONE` when the task is done and otherwise follows the task's state. Removed executors (`removed_at` set) are excluded from all pair-based figures.
+Executor roles: `MAIN`, `EQUAL`, `CO`.
+
+**Counting rule (every figure in this section: cards, overdue by form, by executor, by unit, overview, svod and its table).** The unit of counting is a **pair** = one visible task × one counted executor:
+
+- a task with a main executor (`MAIN_WITH_CO`) counts **once, for its `MAIN` executor**; its co-executors (`CO`) are never counted;
+- a task of equal executors (`EQUAL`) counts **once for each `EQUAL` executor**: a task with 3 equal executors counts 3.
+
+So the totals agree everywhere: the cards' `total` = the overview's `total` = the svod's `total` = the sum of every svod grouping's rows. Removed executors (`removed_at` set) are not counted. Only executors the reader may see in a breakdown are counted (`ExecutorInView`: a deputy counts a shared task only for his own vertical's executors). The filters that pick people (`executorId`, `unitId`, `mine`) narrow the pairs too: with `executorId`, only that person's pairs count.
+
+A pair's state: `DONE` when the executor's status is `RELEASED` or the task is `DONE`; else `OVERDUE` when the task is `OVERDUE`; else in progress. `doneLate`: done pairs of tasks completed late. `today` / `near`: in-progress pairs whose task has that deadline group. A pair's unit is the executor's unit when the task was closed, else their current unit.
+
+**The task list is not counted this way:** it shows each task once. A card's number equals the list's row count only when no task in it has more than one equal executor.
 
 ### Shared filter parameters
 
@@ -3593,14 +3604,14 @@ Note: numeric id parameters are read with `httpx.QueryID`; a non-numeric value i
 #### `GET /api/v1/dashboard/summary`
 The row of cards on the main screen: tasks by state (FR-037).
 
-- **Who:** any signed-in user; figures limited to the tasks they may see (`TaskCondition`). No `ExecutorInView` narrowing — this counts tasks, not pairs.
+- **Who:** any signed-in user; tasks limited by `TaskCondition`, executors by `ExecutorInView`. Counts pairs (see the [counting rule](#common-definitions)).
 - **Query parameters:**
 
 | Name | Type | Required | Meaning | Allowed values |
 |---|---|---|---|---|
 | all [shared filter parameters](#shared-filter-parameters) | — | no | narrow the counted tasks | see table above |
 
-- **Response:** each task counted once.
+- **Response:** pairs, by the [counting rule](#common-definitions).
 
 ```json
 {
@@ -3617,10 +3628,10 @@ The row of cards on the main screen: tasks by state (FR-037).
 
 | Field | Counts |
 |---|---|
-| `total` | visible tasks matching the filter |
+| `total` | pairs of the visible tasks matching the filter |
 | `done` | of those, status `DONE` |
 | `doneLate` | of those, `completed_late = true` (subset of `done`) |
-| `inProgress` | status `IN_PROGRESS` (includes `near`, `today` and permanent tasks) |
+| `inProgress` | pairs in progress (includes `near`, `today` and permanent tasks) |
 | `overdue` | status `OVERDUE` (not done, due date before today) |
 | `percent` | `done / total × 100`, one decimal (`math.Round`) |
 | `near` | deadline group `NEAR` (not done, 1–3 days left) |
@@ -3653,7 +3664,7 @@ Overdue tasks broken down by task form (BR-071).
 |---|---|
 | `formId` | reference item id of the task form |
 | `label` | form name in the request language, falling back to `uz` when empty |
-| `count` | visible tasks with status `OVERDUE` and this form, matching the filter |
+| `count` | overdue pairs of tasks with this form, matching the filter |
 
 - **Errors:** [common errors](#common-errors).
 
@@ -3691,10 +3702,10 @@ Executors ranked by number of tasks, with their tasks by state (FR-039).
 |---|---|
 | `employeeId`, `fullName` | the executor |
 | `unitName` | name of the executor's **current** primary unit (`edo_employee_unit`), request language with `uz` fallback; `null` when they have no current workplace |
-| `total` | distinct tasks on which this person is an active executor (main, equal or co-executor) |
-| `done`, `doneLate`, `inProgress`, `overdue`, `percent` | those tasks by **task** status (see [Common definitions](#common-definitions)) |
+| `total` | pairs of this person: tasks where they are the main executor or an equal executor (not co-executor) |
+| `done`, `doneLate`, `inProgress`, `overdue`, `percent` | those pairs by pair state (see [Common definitions](#common-definitions)) |
 
-Note: states here are task-level. An executor already released from a task that is still open is counted under the task's `inProgress`/`overdue`, unlike `/dashboard/overview`, which counts that pair as done.
+Note: an executor already released from a task that is still open counts as done, as in `/dashboard/overview`.
 
 Note: the service comment says "limit 0 means all" (internally 1000), but over HTTP the limit can never be 0: it is always between 1 and 200.
 
@@ -3789,7 +3800,7 @@ There is no `percent` and no `doneLate` in `Cells`.
 }
 ```
 
-(Figures follow `internal/server/dashboard_overview_test.go`: one executor released from a shared task, a co-executor counted too, 8 pairs in all.)
+(Figures follow `internal/server/dashboard_overview_test.go`: one executor released from a shared task, the co-executor not counted, 7 pairs in all.)
 
 | Field | Meaning |
 |---|---|
@@ -3901,10 +3912,10 @@ Opens one level of the structure (the blocks, or the bo'lims of one block) with 
 | `units[]` | child units (see `parentId`) that have at least one counted pair; units with no tasks are omitted. Ordered by `sort_order`, id |
 | `units[].label` | unit name, request language with `uz` fallback |
 | `units[].hasChildren` | the unit has bo'lims (a block with at least one, active or not) |
-| `units[].total` … `percent` | **distinct tasks** having at least one visible executor (co-executors included) whose unit is inside this unit's scope (for a block, its bo'lims included); a task counts once per unit however many of its people work there. States are task-level |
-| `people[]` | only when `parentId ≠ 0` (always `[]` at top level): visible executors (co-executors included) whose pair unit is **exactly** `parentId`, ordered by task count descending, then name |
+| `units[].total` … `percent` | pairs whose unit is inside this unit's scope (for a block, its bo'lims included); a task of two equal executors in the unit counts twice. States are pair states |
+| `people[]` | only when `parentId ≠ 0` (always `[]` at top level): visible counted executors whose pair unit is **exactly** `parentId`, ordered by `total` descending, then name |
 | `people[].unitName` | the name of the opened unit `parentId` (not the person's current unit) |
-| `people[].total` … `percent` | distinct tasks of that person (in that unit), by task status |
+| `people[].total` … `percent` | that person's pairs in that unit, by pair state |
 
 - **Errors:** [common errors](#common-errors).
 
@@ -3976,12 +3987,12 @@ The svod (summary) report for the Chairman: tasks grouped by one or two fields, 
 | `unit` | name of the executor's unit (at close, else current) |
 | `organization` | name of the organisation of that unit. Since the structure is one organisation, this gives a single row unless some executor's unit still belongs to a former subordinate organisation; group by `unit` for blocks and bo'lims |
 | `docType` / `taskType` / `form` | reference item name |
-| `status` | task status translated (`ST-*`) |
+| `status` | pair state translated (`ST-*`) |
 | `month` | month of the task's **due date**, `MM.YYYY` |
 
   Missing values (no unit, no due date…) appear as `NONE-VALUE` (`uz` «ko'rsatilmagan», `ru` «не указано»). Names use the request language with `uz` fallback.
 
-- **Counting:** each row counts **distinct tasks** in its group. With `executor`, `unit` or `organization` in `groupBy`, rows are built from task–executor pairs (active `MAIN`/`EQUAL` executors visible via `ExecutorInView`), so one task can count in several rows; otherwise from tasks. `total` always counts each visible task matching the filter **once** over tasks only (no `ExecutorInView`) and equals `/dashboard/summary` — so rows need not add up to it. States are task-level (see [Common definitions](#common-definitions)).
+- **Counting:** every grouping counts pairs by the [counting rule](#common-definitions), so the rows of any grouping add up to `total`, and `total` equals `/dashboard/summary` and the overview's `total` for the same filter.
 
 - **Response:**
 
@@ -4010,7 +4021,7 @@ The svod (summary) report for the Chairman: tasks grouped by one or two fields, 
 | `rows[].keys` | one string per grouping field |
 | `rows[].subtotal` | only with two fields: `true` for the first field's subtotal row, whose second key is `""`; it comes right before that group's detail rows |
 | `rows[]` counts | `total`, `done`, `doneLate`, `inProgress`, `overdue`, `percent` (one decimal, rounded half up) |
-| `total` | grand total, each task once |
+| `total` | grand total of pairs |
 | `filters` | the filter in words, `; `-separated, in this order: sent period, status, deadline group, due period, doc type, task type, form, unit, executor, giver, `q` (in «»), mine, needsReassign, awaitingReview, custom fields (by code, as `label: value`). `SVOD-NO-FILTERS` («все поручения») when none |
 | `generatedAt` | server time when the report was built (RFC 3339, server's local zone) |
 | `table` | only with `groupBy=organization` (alone): the paper report «Topshiriqlar — ijrochilar kesimida», see below. Absent for every other grouping |
@@ -4071,7 +4082,7 @@ Laid out like the paper report: a **Jami** row, then per block (deputy) a headin
 
 | Field | Meaning |
 |---|---|
-| `total` | the **Jami** row: every pair in the table once. Unlike the svod's top-level `total`, it counts task–executor pairs, so it adds up from the groups |
+| `total` | the **Jami** row: every pair in the table once; equals the svod's top-level `total` |
 | `groups[]` | one per block; the heading is `label` + ` — ` + `headName` (`headName` null when the block has no head) |
 | `rows[].kind` | `direct`: the block's own people, shown right under the heading, without a number. `unit`: a bo'lim or curated organisation with everything below it |
 | `rows[].no` | the row number in the block (1, 2, …) for `unit` rows; `null` for `direct` |

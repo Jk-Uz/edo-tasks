@@ -10,6 +10,7 @@ What the frontend has to know about the latest backend changes, and what the fro
 | 3 | [Task card: the recurring rule (`series`)](#3-task-card-the-recurring-rule-series) | `bed2218` | not used yet |
 | 4 | [Svod and dashboard count co-executors](#4-svod-and-dashboard-count-co-executors) | `f32627f` | `overview.tsx` (local) |
 | 5 | [Svod table by organisation](#5-svod-table-by-organisation) | `a67feca` | see [svod-table.md](svod-table.md) |
+| 12 | [One counting rule everywhere: main executor, or each equal executor](#12-one-counting-rule-everywhere-main-executor-or-each-equal-executor) | this change | dashboard links |
 
 ---
 
@@ -140,6 +141,8 @@ The full series is still at `GET /series/{id}` (with `instances`, `lastNumber`, 
 
 ## 4. Svod and dashboard count co-executors
 
+> **Replaced by [section 12](#12-one-counting-rule-everywhere-main-executor-or-each-equal-executor):** co-executors are no longer counted.
+
 Every per-person and per-unit figure now counts **all** active executors: main (`MAIN`), equal (`EQUAL`) **and co-executors (`CO`)**. This applies to:
 
 - `GET /dashboard/overview`, `/dashboard/by-executor`, `/dashboard/by-unit`
@@ -228,6 +231,21 @@ There is no longer a head over the whole organisation («Rais»: a `HEAD` role w
 - Show the «Nazoratdan olish» button when the card's `actions` contains `release`; open a dialog with a note and file upload, both optional.
 - The note is a new entry kind `RELEASE` in `GET /tasks/{id}/entries` (`executorId: null`), visible to everyone who sees the task.
 - `NTF-05` may carry `payload.comment` (the note).
+
+## 12. One counting rule everywhere: main executor, or each equal executor
+
+Every figure — the cards (`/dashboard/summary`), `/dashboard/overdue-by-form`, `/by-executor`, `/by-unit`, `/overview`, the svod (every `groupBy`) and its `table` — now counts the same way, so the totals are the same in all places:
+
+- a 1-tur task (`MAIN_WITH_CO`) counts **once, for its main executor**; co-executors are **not** counted (this reverses section 4);
+- a 2-tur task (`EQUAL`) counts **once for each equal executor**: 3 equal executors → 3.
+
+A figure is done when that executor was released or the task is done. With `executorId` / `unitId` / `mine`, only the pairs of that person / unit count (the overview no longer lists the other executors of the person's tasks).
+
+Example: RT-24 (main Xoliqov, co-executor Abduraximov) and IF-1 (equal Abduraximov and Xoliqov) → total **3**: Xoliqov 2, Abduraximov 1.
+
+**Frontend change:**
+- A number on the dashboard that opens the task list with `executorId=…` or `unitId=…` should pass `responsible=true` again, so co-executor tasks are left out.
+- The task list still shows each task once, so a card's number is larger than the list's row count when the list has 2-tur tasks with several executors. Don't compare the two.
 
 ---
 
