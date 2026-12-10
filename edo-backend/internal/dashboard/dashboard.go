@@ -533,12 +533,13 @@ func (s *Service) overviewGroups(ctx context.Context, lang string, p *auth.Princ
 	// Roots, groups, and the rows' units, in display order.
 	rows, err := s.pool.Query(ctx, `
 		with groups as (select u.* from org_unit u join organization o on o.id = u.organization_id
-		                 where o.parent_id is null and u.parent_id is null)
+		                 where o.parent_id is null and u.parent_id is null and u.active)
 		select 1 as lvl, g.id, 0::bigint, `+label("g")+`, false, g.sort_order, g.id, 0, 0::bigint
 		  from groups g
 		union all
 		select 2, c.id, c.parent_id, `+label("c")+`, false, g.sort_order, g.id, c.sort_order, c.id
 		  from org_unit c join groups g on g.id = c.parent_id
+		 where c.active
 		 order by 1, 6, 7, 8, 9`, lang)
 	if err != nil {
 		return nil, err

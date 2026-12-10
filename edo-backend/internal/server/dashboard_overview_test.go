@@ -3,6 +3,7 @@ package server_test
 // The home page's overview table: task–executor pairs by vertical, unit and executor.
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -169,6 +170,15 @@ func TestDashboardOverview(t *testing.T) {
 		t.Errorf("the head of Rahbariyat is not listed by executor: %+v", o.Executors.Items)
 	}
 	g.fails("unknown view", "GET", "/dashboard/overview?view=salary", nil, 400, "ERR-VALIDATION")
+
+	// A deactivated block is not a group any more.
+	if _, err := w.e.pool.Exec(context.Background(), `update org_unit set active = false where id = $1`, w.structure.rais); err != nil {
+		t.Fatal(err)
+	}
+	g.ok("GET", "/dashboard/overview", nil, &o)
+	if len(o.Groups) != 2 || o.Groups[0].UnitID != w.depA || o.Groups[1].UnitID != w.depB {
+		t.Errorf("groups after Rahbariyat is deactivated: %+v", o.Groups)
+	}
 
 	// A deputy sees only his own vertical's people (BR-057).
 	w.headA.ok("GET", "/dashboard/overview", nil, &o)
