@@ -32,10 +32,10 @@ func (h *Handler) Routes(r chi.Router) {
 
 		// Actions. Who may do what is checked per task inside the service.
 		r.Post("/tasks/{id}/result", h.action(func(r *http.Request, b *actionBody, id int64) error {
-			return h.svc.SubmitResult(r.Context(), who(r), id, ResultInput{Text: b.Text, StopSeries: b.StopSeries, ConfirmClose: b.ConfirmClose, ConfirmStop: b.ConfirmStop, FileIDs: b.FileIDs})
+			return h.svc.SubmitResult(r.Context(), who(r), id, ResultInput{Text: b.Text, StopSeries: b.StopSeries, ConfirmClose: b.ConfirmClose, ConfirmStop: b.ConfirmStop, FileIDs: b.FileIDs, ExecutorID: b.ExecutorID})
 		}))
 		r.Post("/tasks/{id}/entries", h.action(func(r *http.Request, b *actionBody, id int64) error {
-			return h.svc.AddEntry(r.Context(), who(r), id, b.Text, b.FileIDs)
+			return h.svc.AddEntry(r.Context(), who(r), id, b.Text, b.FileIDs, b.ExecutorID)
 		}))
 		r.Delete("/tasks/{id}/files/{fileId}", h.action(func(r *http.Request, b *actionBody, id int64) error {
 			return h.svc.WithdrawFile(r.Context(), who(r), id, pathID(r, "fileId"))
@@ -133,6 +133,9 @@ type actionBody struct {
 	DueDate      string  `json:"dueDate"`
 	Number       string  `json:"number"`
 	FileIDs      []int64 `json:"fileIds"`
+	// ExecutorID: with full access (all four roles), the executor (task_executor id) on whose
+	// behalf a result or note is sent; otherwise the caller's own place on the task.
+	ExecutorID int64 `json:"executorId"`
 }
 
 func pathID(r *http.Request, name string) int64 {

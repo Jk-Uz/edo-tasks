@@ -2462,6 +2462,7 @@ The full task card.
   ],
   "my": null,
   "canManage": true,
+  "fullAccess": false,
   "actions": ["changeNumber", "changeDueDate", "addExecutor", "release"],
   "files": [
     {
@@ -2498,9 +2499,10 @@ The full task card.
 | `executors[].unitName` | unit at release (closed task) or current unit; nullable |
 | `executors[].status` | `null` for `CO`; `REMOVED` for a replaced/removed main/equal executor |
 | `executors[].stopRequested` | the executor's latest result asks to stop the series and the giver has not decided yet |
-| `executors[].actions` | what the caller may do on this executor now; empty unless `canManage`. Values: `release`, `return`, `replace`, `seriesDecision`, `makeMain` |
+| `executors[].actions` | what the caller may do on this executor now; empty unless `canManage` or `fullAccess`. Values: `release`, `return`, `replace`, `seriesDecision`, `makeMain`; with `fullAccess` also `submitResult`, `addEntry` (on that executor's behalf; not on the caller's own row, which the card's `actions` cover) |
 | `my` | the caller's own active executor place `{executorId, role, status}`, or `null` |
 | `canManage` | caller has the `GIVER` role |
+| `fullAccess` | caller has all four roles (`GIVER`, `EXECUTOR`, `HEAD`, `ADMIN`): sees every task and may act for any executor; see [full access](#full-access-all-four-roles) |
 | `actions` | task-level actions available now: `submitResult`, `addEntry` (executor); `reopen`, `changeNumber`, `changeDueDate`, `addExecutor`, `release` (giver) |
 | `files` | the task's own (basis) files, not withdrawn, by id; download via `/files/{id}/download`. `scanStatus`: `PENDING`, `CLEAN`, `SKIPPED`, `INFECTED` |
 
@@ -2924,10 +2926,21 @@ Sends a draft as a task and deletes the draft, in one transaction.
 
 All return the updated task card. See "Task actions" above for the shared wrapper and errors.
 
+#### Full access (all four roles)
+
+A person who has **all four** roles — `GIVER`, `EXECUTOR`, `HEAD` and `ADMIN`, whatever their scope units — may do anything on any task:
+
+- sees every task, every executor and every unit (like an unscoped giver), whatever the scopes of their giver/head roles;
+- takes every giver action (release, return, replace, add executor, edit, change due date or number, reopen, series decision);
+- takes an executor's actions **on that executor's behalf**: sends their result (`POST …/result`) or a note (`POST …/entries`) by passing the executor's `executorId` (the `task_executor` id from `executors[].id`);
+- takes back anyone's co-executor comment or file (`DELETE …/entries/{entryId}`, `DELETE …/files/{fileId}`).
+
+The business rules still apply: a co-executor sends no result, a result goes once, a released executor adds no note, a closed task is read-only. The history always records the person who acted (`actor`) and, for executor actions, whom it was for (`executor`); the entry's author is the person who acted. Three roles are not enough: `executorId` for another executor then → 403 `AUTH-FORBIDDEN`. The card tells the client with `fullAccess: true` and offers `submitResult` / `addEntry` in each executor's `actions`.
+
 #### `POST /api/v1/tasks/{id}/result`
 An executor sends the result of their work for review.
 
-- **Who:** an active `MAIN` or `EQUAL` executor of the task (co-executors send no result → 403), whose status is `IN_PROGRESS` or `RETURNED`. A late result is accepted.
+- **Who:** an active `MAIN` or `EQUAL` executor of the task (co-executors send no result → 403), whose status is `IN_PROGRESS` or `RETURNED`; or a person with [full access](#full-access-all-four-roles) for such an executor (`executorId`). A late result is accepted.
 - **Path parameters:** `id` (int64, required) — task id.
 - **Request body:**
 
@@ -2948,6 +2961,7 @@ An executor sends the result of their work for review.
 | `confirmClose` | bool | `MAIN`: yes | the main executor confirms that the task closes for co-executors. Without it → 409 `MSG-09` (a question; repeat with `true`) |
 | `stopSeries` | bool | no | ask the giver to take the recurring task off control for good; recurring tasks only |
 | `confirmStop` | bool | with `stopSeries` | confirms the stop request goes to the giver for approval. Without it → 409 `MSG-19` (a question; repeat with `true`) |
+| `executorId` | int64 | no | [full access](#full-access-all-four-roles) only: the executor (`executors[].id`) the result is sent for. Omitted, `0` or the caller's own place = the caller's own result. Another executor without full access → 403; an id not active on this task → 403 |
 
 Note: unlike task texts, `[[img:…]]` markers in a result text are not checked against `fileIds`.
 
@@ -2959,7 +2973,7 @@ Note: unlike task texts, `[[img:…]]` markers in a result text are not checked 
 | 400 | `ERR-VALIDATION` | "text is longer than 20000 characters" |
 | 400 | `MSG-07` | no text and no file |
 | 404 / 403 | `ERR-NOT-FOUND` / `MSG-12` | task missing / not visible |
-| 403 | `AUTH-FORBIDDEN` | caller is not an active executor, or is `CO` |
+| 403 | `AUTH-FORBIDDEN` | caller is not an active executor, or is `CO`; `executorId` of another executor without full access; the named executor is `CO` or not active |
 | 409 | `ERR-CONFLICT` | "the result is already sent" (status not `IN_PROGRESS`/`RETURNED`) |
 | 400 | `ERR-VALIDATION` | "stopSeries applies to recurring tasks only" |
 | 409 | `MSG-19` | `stopSeries` without `confirmStop` (checked before `MSG-09`) |
@@ -2969,14 +2983,14 @@ Note: unlike task texts, `[[img:…]]` markers in a result text are not checked 
 - **Side effects:**
   - Entry `RESULT` (with `stopSeries` flag) on the caller's executor row; files attached to the entry.
   - Executor status → `RESULT_SUBMITTED`. If `MAIN`: task `closedByMain` set (co-executor entries become read-only).
-  - History `RESULT_SUBMITTED`, `executor` = caller, `old` = previous status (`"IN_PROGRESS"`/`"RETURNED"`), `new` = `"RESULT_SUBMITTED"`.
-  - Notification `NTF-03` to the task's giver, payload `{number, executor: <caller name>}`; plus `NTF-15` (same payload) when `stopSeries`.
+  - History `RESULT_SUBMITTED`, `actor` = caller, `executor` = the executor it was sent for, `old` = previous status (`"IN_PROGRESS"`/`"RETURNED"`), `new` = `"RESULT_SUBMITTED"`.
+  - Notification `NTF-03` to the task's giver, payload `{number, executor: <the executor's name>}` (the executor, also when sent on their behalf); plus `NTF-15` (same payload) when `stopSeries`.
   - The task is **not** completed; the giver must release.
 
 #### `POST /api/v1/tasks/{id}/entries`
 Adds a note: an addition to one's work (main/equal) or a co-executor comment.
 
-- **Who:** an active executor of the task. `MAIN`/`EQUAL`: until released (also after sending the result). `CO`: until the main executor has closed the task. Nobody once the task is completed.
+- **Who:** an active executor of the task, or a person with [full access](#full-access-all-four-roles) for any active executor (`executorId`). `MAIN`/`EQUAL`: until released (also after sending the result). `CO`: until the main executor has closed the task. Nobody once the task is completed.
 - **Path parameters:** `id` (int64, required).
 - **Request body:**
 
@@ -2988,6 +3002,7 @@ Adds a note: an addition to one's work (main/equal) or a co-executor comment.
 |---|---|---|---|
 | `text` | string | text or files | trimmed, ≤ 20 000 characters; text or a file (MSG-07) |
 | `fileIds` | int64[] | text or files | caller's own unattached uploads |
+| `executorId` | int64 | no | [full access](#full-access-all-four-roles) only: the executor (`executors[].id`) the note is for; the kind follows that executor's role |
 
 - **Response:** updated card.
 - **Errors:**
@@ -2996,18 +3011,18 @@ Adds a note: an addition to one's work (main/equal) or a co-executor comment.
 |---|---|---|
 | 400 | `ERR-VALIDATION` | text too long |
 | 400 | `MSG-07` | no text and no file |
-| 403 | `AUTH-FORBIDDEN` | caller is not an active executor |
+| 403 | `AUTH-FORBIDDEN` | caller is not an active executor; `executorId` of another executor without full access, or not active on the task |
 | 409 | `ERR-CONFLICT` | "the task is completed" |
 | 409 | `ERR-CONFLICT` | "the main executor has closed the task; entries are read-only" (`CO`) |
 | 409 | `ERR-CONFLICT` | "you are released from this task" (`MAIN`/`EQUAL`) |
 | 400 | `ERR-VALIDATION` | fileIds not claimable |
 
-- **Side effects:** entry `ADDITION` (main/equal) or `CO_COMMENT` (co); files attached to it; history `ENTRY_ADDED`, `executor` = caller, `new` = `{entryId, kind}`. No notification.
+- **Side effects:** entry `ADDITION` (main/equal) or `CO_COMMENT` (co); files attached to it; history `ENTRY_ADDED`, `actor` = caller, `executor` = the executor it is for, `new` = `{entryId, kind}`. No notification.
 
 #### `DELETE /api/v1/tasks/{id}/files/{fileId}`
 A co-executor takes back a file of their own comment. The file is marked withdrawn, not deleted.
 
-- **Who:** a user who can see the task and uploaded the file, and the file is on a `CO_COMMENT` entry of this task. Note: the code does not re-check that the caller is still an active executor.
+- **Who:** a user who can see the task and uploaded the file (with [full access](#full-access-all-four-roles): anyone's file), and the file is on a `CO_COMMENT` entry of this task. Note: the code does not re-check that the caller is still an active executor.
 - **Path parameters:**
 
 | Name | Type | Required | Meaning |
@@ -3029,7 +3044,7 @@ A co-executor takes back a file of their own comment. The file is marked withdra
 #### `DELETE /api/v1/tasks/{id}/entries/{entryId}`
 A co-executor takes back their own comment (marked, not deleted), with its files.
 
-- **Who:** the comment's author; the entry must be a `CO_COMMENT` of this task.
+- **Who:** the comment's author, or a person with [full access](#full-access-all-four-roles); the entry must be a `CO_COMMENT` of this task.
 - **Path parameters:** `id` (int64, task id), `entryId` (int64, entry id) — both required.
 - **Request body:** none.
 - **Response:** updated card.

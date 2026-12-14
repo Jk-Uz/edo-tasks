@@ -137,9 +137,13 @@ func UnitInView(p *auth.Principal, unitExpr string, args *[]any) string {
 	return "(" + strings.Join(conds, " or ") + ")"
 }
 
-// Unscoped reports whether p is a giver without a scope unit: they see everything. A head
-// always has a scope unit; there is no head over the whole organisation (no "Rais" role).
+// Unscoped reports whether p sees everything: a giver without a scope unit, or a person with
+// all four roles (auth.Principal.FullAccess). A head always has a scope unit; there is no
+// head over the whole organisation (no "Rais" role).
 func Unscoped(p *auth.Principal) bool {
+	if p.FullAccess() {
+		return true
+	}
 	for _, r := range p.Roles {
 		if r.Role == auth.RoleGiver && r.ScopeUnitID == nil {
 			return true

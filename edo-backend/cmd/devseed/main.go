@@ -330,7 +330,7 @@ func (s *seeder) result(login string, taskID int64, text string) {
 }
 
 func (s *seeder) note(login string, taskID int64, text string, fileIDs ...int64) {
-	must0(s.tasks.AddEntry(s.ctx, s.who(login).p, taskID, text, fileIDs))
+	must0(s.tasks.AddEntry(s.ctx, s.who(login).p, taskID, text, fileIDs, 0))
 }
 
 func (s *seeder) resultWith(login string, taskID int64, text string, fileIDs ...int64) {

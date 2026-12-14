@@ -141,6 +141,26 @@ func (c *Card) allowed() {
 	for i := range c.Executors {
 		c.Executors[i].Actions = []string{}
 	}
+	// Full access: the executor actions on each executor's behalf (not on the reader's own
+	// place, which the card's actions above cover).
+	if c.FullAccess {
+		for i := range c.Executors {
+			x := &c.Executors[i]
+			if x.Removed || (c.My != nil && c.My.ExecutorID == x.ID) {
+				continue
+			}
+			st := ""
+			if x.Status != nil {
+				st = *x.Status
+			}
+			if x.Role != RoleCo && (st == ExInProgress || st == ExReturned) {
+				x.Actions = append(x.Actions, "submitResult")
+			}
+			if !done && ((x.Role == RoleCo && !c.ClosedByMain) || (x.Role != RoleCo && st != ExReleased)) {
+				x.Actions = append(x.Actions, "addEntry")
+			}
+		}
+	}
 	if !c.CanManage {
 		return
 	}

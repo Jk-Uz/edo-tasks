@@ -203,10 +203,39 @@ type ResultInput struct {
 	ConfirmStop bool `json:"confirmStop"`
 	// FileIDs: files uploaded beforehand through /files.
 	FileIDs []int64 `json:"fileIds"`
+	// ExecutorID: with full access, the executor (task_executor id) the result is sent for.
+	ExecutorID int64 `json:"executorId"`
+}
+
+// actingExec is the executor place an executor action works on: the caller's own, or, for
+// a person with full access who names one, that executor of the task (on their behalf).
+// name is the executor's name for notifications.
+func actingExec(ctx context.Context, tx pgx.Tx, p *auth.Principal, taskID, executorID int64) (e *exec, name string, err error) {
+	if executorID == 0 || executorID == myPlace(ctx, tx, taskID, p.EmployeeID) {
+		e, err = myExec(ctx, tx, taskID, p.EmployeeID)
+		return e, p.FullName, err
+	}
+	if !p.FullAccess() {
+		return nil, "", response.Forbidden(i18n.CodeForbidden)
+	}
+	e, err = loadExec(ctx, tx, `id = $1 and task_id = $2 and removed_at is null`, executorID, taskID)
+	if err != nil || e == nil {
+		return nil, "", err
+	}
+	err = tx.QueryRow(ctx, `select full_name from employee where id = $1`, e.employeeID).Scan(&name)
+	return e, name, err
+}
+
+// myPlace is the id of the caller's active place on the task, or 0.
+func myPlace(ctx context.Context, tx pgx.Tx, taskID, employeeID int64) int64 {
+	var id int64
+	tx.QueryRow(ctx, `select id from task_executor where task_id = $1 and employee_id = $2 and removed_at is null`, taskID, employeeID).Scan(&id)
+	return id
 }
 
 // SubmitResult sends the caller's result for review. Allowed for a main or equal executor
-// who is working or was returned; a late result is accepted like any other (BR-021).
+// who is working or was returned; a late result is accepted like any other (BR-021). A
+// person with full access may send it for any such executor (in.ExecutorID).
 func (s *Service) SubmitResult(ctx context.Context, p *auth.Principal, taskID int64, in ResultInput) error {
 	text, err := cleanText(in.Text)
 	if err != nil {
@@ -216,7 +245,7 @@ func (s *Service) SubmitResult(ctx context.Context, p *auth.Principal, taskID in
 		return msg(i18n.MsgResultEmpty) // BR-019: text, or a file, or both
 	}
 	return s.act(ctx, p, taskID, false, func(tx pgx.Tx, t *state) error {
-		me, err := myExec(ctx, tx, taskID, p.EmployeeID)
+		me, name, err := actingExec(ctx, tx, p, taskID, in.ExecutorID)
 		if err != nil {
 			return err
 		}
@@ -255,11 +284,11 @@ func (s *Service) SubmitResult(ctx context.Context, p *auth.Principal, taskID in
 		if err := addHistory(ctx, tx, taskID, &p.EmployeeID, ActResult, &me.id, me.status, ExSubmitted, ""); err != nil {
 			return err
 		}
-		if err := notify(ctx, tx, t.giverID, NtfResult, t, map[string]any{"executor": p.FullName}); err != nil {
+		if err := notify(ctx, tx, t.giverID, NtfResult, t, map[string]any{"executor": name}); err != nil {
 			return err
 		}
 		if in.StopSeries {
-			return notify(ctx, tx, t.giverID, NtfStopRequested, t, map[string]any{"executor": p.FullName})
+			return notify(ctx, tx, t.giverID, NtfStopRequested, t, map[string]any{"executor": name})
 		}
 		return nil
 	})
@@ -267,7 +296,8 @@ func (s *Service) SubmitResult(ctx context.Context, p *auth.Principal, taskID in
 
 // AddEntry adds a note. A main or equal executor may add to their work until released
 // (BR-020, BR-048); a co-executor may comment until the main executor closes the task (BR-025).
-func (s *Service) AddEntry(ctx context.Context, p *auth.Principal, taskID int64, text string, fileIDs []int64) error {
+// A person with full access may add it for any executor (executorID).
+func (s *Service) AddEntry(ctx context.Context, p *auth.Principal, taskID int64, text string, fileIDs []int64, executorID int64) error {
 	text, err := cleanText(text)
 	if err != nil {
 		return err
@@ -276,7 +306,7 @@ func (s *Service) AddEntry(ctx context.Context, p *auth.Principal, taskID int64,
 		return msg(i18n.MsgResultEmpty)
 	}
 	return s.act(ctx, p, taskID, false, func(tx pgx.Tx, t *state) error {
-		me, err := myExec(ctx, tx, taskID, p.EmployeeID)
+		me, _, err := actingExec(ctx, tx, p, taskID, executorID)
 		if err != nil {
 			return err
 		}
@@ -306,8 +336,8 @@ func (s *Service) AddEntry(ctx context.Context, p *auth.Principal, taskID int64,
 	})
 }
 
-// WithdrawEntry lets a co-executor take back their own comment while the task is open.
-// The entry is marked, not deleted (BR-027).
+// WithdrawEntry lets a co-executor take back their own comment while the task is open; a
+// person with full access may take back anyone's. The entry is marked, not deleted (BR-027).
 func (s *Service) WithdrawEntry(ctx context.Context, p *auth.Principal, taskID, entryID int64) error {
 	return s.act(ctx, p, taskID, false, func(tx pgx.Tx, t *state) error {
 		if t.completed || t.closedByMain {
@@ -316,8 +346,8 @@ func (s *Service) WithdrawEntry(ctx context.Context, p *auth.Principal, taskID, 
 		var executorID int64
 		err := tx.QueryRow(ctx,
 			`update task_entry set withdrawn_at = now(), withdrawn_by = $3
-			  where id = $1 and task_id = $2 and author_id = $3 and kind = $4 and withdrawn_at is null
-			returning executor_id`, entryID, taskID, p.EmployeeID, EntryCoComment).Scan(&executorID)
+			  where id = $1 and task_id = $2 and (author_id = $3 or $5) and kind = $4 and withdrawn_at is null
+			returning executor_id`, entryID, taskID, p.EmployeeID, EntryCoComment, p.FullAccess()).Scan(&executorID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpx.NotFound()
 		}

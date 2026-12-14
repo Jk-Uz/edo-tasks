@@ -181,7 +181,8 @@ func (s *Service) entryFiles(ctx context.Context, p *auth.Principal, entryIDs []
 }
 
 // WithdrawFile lets a co-executor take back a file of their own comment while the task is
-// open. The file is marked, not deleted, and stays in the history (BR-027).
+// open; a person with full access may take back anyone's. The file is marked, not deleted,
+// and stays in the history (BR-027).
 func (s *Service) WithdrawFile(ctx context.Context, p *auth.Principal, taskID, fileID int64) error {
 	return s.act(ctx, p, taskID, false, func(tx pgx.Tx, t *state) error {
 		if t.completed || t.closedByMain {
@@ -192,8 +193,8 @@ func (s *Service) WithdrawFile(ctx context.Context, p *auth.Principal, taskID, f
 			update attachment a set withdrawn_at = now(), withdrawn_by = $3
 			  from task_entry n
 			 where a.id = $1 and n.id = a.entry_id and n.task_id = $2 and n.kind = $4
-			   and a.uploaded_by = $3 and a.withdrawn_at is null
-			returning n.id, n.executor_id`, fileID, taskID, p.EmployeeID, EntryCoComment).Scan(&entryID, &executorID)
+			   and (a.uploaded_by = $3 or $5) and a.withdrawn_at is null
+			returning n.id, n.executor_id`, fileID, taskID, p.EmployeeID, EntryCoComment, p.FullAccess()).Scan(&entryID, &executorID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpx.NotFound()
 		}

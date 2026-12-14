@@ -49,6 +49,22 @@ func (p *Principal) HasRole(roles ...string) bool {
 	return false
 }
 
+// FullAccess reports whether the person has all four system roles (giver, executor, head
+// and administrator), whatever their scopes. Such a person sees every task and may take
+// every action on it, also an executor's (on that executor's behalf); the history still
+// records them as the one who acted.
+func (p *Principal) FullAccess() bool {
+	if p == nil {
+		return false
+	}
+	for _, r := range []string{RoleGiver, RoleExecutor, RoleHead, RoleAdmin} {
+		if !p.HasRole(r) {
+			return false
+		}
+	}
+	return true
+}
+
 type principalKey struct{}
 
 // WithPrincipal stores p in ctx.

@@ -40,7 +40,8 @@ type Executor struct {
 	// StopRequested: their result asks to take the recurring task off control for good,
 	// and the giver has not answered yet.
 	StopRequested bool `json:"stopRequested"`
-	// Actions the reader may take on this executor: release, return, replace, seriesDecision.
+	// Actions the reader may take on this executor: release, return, replace, makeMain,
+	// seriesDecision; with full access also submitResult and addEntry (on their behalf).
 	Actions []string `json:"actions"`
 }
 
@@ -84,6 +85,9 @@ type Card struct {
 	My        *Mine       `json:"my"`
 	// CanManage: the reader may act on this task as a task giver.
 	CanManage bool `json:"canManage"`
+	// FullAccess: the reader has all four roles and may also act for any executor: send
+	// their result or a note (executorId in the body) and take back anyone's comment.
+	FullAccess bool `json:"fullAccess"`
 	// Actions the reader may take on the task now: submitResult, addEntry, changeDueDate,
 	// changeNumber, addExecutor, reopen.
 	Actions []string `json:"actions"`
@@ -196,6 +200,7 @@ func (s *Service) Card(ctx context.Context, p *auth.Principal, id int64, lang st
 		}
 	}
 	c.CanManage = access.CanManage(p)
+	c.FullAccess = p.FullAccess()
 	c.allowed()
 	if c.Files, err = s.taskFiles(ctx, id); err != nil {
 		return nil, err

@@ -251,6 +251,14 @@ Example: RT-24 (main Xoliqov, co-executor Abduraximov) and IF-1 (equal Abduraxim
 
 In `GET /dashboard/overview` (`cells.byDocType`, `cells.byForm`) and in the svod table (`GET /reports/svod?groupBy=organization` → `table…inProgress.byDocType`, `inProgress.byForm`), the doc-type columns (RT, IF…) and form columns (Taqdimot, Axborot, Hisobot, Amaliy…) now count **overdue** tasks only, by the same counting rule as section 12. They add up to `overdue` (overview) / `inProgress.byDeadline.overdue` (table), not to the total. The response shape is unchanged; a link from such a number to the task list should add `status=OVERDUE`.
 
+## 14. Full access: all four roles may do anything on a task
+
+A person with **all four** roles (`GIVER`, `EXECUTOR`, `HEAD`, `ADMIN`) sees every task and may take every action on it, an executor's too:
+- The card has `fullAccess: true`. Each executor's `actions` may then contain `submitResult` and `addEntry` as well (besides the giver's `release`, `return`, `replace`…).
+- To send a result or a note **for that executor**, call the usual `POST /tasks/{id}/result` or `POST /tasks/{id}/entries` with `"executorId": <executors[].id>` in the body. All other fields and confirmations (`confirmClose`, `confirmStop`) are the same.
+- `DELETE /tasks/{id}/entries/{entryId}` and `DELETE /tasks/{id}/files/{fileId}` work on anyone's co-executor comment.
+- The history shows the full-access person as `actor` and the executor as `executor`; the entry's author is the full-access person.
+
 ---
 
 ## Deploy status
