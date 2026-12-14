@@ -669,7 +669,7 @@ Only these keys can be read through `GET /settings` or written through `PUT /set
 | `reminder.late_interval_days` | integer | 1–30 (`SET-NUMBER`) | `1` |
 | `reminder.late_recipients` | string[] | Non-empty, no repeats, each one of `EXECUTORS`, `GIVER`, `HEADS` (`SET-RECIPIENTS`) | `["EXECUTORS","GIVER"]` |
 | `file.max_size_mb` | integer | 1–1024 (`SET-NUMBER`). Interpreted as MiB. | `50` |
-| `file.allowed_types` | string[] | 1–50 items (`SET-EXTS`); each `^[a-z0-9]{1,10}$`, lower-case with no dot (`SET-EXT`, param `ext`) | `["pdf","doc","docx","xls","xlsx","ppt","pptx","jpg","jpeg","png"]` |
+| `file.allowed_types` | string[] | 1–50 items (`SET-EXTS`); each `^[a-z0-9]{1,10}$`, lower-case with no dot (`SET-EXT`, param `ext`) | `["pdf","doc","docx","xls","xlsx","ppt","pptx","jpg","jpeg","png","zip","rar"]` (zip and rar added by migration 21 to the existing list too) |
 | `branding.system_name` | object | `{"uz":…, "uz-Cyrl":…, "ru":…}`: `uz` required and non-empty, no other language keys, each value at most 500 bytes (`SET-NAME`) | `{"uz":"EDO Topshiriqlar","uz-Cyrl":"ЭДО Топшириқлар","ru":"ЭДО Поручения"}` |
 | `telegram.enabled` | boolean | Must be a JSON boolean (`SET-BOOL`) | `false` |
 | `telegram.detail_level` | string | `MINIMAL` or `FULL` (`SET-TEXT` / `SET-DETAIL`). `FULL` adds up to 300 characters of the task text to Telegram messages. | `"MINIMAL"` |
