@@ -168,7 +168,7 @@ func convertFiles(ctx context.Context, pool *pgxpool.Pool, v *crypt.Vault, store
 var contentTables = []string{"task", "task_series", "task_draft", "task_entry", "task_history", "attachment", "notification", "audit_log"}
 
 func convertRows(ctx context.Context, tx pgx.Tx, v *crypt.Vault, c counts) error {
-	var hasLog bool // data_change (migration 20)
+	var hasLog bool // data_change (migration 23)
 	if err := tx.QueryRow(ctx, `select to_regclass('data_change') is not null`).Scan(&hasLog); err != nil {
 		return err
 	}

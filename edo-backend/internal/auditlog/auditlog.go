@@ -1,7 +1,7 @@
 // Package auditlog lets the administrator read the audit log (section 12.2): sign-ins,
 // file downloads, refused access, and changes to references, roles and settings; and
 // the data_change log, where the database itself records every changed row.
-// The audit log is written by package history, data_change by triggers (migration 20);
+// The audit log is written by package history, data_change by triggers (migration 23);
 // neither can be changed.
 package auditlog
 

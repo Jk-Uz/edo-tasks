@@ -13,7 +13,8 @@ create table data_key (
     created_at timestamptz not null default now(),
     retired_at timestamptz
 );
--- Left out of the data_change log, where there is one (migration 20).
+-- Left out of the data_change log, if it exists already; migration 23, which makes the log,
+-- lists data_key itself (it was numbered 20 but came after 21 was deployed).
 -- +goose StatementBegin
 do $$
 begin

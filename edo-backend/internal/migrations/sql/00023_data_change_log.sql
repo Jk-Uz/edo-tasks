@@ -50,6 +50,7 @@ insert into data_change_skip (table_name, reason) values
     ('goose_db_version',      'migration history'),
     ('data_change',           'this log'),
     ('data_change_skip',      'this list'),
+    ('data_key',              'wrapped keys, useless without the master key; not undone from a log'),
     ('audit_log',             'append-only log of its own'),
     ('task_history',          'append-only log of its own'),
     ('auth_session',          'sign-ins are in audit_log; last_seen_at changes on every request'),

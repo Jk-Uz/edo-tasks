@@ -268,16 +268,29 @@ func TestConversion(t *testing.T) {
 		t.Error("a missing object got a file key")
 	}
 
-	// The change log holds the sealed values, which open to the originals.
-	var logged string
-	pool.QueryRow(ctx, `select new_row ->> 'text' from data_change where table_name = 'task' and op = 'INSERT'`).Scan(&logged)
-	if got, err := v.Open(crypt.TaskText, logged); err != nil || got != "Toshkent shahridagi shartnoma [[img:1]]" {
-		t.Errorf("change log copy: %q %v", got, err)
+	// The change log (migration 23) starts after the plain data was written, so its only task
+	// lines are the conversion's own updates. Their before-images held the plain row: they
+	// are sealed too, and open to the originals.
+	var lines int
+	pool.QueryRow(ctx, `select count(*) from data_change where table_name = 'task'`).Scan(&lines)
+	if lines == 0 {
+		t.Fatal("the conversion's updates are not in the change log")
 	}
-	var loggedCustom string
-	pool.QueryRow(ctx, `select new_row ->> 'custom' from data_change where table_name = 'task' and op = 'INSERT'`).Scan(&loggedCustom)
-	if err := v.OpenJSON(crypt.TaskCustom, loggedCustom, &values); err != nil || values["izoh"] != "maxfiy izoh" {
+	var oldText, newText, oldCustom string
+	pool.QueryRow(ctx, `select old_row ->> 'text', new_row ->> 'text', old_row ->> 'custom' from data_change
+		 where table_name = 'task' and op = 'UPDATE' order by id limit 1`).Scan(&oldText, &newText, &oldCustom)
+	for _, logged := range []string{oldText, newText} {
+		if got, err := v.Open(crypt.TaskText, logged); err != nil || got != "Toshkent shahridagi shartnoma [[img:1]]" {
+			t.Errorf("change log copy: %q %v", got, err)
+		}
+	}
+	if err := v.OpenJSON(crypt.TaskCustom, oldCustom, &values); err != nil || values["izoh"] != "maxfiy izoh" {
 		t.Errorf("change log custom: %v %v", values, err)
+	}
+	var skipped bool
+	pool.QueryRow(ctx, `select exists (select 1 from data_change_skip where table_name = 'data_key')`).Scan(&skipped)
+	if !skipped {
+		t.Error("data_key is written to the change log")
 	}
 
 	// From now on the database refuses plaintext, and the append-only logs are guarded again.

@@ -81,7 +81,7 @@ func (r *Runner) Up(ctx context.Context) error {
 	return r.attachChangeLog(ctx)
 }
 
-// attachChangeLog puts the data_change triggers on tables that lack them (migration 20).
+// attachChangeLog puts the data_change triggers on tables that lack them (migration 23).
 func (r *Runner) attachChangeLog(ctx context.Context) error {
 	var exists bool
 	if err := r.sqlDB.QueryRowContext(ctx,
