@@ -488,9 +488,15 @@ func TestVisibility(t *testing.T) {
 		"&deadlineGroup=TODAY":              n(2),
 		"&deadlineGroup=NEAR":               n(3),
 		"&q=yo'l":                           n(1), // case-insensitive, in the text
-		"&q=100%25":                         n(2), // "%" is a literal
+		"&q=YOL":                            n(1), // apostrophes do not matter
+		"&q=loyiha":                         n(1), // a word beginning
+		"&q=йўл":                            n(1), // Cyrillic йўл is Latin yo'l
+		"&q=oyiha":                          "",   // not the middle of a word (D17)
+		"&q=100%25":                         n(2), // the word 100; "%" is no word
+		"&q=byudjet+bajar":                  n(2), // every word, in any order
+		"&q=byudjet+loyiha":                 "",   // ... all of them
 		"&q=T-3":                            n(3), // in the number
-		"&q=%25":                            n(2), // only the task that really contains "%"
+		"&q=%25":                            "",   // punctuation alone finds nothing in the text
 		"&mine=true":                        "",   // the giver is nobody's executor
 		"&from=" + day(1) + "&to=" + day(5): n(3),
 		fmt.Sprintf("&executorId=%d", w.qodirovID): n(3),

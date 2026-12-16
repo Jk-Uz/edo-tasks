@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"edo-backend/internal/auth"
+	"edo-backend/internal/crypt"
 	"edo-backend/internal/customfield"
 	"edo-backend/internal/httpx"
 	"edo-backend/internal/i18n"
@@ -127,6 +128,8 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, taskID int64, i
 		}
 	}
 	var customJSON []byte
+	var customSealed *string // the new values, sealed; nil: unchanged
+	var customIndex []int64
 	if in.Custom != nil {
 		defs, err := s.fields.List(ctx, false)
 		if err != nil {
@@ -137,6 +140,14 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, taskID int64, i
 			return nil, err
 		}
 		customJSON, _ = json.Marshal(custom)
+		sealed, err := s.v.SealJSON(crypt.TaskCustom, custom)
+		if err != nil {
+			return nil, err
+		}
+		customSealed = &sealed
+		if customIndex, err = s.fields.Index(ctx, custom); err != nil {
+			return nil, err
+		}
 	}
 
 	err = s.act(ctx, p, taskID, true, func(tx pgx.Tx, t *state) error {
@@ -144,14 +155,25 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, taskID int64, i
 			return conflict("the task is completed; reopen it first")
 		}
 		var cur current
-		var customRaw []byte
+		var sealedText, basisNo, custom *string
+		var err error
 		if err := tx.QueryRow(ctx,
 			`select doc_type_id, task_type_id, form_id, text, basis_doc_no, basis_doc_date, priority, custom
 			   from task where id = $1`, taskID).
-			Scan(&cur.docTypeID, &cur.taskTypeID, &cur.formID, &cur.text, &cur.basisNo, &cur.basisDate, &cur.priority, &customRaw); err != nil {
+			Scan(&cur.docTypeID, &cur.taskTypeID, &cur.formID, &sealedText, &basisNo, &cur.basisDate, &cur.priority, &custom); err != nil {
 			return err
 		}
-		_ = json.Unmarshal(customRaw, &cur.custom)
+		if sealedText != nil {
+			if cur.text, err = s.v.Open(crypt.TaskText, *sealedText); err != nil {
+				return err
+			}
+		}
+		if cur.basisNo, err = s.v.OpenPtr(crypt.TaskBasisDocNo, basisNo); err != nil {
+			return err
+		}
+		if cur.custom, err = customfield.Open(s.v, crypt.TaskCustom, custom); err != nil {
+			return err
+		}
 
 		// Fixed once sent.
 		if in.DocTypeID != nil && *in.DocTypeID != cur.docTypeID {
@@ -278,14 +300,17 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, taskID int64, i
 			}
 		}
 
+		newBasisNo := pickBasisNo(in.BasisDocNo, cur.basisNo)
 		if _, err := tx.Exec(ctx,
 			`update task set task_type_id = $2, form_id = $3, text = $4,
 			                 basis_doc_no = $5, basis_doc_date = $6, priority = $7,
-			                 custom = coalesce($8, custom), due_date = coalesce($9, due_date)
+			                 custom = coalesce($8, custom), due_date = coalesce($9, due_date),
+			                 custom_index = coalesce($10, custom_index), search_words = $11
 			  where id = $1`,
-			taskID, pick(in.TaskTypeID, cur.taskTypeID), pick(in.FormID, cur.formID), text,
-			pickBasisNo(in.BasisDocNo, cur.basisNo), pickDate(basisDateSet, basisDate, cur.basisDate),
-			pickString(prioSet, prio, cur.priority), customJSON, due); err != nil {
+			taskID, pick(in.TaskTypeID, cur.taskTypeID), pick(in.FormID, cur.formID), s.v.Seal(crypt.TaskText, text),
+			s.v.SealPtr(crypt.TaskBasisDocNo, newBasisNo), pickDate(basisDateSet, basisDate, cur.basisDate),
+			pickString(prioSet, prio, cur.priority), customSealed, due, customIndex,
+			s.v.Words(text, deref(newBasisNo))); err != nil {
 			return err
 		}
 		if dueChanged {
@@ -312,7 +337,7 @@ func (s *Service) Update(ctx context.Context, p *auth.Principal, taskID int64, i
 		if len(now) == 0 {
 			return nil // nothing changed: no history, no notifications
 		}
-		if err := addHistory(ctx, tx, taskID, &p.EmployeeID, ActEdited, nil, old, now, ""); err != nil {
+		if err := addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActEdited, nil, old, now, ""); err != nil {
 			return err
 		}
 		fields := make([]string, 0, len(now))
@@ -577,4 +602,11 @@ func pickString(set bool, v, cur *string) *string {
 		return v
 	}
 	return cur
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

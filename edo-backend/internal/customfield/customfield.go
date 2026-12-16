@@ -18,6 +18,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"edo-backend/internal/auth"
+	"edo-backend/internal/crypt"
+	"edo-backend/internal/db"
 	"edo-backend/internal/history"
 	"edo-backend/internal/httpx"
 	"edo-backend/internal/i18n"
@@ -122,10 +124,20 @@ func checkOptions(typ string, opts []Option) error {
 type Service struct {
 	pool  *pgxpool.Pool
 	audit *history.Audit
+	v     *crypt.Vault
 }
 
-func NewService(pool *pgxpool.Pool, audit *history.Audit) *Service {
-	return &Service{pool: pool, audit: audit}
+func NewService(pool *pgxpool.Pool, audit *history.Audit, v *crypt.Vault) *Service {
+	return &Service{pool: pool, audit: audit, v: v}
+}
+
+// Index returns the custom_index of a task with these values (see Index).
+func (s *Service) Index(ctx context.Context, values map[string]any) ([]int64, error) {
+	filterable, err := FilterableCodes(ctx, s.pool)
+	if err != nil {
+		return nil, err
+	}
+	return Index(s.v, filterable, values), nil
 }
 
 const columns = `id, code, label, hint, type, options, required, sort_order, active, show_in_list, show_in_export, filterable`
@@ -261,6 +273,7 @@ func (s *Service) Update(ctx context.Context, actor, id int64, in Input) (*Field
 	set(&cur.Active, in.Active)
 	set(&cur.ShowInList, in.ShowInList)
 	set(&cur.ShowInExport, in.ShowInExport)
+	filterableChanged := in.Filterable != nil && *in.Filterable != cur.Filterable
 	set(&cur.Filterable, in.Filterable)
 	if in.SortOrder != nil {
 		cur.SortOrder = *in.SortOrder
@@ -271,11 +284,19 @@ func (s *Service) Update(ctx context.Context, actor, id int64, in Input) (*Field
 		hint, _ = json.Marshal(cur.Hint)
 	}
 	options, _ := json.Marshal(cur.Options)
-	f, err := scan(s.pool.QueryRow(ctx,
-		`update custom_field set label = $2, hint = $3, options = $4, required = $5, sort_order = $6, active = $7,
-		        show_in_list = $8, show_in_export = $9, filterable = $10, updated_at = now()
-		  where id = $1 returning `+columns,
-		id, label, hint, options, cur.Required, cur.SortOrder, cur.Active, cur.ShowInList, cur.ShowInExport, cur.Filterable))
+	var f *Field
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		var err error
+		f, err = scan(tx.QueryRow(ctx,
+			`update custom_field set label = $2, hint = $3, options = $4, required = $5, sort_order = $6, active = $7,
+			        show_in_list = $8, show_in_export = $9, filterable = $10, updated_at = now()
+			  where id = $1 returning `+columns,
+			id, label, hint, options, cur.Required, cur.SortOrder, cur.Active, cur.ShowInList, cur.ShowInExport, cur.Filterable))
+		if err != nil || !filterableChanged {
+			return err
+		}
+		return Reindex(ctx, tx, s.v) // the filter index follows the flag at once (D20)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -286,22 +307,29 @@ func (s *Service) Update(ctx context.Context, actor, id int64, in Input) (*Field
 // Delete removes a field no task or series has a value for; otherwise it can only be made inactive.
 func (s *Service) Delete(ctx context.Context, actor, id int64) error {
 	var code string
-	err := s.pool.QueryRow(ctx,
-		`delete from custom_field f
-		  where f.id = $1
-		    and not exists (select 1 from task where custom ? f.code)
-		    and not exists (select 1 from task_series where custom ? f.code)
-		returning code`, id).Scan(&code)
-	if errors.Is(err, pgx.ErrNoRows) {
-		var exists bool
-		if err := s.pool.QueryRow(ctx, `select exists (select 1 from custom_field where id = $1)`, id).Scan(&exists); err != nil {
-			return err
-		}
-		if !exists {
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select code from custom_field where id = $1 for update`, id).Scan(&code)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return httpx.NotFound()
 		}
-		return httpx.Conflict("tasks have values for this field; make it inactive instead")
-	}
+		if err != nil {
+			return err
+		}
+		// The values are sealed, so they are looked at here rather than in SQL; no task
+		// may get one meanwhile.
+		if _, err := tx.Exec(ctx, `lock table task, task_series in share mode`); err != nil {
+			return err
+		}
+		used, err := inUse(ctx, tx, s.v, code)
+		if err != nil {
+			return err
+		}
+		if used {
+			return httpx.Conflict("tasks have values for this field; make it inactive instead")
+		}
+		_, err = tx.Exec(ctx, `delete from custom_field where id = $1`, id)
+		return err
+	})
 	if err != nil {
 		return err
 	}

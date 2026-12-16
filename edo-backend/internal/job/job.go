@@ -44,7 +44,7 @@ func (r *Runner) Run(ctx context.Context, every time.Duration) {
 // Tick runs whatever is due now.
 func (r *Runner) Tick(ctx context.Context) {
 	run := func(name string, fn func(context.Context) (int64, error)) {
-		n, err := fn(ctx)
+		n, err := fn(db.WithActor(ctx, db.Actor{Source: db.SourceSystem, Request: "job " + name}))
 		switch {
 		case err != nil && ctx.Err() == nil:
 			slog.ErrorContext(ctx, "job failed", "job", name, "err", err)
@@ -59,7 +59,7 @@ func (r *Runner) Tick(ctx context.Context) {
 	}
 	run("cleanup", r.Cleanup)
 	for _, fn := range r.extra {
-		if err := fn(ctx); err != nil && ctx.Err() == nil {
+		if err := fn(db.WithActor(ctx, db.Actor{Source: db.SourceSystem, Request: "job extra"})); err != nil && ctx.Err() == nil {
 			slog.ErrorContext(ctx, "job failed", "job", "extra", "err", err)
 		}
 	}

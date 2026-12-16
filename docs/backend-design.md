@@ -381,7 +381,7 @@ Entry-level (BR-055, BR-057): a co-executor sees only own entries; equal executo
 - One bot per installation; the admin enters the bot token in settings.
 - **Linking:** the user opens "Telegram" in their profile → the system shows a link `t.me/<bot>?start=<one-time code>` → the user presses Start in Telegram → the bot receives the code and stores the chat id. Unlink from the profile or by `/stop` in the bot.
 - **Receiving updates by long polling**, not webhook, so the installation does not need a public address — only outbound access to `api.telegram.org` (optional proxy setting).
-- **What is sent** is controlled by `telegram.detail_level`: `MINIMAL` (number, deadline, link to the task) or `FULL` (also the short task text). Default `MINIMAL`, because messages leave the buyer's network.
+- **What is sent:** the notice (number, deadline) and a link to the task, never the task text, because messages leave the buyer's network and task content is encrypted ([data-encryption.md](data-encryption.md), D36). `telegram.detail_level` (`MINIMAL` / `FULL`) is still accepted but has no effect.
 - Messages in the user's language; a link opens the task card.
 - A dismissed employee's link is disabled automatically.
 

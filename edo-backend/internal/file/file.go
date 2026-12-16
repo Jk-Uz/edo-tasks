@@ -3,7 +3,6 @@ package file
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -24,6 +23,7 @@ import (
 
 	"edo-backend/internal/access"
 	"edo-backend/internal/auth"
+	"edo-backend/internal/crypt"
 	"edo-backend/internal/history"
 	"edo-backend/internal/httpx"
 	"edo-backend/internal/i18n"
@@ -62,10 +62,67 @@ type Service struct {
 	store   Storage
 	scanner Scanner // nil: no scanning
 	audit   *history.Audit
+	v       *crypt.Vault
 }
 
-func NewService(pool *pgxpool.Pool, store Storage, scanner Scanner, audit *history.Audit) *Service {
-	return &Service{pool: pool, store: store, scanner: scanner, audit: audit}
+func NewService(pool *pgxpool.Pool, store Storage, scanner Scanner, audit *history.Audit, v *crypt.Vault) *Service {
+	return &Service{pool: pool, store: store, scanner: scanner, audit: audit, v: v}
+}
+
+// Store is the service's storage, for the one-time conversion of the stored files.
+func (s *Service) Store() Storage { return s.store }
+
+// openStored returns the plain bytes of a stored object; fileKey is its sealed key
+// (attachment.file_key). Every stored file is encrypted (D32).
+func (s *Service) openStored(ctx context.Context, key string, fileKey *string) (io.ReadCloser, error) {
+	if fileKey == nil {
+		return nil, fmt.Errorf("file %s has no file key: the stored files were not converted", key)
+	}
+	k, err := s.v.OpenFileKey(*fileKey)
+	if err != nil {
+		return nil, err
+	}
+	body, err := s.store.Open(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := crypt.Decrypt(body, k)
+	if err != nil {
+		body.Close()
+		return nil, err
+	}
+	return readCloser{plain, body}, nil
+}
+
+type readCloser struct {
+	io.Reader
+	io.Closer
+}
+
+// PutEncrypted encrypts the plain file in r (size bytes) under a new file key and stores
+// it under key. It returns the sealed file key for attachment.file_key. The conversion of
+// older files uses it too.
+func PutEncrypted(ctx context.Context, store Storage, v *crypt.Vault, key string, r io.Reader, contentType string) (string, error) {
+	k, sealed := v.NewFileKey()
+	enc, err := os.CreateTemp("", "edo-encrypted-*")
+	if err != nil {
+		return "", err
+	}
+	defer func() { enc.Close(); os.Remove(enc.Name()) }()
+	if err := crypt.Encrypt(enc, r, k); err != nil {
+		return "", err
+	}
+	size, err := enc.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return "", err
+	}
+	if _, err := enc.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	if err := store.Put(ctx, key, enc, size, contentType); err != nil {
+		return "", err
+	}
+	return sealed, nil
 }
 
 func rejected() error {
@@ -93,6 +150,9 @@ func cleanName(name string) string {
 func extension(name string) string {
 	return strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))
 }
+
+// NewKey makes a storage key: yyyy/mm/random, never the person's file name.
+func NewKey() string { return newKey() }
 
 func newKey() string {
 	b := make([]byte, 16)
@@ -142,7 +202,7 @@ func (s *Service) store1(ctx context.Context, p *auth.Principal, name string, r 
 		return nil, err
 	}
 	defer func() { tmp.Close(); os.Remove(tmp.Name()) }()
-	sum := sha256.New()
+	sum := s.v.FileHash() // keyed, so the database can't confirm a known document (D21)
 	size, err := io.Copy(io.MultiWriter(tmp, sum), io.LimitReader(r, maxBytes+1))
 	if err != nil {
 		return nil, httpx.Invalid("the upload was interrupted")
@@ -169,7 +229,7 @@ func (s *Service) store1(ctx context.Context, p *auth.Principal, name string, r 
 			status = ScanPending
 		case infected:
 			s.audit.Write(ctx, history.Entry{ActorID: &p.EmployeeID, Action: history.ActionFileRejected,
-				ObjectType: "file", Details: map[string]any{"name": name, "signature": signature}})
+				ObjectType: "file", Details: s.nameDetails(name, map[string]any{"signature": signature})})
 			return nil, rejected()
 		default:
 			status = ScanClean
@@ -178,14 +238,15 @@ func (s *Service) store1(ctx context.Context, p *auth.Principal, name string, r 
 
 	key := newKey()
 	tmp.Seek(0, io.SeekStart)
-	if err := s.store.Put(ctx, key, tmp, size, contentType); err != nil {
+	fileKey, err := PutEncrypted(ctx, s.store, s.v, key, tmp, contentType)
+	if err != nil {
 		return nil, fmt.Errorf("file storage: %w", err)
 	}
 	f := &File{Name: name, ContentType: contentType, Size: size, ScanStatus: status}
 	err = s.pool.QueryRow(ctx,
-		`insert into attachment (file_name, content_type, size, sha256, storage_key, scan_status, uploaded_by)
-		 values ($1, $2, $3, $4, $5, $6, $7) returning id, uploaded_at`,
-		name, contentType, size, sum.Sum(nil), key, status, p.EmployeeID).Scan(&f.ID, &f.UploadedAt)
+		`insert into attachment (file_name, content_type, size, sha256, storage_key, file_key, scan_status, uploaded_by)
+		 values ($1, $2, $3, $4, $5, $6, $7, $8) returning id, uploaded_at`,
+		s.v.Seal(crypt.AttachmentName, name), contentType, size, sum.Sum(nil), key, fileKey, status, p.EmployeeID).Scan(&f.ID, &f.UploadedAt)
 	if err != nil {
 		s.store.Delete(ctx, key)
 		return nil, err
@@ -197,6 +258,7 @@ func (s *Service) store1(ctx context.Context, p *auth.Principal, name string, r 
 type stored struct {
 	File
 	key        string
+	fileKey    *string
 	uploadedBy int64
 	taskID     *int64
 	entryID    *int64
@@ -216,16 +278,19 @@ type stored struct {
 func (s *Service) Download(ctx context.Context, p *auth.Principal, id int64) (*File, io.ReadCloser, error) {
 	f := &stored{}
 	err := s.pool.QueryRow(ctx, `
-		select a.id, a.file_name, a.content_type, a.size, a.scan_status, a.uploaded_at, a.storage_key, a.uploaded_by,
+		select a.id, a.file_name, a.content_type, a.size, a.scan_status, a.uploaded_at, a.storage_key, a.file_key, a.uploaded_by,
 		       a.task_id, a.entry_id, n.task_id, a.withdrawn_at is not null,
 		       num_nonnulls(a.task_id, a.entry_id, a.draft_id, a.series_id) > 0
 		  from attachment a left join task_entry n on n.id = a.entry_id
-		 where a.id = $1`, id).Scan(&f.ID, &f.Name, &f.ContentType, &f.Size, &f.ScanStatus, &f.UploadedAt, &f.key,
+		 where a.id = $1`, id).Scan(&f.ID, &f.Name, &f.ContentType, &f.Size, &f.ScanStatus, &f.UploadedAt, &f.key, &f.fileKey,
 		&f.uploadedBy, &f.taskID, &f.entryID, &f.entryTask, &f.withdrawn, &f.owned)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil, httpx.NotFound()
 	}
 	if err != nil {
+		return nil, nil, err
+	}
+	if f.Name, err = s.v.Open(crypt.AttachmentName, f.Name); err != nil {
 		return nil, nil, err
 	}
 	ok, err := s.mayRead(ctx, p, f)
@@ -239,12 +304,12 @@ func (s *Service) Download(ctx context.Context, p *auth.Principal, id int64) (*F
 	if f.ScanStatus != ScanClean && f.ScanStatus != ScanSkipped {
 		return nil, nil, &response.AppError{Status: http.StatusConflict, Code: i18n.CodeFilePending}
 	}
-	body, err := s.store.Open(ctx, f.key)
+	body, err := s.openStored(ctx, f.key, f.fileKey)
 	if err != nil {
 		return nil, nil, fmt.Errorf("file %d: %w", id, err)
 	}
 	s.audit.Write(ctx, history.Entry{ActorID: &p.EmployeeID, Action: history.ActionFileDownloaded, ObjectType: "file", ObjectID: fmt.Sprint(id),
-		Details: map[string]any{"name": f.Name}})
+		Details: s.nameDetails(f.Name, nil)})
 	return &f.File, body, nil
 }
 
@@ -315,17 +380,21 @@ func (s *Service) setLogoID(ctx context.Context, p *auth.Principal, id *int64) e
 func (s *Service) Logo(ctx context.Context) (*File, io.ReadCloser, error) {
 	f := &File{}
 	var key string
+	var fileKey *string
 	err := s.pool.QueryRow(ctx, `
-		select a.id, a.file_name, a.content_type, a.size, a.storage_key from attachment a
+		select a.id, a.file_name, a.content_type, a.size, a.storage_key, a.file_key from attachment a
 		 where a.id = (select (value #>> '{}')::bigint from system_setting where key = $1)
-		   and a.scan_status in ('CLEAN', 'SKIPPED')`, logoSetting).Scan(&f.ID, &f.Name, &f.ContentType, &f.Size, &key)
+		   and a.scan_status in ('CLEAN', 'SKIPPED')`, logoSetting).Scan(&f.ID, &f.Name, &f.ContentType, &f.Size, &key, &fileKey)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil, nil
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	body, err := s.store.Open(ctx, key)
+	if f.Name, err = s.v.Open(crypt.AttachmentName, f.Name); err != nil {
+		return nil, nil, err
+	}
+	body, err := s.openStored(ctx, key, fileKey)
 	return f, body, err
 }
 
@@ -369,16 +438,24 @@ func (s *Service) Maintain(ctx context.Context) error {
 // rescan scans files left pending. An infected one is withdrawn — it may already be
 // attached to a record, which must stay intact (BR-066) — and its bytes are deleted.
 func (s *Service) rescan(ctx context.Context) error {
-	rows, err := s.pool.Query(ctx, `select distinct storage_key from attachment where scan_status = 'PENDING' limit 20`)
+	rows, err := s.pool.Query(ctx, `select storage_key, min(file_key) from attachment where scan_status = 'PENDING' group by storage_key limit 20`)
 	if err != nil {
 		return err
 	}
-	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	type pending struct {
+		key     string
+		fileKey *string
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (x pending, err error) {
+		err = r.Scan(&x.key, &x.fileKey)
+		return
+	})
 	if err != nil {
 		return err
 	}
-	for _, k := range keys {
-		body, err := s.store.Open(ctx, k)
+	for _, x := range list {
+		k := x.key
+		body, err := s.openStored(ctx, k, x.fileKey) // the scanner reads the plain bytes (D34)
 		if err != nil {
 			continue
 		}
@@ -401,4 +478,15 @@ func (s *Service) rescan(ctx context.Context) error {
 		s.audit.Write(ctx, history.Entry{Action: history.ActionFileRejected, ObjectType: "file", Details: map[string]any{"signature": signature}})
 	}
 	return nil
+}
+
+// nameDetails are audit details with the file's name sealed: a file name is task content
+// (D7). The audit log screen opens it again for the administrator.
+func (s *Service) nameDetails(name string, details map[string]any) map[string]any {
+	if details == nil {
+		details = map[string]any{}
+	}
+	details["name"] = name
+	s.v.SealFields(crypt.AuditDetailsValue, details, "name")
+	return details
 }

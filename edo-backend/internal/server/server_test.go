@@ -26,6 +26,9 @@ import (
 
 	"edo-backend/internal/auth"
 	"edo-backend/internal/config"
+	"edo-backend/internal/convert"
+	"edo-backend/internal/crypt"
+	"edo-backend/internal/db"
 	"edo-backend/internal/file"
 	"edo-backend/internal/history"
 	"edo-backend/internal/job"
@@ -62,6 +65,8 @@ type env struct {
 	store   file.Storage // default: a directory of the test's own
 	scanner file.Scanner // default: none
 	files   *file.Service
+
+	vault *crypt.Vault // the test installation's keys (a random master key)
 }
 
 func setup(t *testing.T, opts ...func(*env)) *env {
@@ -92,7 +97,7 @@ func setup(t *testing.T, opts ...func(*env)) *env {
 	q := u.Query()
 	q.Set("search_path", schema)
 	u.RawQuery = q.Encode()
-	pool, err := pgxpool.New(ctx, u.String())
+	pool, err := db.Open(ctx, u.String()) // as the server opens it: the actor reaches data_change
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,18 +147,26 @@ func setup(t *testing.T, opts ...func(*env)) *env {
 	if err := svc.BootstrapAdmin(ctx); err != nil {
 		t.Fatal(err)
 	}
-	e.tg = telegram.NewService(pool, e.box, nil, e.telegramAPI, e.url)
-	e.tg.PollTimeout = 0
+	// As the server starts: keys, then the conversion, which on an empty installation only
+	// adds the constraints that refuse plaintext.
+	if e.vault, err = crypt.Load(ctx, pool, []byte(randomHex(16))); err != nil {
+		t.Fatal(err)
+	}
 	if e.store == nil {
 		var err error
 		if e.store, err = file.NewStorage(ctx, config.Files{Path: t.TempDir()}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	e.files = file.NewService(pool, e.store, e.scanner, audit)
+	if err := convert.Run(ctx, pool, e.vault, e.store); err != nil {
+		t.Fatal(err)
+	}
+	e.tg = telegram.NewService(pool, e.box, nil, e.telegramAPI, e.url)
+	e.tg.PollTimeout = 0
+	e.files = file.NewService(pool, e.store, e.scanner, audit, e.vault)
 	e.jobs = job.NewRunner(pool, e.tg.Deliver, e.files.Maintain)
 	handler = server.New(server.Deps{
-		Pool: pool, Auth: svc, Session: e.authCfg.Session, Audit: audit, Box: e.box, Telegram: e.tg, Files: e.files, Version: "test",
+		Pool: pool, Auth: svc, Session: e.authCfg.Session, Audit: audit, Box: e.box, Vault: e.vault, Telegram: e.tg, Files: e.files, Version: "test",
 		DevLogin: e.devLogin, CORS: config.CORS{AllowedOrigins: []string{"http://localhost:3000"}},
 		Reestr: e.reestr,
 	})

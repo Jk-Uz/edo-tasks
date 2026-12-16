@@ -12,6 +12,8 @@ import (
 
 	"edo-backend/internal/access"
 	"edo-backend/internal/auth"
+	"edo-backend/internal/crypt"
+	"edo-backend/internal/customfield"
 	"edo-backend/internal/history"
 	"edo-backend/internal/httpx"
 )
@@ -118,7 +120,7 @@ func (s *Service) Card(ctx context.Context, p *auth.Principal, id int64, lang st
 	args := []any{lang, id}
 	visible := access.TaskCondition(p, "t", &args)
 	c := &Card{}
-	var custom []byte
+	var text, custom *string // sealed
 	var allowed bool
 	var sr struct {
 		seq                         *int
@@ -128,7 +130,7 @@ func (s *Service) Card(ctx context.Context, p *auth.Principal, id int64, lang st
 	err := s.pool.QueryRow(ctx, `
 		select t.id, t.number,
 		       d.id, d.code, `+lbl("d")+`, y.id, y.code, `+lbl("y")+`, f.id, f.code, `+lbl("f")+`,
-		       coalesce(t.text, ''), t.basis_doc_no, to_char(t.basis_doc_date, 'YYYY-MM-DD'), t.custom,
+		       t.text, t.basis_doc_no, to_char(t.basis_doc_date, 'YYYY-MM-DD'), t.custom,
 		       g.id, g.full_name, t.distribution, t.recurrence, to_char(t.due_date, 'YYYY-MM-DD'),
 		       t.status, t.days_left, t.deadline_group, t.completed_at, t.completed_late, t.needs_reassign,
 		       t.closed_by_main_at is not null, t.series_id, t.sent_at, t.version, `+visible+`, t.priority,
@@ -144,7 +146,7 @@ func (s *Service) Card(ctx context.Context, p *auth.Principal, id int64, lang st
 		&c.ID, &c.Number,
 		&c.DocType.ID, &c.DocType.Code, &c.DocType.Label, &c.TaskType.ID, &c.TaskType.Code, &c.TaskType.Label,
 		&c.Form.ID, &c.Form.Code, &c.Form.Label,
-		&c.Text, &c.BasisDocNo, &c.BasisDocDate, &custom,
+		&text, &c.BasisDocNo, &c.BasisDocDate, &custom,
 		&c.Giver.ID, &c.Giver.Name, &c.Distribution, &c.Recurrence, &c.DueDate,
 		&c.Status, &c.DaysLeft, &c.DeadlineGroup, &c.CompletedAt, &c.CompletedLate, &c.NeedsReassign,
 		&c.ClosedByMain, &c.SeriesID, &c.SentAt, &c.Version, &allowed, &c.Priority,
@@ -170,9 +172,16 @@ func (s *Service) Card(ctx context.Context, p *auth.Principal, id int64, lang st
 			c.Series.StartDate = *sr.start
 		}
 	}
-	json.Unmarshal(custom, &c.Custom)
-	if c.Custom == nil {
-		c.Custom = map[string]any{}
+	if text != nil {
+		if c.Text, err = s.v.Open(crypt.TaskText, *text); err != nil {
+			return nil, err
+		}
+	}
+	if c.BasisDocNo, err = s.v.OpenPtr(crypt.TaskBasisDocNo, c.BasisDocNo); err != nil {
+		return nil, err
+	}
+	if c.Custom, err = customfield.Open(s.v, crypt.TaskCustom, custom); err != nil {
+		return nil, err
 	}
 
 	// The list of executors is visible to everyone who sees the task (BR-055).
@@ -292,7 +301,7 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f Filter, lang st
 	me := add(p.EmployeeID)
 	manages := map[bool]string{true: "true", false: "false"}[access.CanManage(p)]
 	rows, err := s.pool.Query(ctx, `
-		select t.id, t.number, `+lbl("d")+`, `+lbl("y")+`, `+lbl("f")+`, left(`+plainSQL("coalesce(t.text, '')")+`, 200), g.full_name,
+		select t.id, t.number, `+lbl("d")+`, `+lbl("y")+`, `+lbl("f")+`, t.text, g.full_name,
 		       coalesce((select string_agg(e.full_name, ', ' order by case x.role when 'MAIN' then 0 when 'EQUAL' then 1 else 2 end, x.id)
 		                   from task_executor x join employee e on e.id = x.employee_id
 		                  where x.task_id = t.id and x.removed_at is null), ''),
@@ -301,8 +310,7 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f Filter, lang st
 		       (select x.role from task_executor x where x.task_id = t.id and x.removed_at is null and x.employee_id = `+me+`),
 		       case when `+manages+` then (select count(*) from task_executor x
 		                 where x.task_id = t.id and x.removed_at is null and x.status = 'RESULT_SUBMITTED') else 0 end,
-		       coalesce((select jsonb_object_agg(k, v) from jsonb_each(t.custom) c(k, v)
-		                  where exists (select 1 from custom_field cf where cf.code = c.k and cf.active and cf.show_in_list)), '{}')
+		       t.custom
 		  from task_v t
 		  join reference_item d on d.id = t.doc_type_id
 		  join reference_item y on y.id = t.task_type_id
@@ -313,12 +321,60 @@ func (s *Service) List(ctx context.Context, p *auth.Principal, f Filter, lang st
 	if err != nil {
 		return nil, 0, err
 	}
+	type sealed struct{ text, custom *string }
+	var raw []sealed
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Item, error) {
 		it := &Item{}
-		return it, r.Scan(&it.ID, &it.Number, &it.DocType, &it.TaskType, &it.Form, &it.Summary, &it.Giver, &it.Executors,
-			&it.DueDate, &it.Status, &it.DaysLeft, &it.DeadlineGroup, &it.CompletedLate, &it.NeedsReassign, &it.Recurrence, &it.Priority, &it.MyRole, &it.AwaitingReview, &it.Custom)
+		var x sealed
+		err := r.Scan(&it.ID, &it.Number, &it.DocType, &it.TaskType, &it.Form, &x.text, &it.Giver, &it.Executors,
+			&it.DueDate, &it.Status, &it.DaysLeft, &it.DeadlineGroup, &it.CompletedLate, &it.NeedsReassign, &it.Recurrence, &it.Priority, &it.MyRole, &it.AwaitingReview, &x.custom)
+		raw = append(raw, x)
+		return it, err
 	})
-	return list, total, err
+	if err != nil {
+		return nil, 0, err
+	}
+	// The page's texts and custom values are opened here: the summary and the fields shown
+	// in the list (at most one page of rows).
+	shown, err := s.listFields(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i, it := range list {
+		if raw[i].text != nil {
+			if it.Summary, err = summary(s.v, crypt.TaskText, *raw[i].text); err != nil {
+				return nil, 0, err
+			}
+		}
+		it.Custom = map[string]any{}
+		if len(shown) > 0 {
+			values, err := customfield.Open(s.v, crypt.TaskCustom, raw[i].custom)
+			if err != nil {
+				return nil, 0, err
+			}
+			for code, v := range values {
+				if shown[code] {
+					it.Custom[code] = v
+				}
+			}
+		}
+	}
+	return list, total, nil
+}
+
+// listFields are the codes of the active fields shown in the list.
+func (s *Service) listFields(ctx context.Context) (map[string]bool, error) {
+	defs, err := s.fields.List(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, d := range defs {
+		if d.ShowInList {
+			out[d.Code] = true
+		}
+	}
+	return out, nil
 }
 
 // Where returns the SQL condition, on task_v aliased t, for the tasks p may see that match
@@ -394,10 +450,16 @@ func (s *Service) Where(ctx context.Context, p *auth.Principal, f Filter, args *
 		where = append(where, fmt.Sprintf(d.sql, add(d.value)))
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
-		q = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) // a literal, not a pattern
-		ph := add(q)
+		// The number is plain and found by any part of it (D16). The text and the basis
+		// document number are sealed: they are found by whole words and word beginnings,
+		// every word of the query (D17), through their keyed hashes in search_words.
+		pattern := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) // a literal, not a pattern
 		// pg_c_utf8: case-insensitive for every alphabet, whatever the database's locale.
-		where = append(where, `(t.number collate "pg_c_utf8" ilike '%' || `+ph+` || '%' or t.text collate "pg_c_utf8" ilike '%' || `+ph+` || '%')`)
+		cond := `t.number collate "pg_c_utf8" ilike '%' || ` + add(pattern) + ` || '%'`
+		if tokens := s.v.Query(q); len(tokens) > 0 {
+			cond += ` or t.search_words @> ` + add(tokens) + `::bigint[]`
+		}
+		where = append(where, "("+cond+")")
 	}
 	if f.NeedsReassign {
 		where = append(where, "t.needs_reassign")
@@ -418,16 +480,12 @@ func (s *Service) Where(ctx context.Context, p *auth.Principal, f Filter, args *
 					typ = d.Type
 				}
 			}
-			switch typ {
-			case "":
+			if typ == "" {
 				return "", httpx.Invalid("cf.%s: not a filterable field", code)
-			case "MULTI_SELECT":
-				where = append(where, "t.custom -> "+add(code)+" ? "+add(v))
-			case "BOOLEAN":
-				where = append(where, "t.custom ->> "+add(code)+" = "+add(v))
-			default:
-				where = append(where, "t.custom ->> "+add(code)+" = "+add(v))
 			}
+			// Equality through the keyed hash of the value (D20); a multi-select matches
+			// when it holds the option.
+			where = append(where, "t.custom_index @> "+add([]int64{s.v.Value(code, v)})+"::bigint[]")
 		}
 	}
 	return "(" + strings.Join(where, "\n and ") + ")", nil
@@ -461,8 +519,16 @@ func (s *Service) History(ctx context.Context, p *auth.Principal, id int64) ([]H
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (h HistoryLine, err error) {
 		var oldV, newV []byte
-		err = r.Scan(&h.At, &h.Action, &h.Actor, &h.Executor, &oldV, &newV, &h.Comment)
-		h.Old, h.New = oldV, newV
+		if err = r.Scan(&h.At, &h.Action, &h.Actor, &h.Executor, &oldV, &newV, &h.Comment); err != nil {
+			return
+		}
+		if h.Old, err = s.v.OpenFields(crypt.HistoryValue, oldV); err != nil {
+			return
+		}
+		if h.New, err = s.v.OpenFields(crypt.HistoryValue, newV); err != nil {
+			return
+		}
+		h.Comment, err = s.v.OpenPtr(crypt.HistoryComment, h.Comment)
 		return
 	})
 }

@@ -7,6 +7,10 @@ services:
       - SERVER_PORT=8080
       # Every setting, secrets included, is in configs/application-Production.yml. Nothing
       # else is passed here: an empty variable would override the value there.
+      # The one exception: the master key of the task content, which is never in the
+      # repository. GitLab variable EDO_PROD_DATA_MASTER_KEY, passed by
+      # .gitlab/scripts/service-deploy.sh (docs/data-encryption-devops.md).
+      - EDO_DATA_MASTER_KEY=${EDO_DATA_MASTER_KEY}
     ports:
       - "${EDO_PROD_PORT:-10024}:8080"
     deploy:

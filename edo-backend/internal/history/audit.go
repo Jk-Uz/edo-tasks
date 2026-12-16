@@ -35,6 +35,10 @@ const (
 
 	// ActionPinflLookup: an administrator asked the population register for a person by PINFL.
 	ActionPinflLookup = "PINFL_LOOKUP"
+
+	// ActionDataEncrypted: the one-time conversion sealed the stored task content, including
+	// the content kept in the append-only logs (docs/data-encryption.md, D42, D47).
+	ActionDataEncrypted = "DATA_ENCRYPTED"
 )
 
 // Entry is one audit record. ActorID is nil for the system or an unknown caller.

@@ -33,6 +33,8 @@ import (
 
 	"edo-backend/internal/auth"
 	"edo-backend/internal/config"
+	"edo-backend/internal/convert"
+	"edo-backend/internal/crypt"
 	"edo-backend/internal/customfield"
 	"edo-backend/internal/db"
 	"edo-backend/internal/file"
@@ -123,6 +125,23 @@ func run() (err error) {
 		return err
 	}
 
+	// The same master key as the server's: what is seeded is sealed with the installation's keys.
+	master, err := crypt.ParseMasterKey(os.Getenv(crypt.MasterKeyEnv))
+	if err != nil {
+		return err
+	}
+	vault, err := crypt.Load(ctx, pool, master)
+	if err != nil {
+		return err
+	}
+	store, err := file.NewStorage(ctx, cfg.Files)
+	if err != nil {
+		return err
+	}
+	if err := convert.Run(ctx, pool, vault, store); err != nil {
+		return err
+	}
+
 	audit := history.NewAudit(pool)
 	authSvc := must(auth.NewService(pool, cfg.Auth, audit, nil, nil))
 	must0(authSvc.BootstrapAdmin(ctx))
@@ -145,14 +164,10 @@ func run() (err error) {
 	must0(pool.QueryRow(ctx, `select edo_today()`).Scan(&s.today))
 
 	s.refs = reference.NewService(pool, audit)
-	s.fields = customfield.NewService(pool, audit)
+	s.fields = customfield.NewService(pool, audit, vault)
 	s.orgs = org.NewService(pool, audit, auth.HashPassword)
-	s.tasks = task.NewService(pool, audit, s.fields)
-	store, err := file.NewStorage(ctx, cfg.Files)
-	if err != nil {
-		return err
-	}
-	s.files = file.NewService(pool, store, nil, audit)
+	s.tasks = task.NewService(pool, audit, s.fields, vault)
+	s.files = file.NewService(pool, store, nil, audit, vault)
 
 	s.seed()
 	// The morning jobs once, as the server would run them: overdue notices, reminders and

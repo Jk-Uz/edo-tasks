@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"edo-backend/internal/auth"
+	"edo-backend/internal/crypt"
 	"edo-backend/internal/numbering"
 )
 
@@ -133,7 +134,7 @@ func TestReferences(t *testing.T) {
 	e.pool.QueryRow(ctx, `select id from reference_item where kind = 'TASK_TYPE'`).Scan(&typ)
 	if _, err := e.pool.Exec(ctx,
 		`insert into task (number, doc_type_id, task_type_id, form_id, text, giver_id, distribution, recurrence, due_date)
-		 values ('RT-1', $1, $2, $3, 'x', $4, 'EQUAL', 'ONCE', '2030-01-01')`, rt.ID, typ, form.ID, giver); err != nil {
+		 values ('RT-1', $1, $2, $3, $5, $4, 'EQUAL', 'ONCE', '2030-01-01')`, rt.ID, typ, form.ID, giver, e.vault.Seal(crypt.TaskText, "x")); err != nil {
 		t.Fatal(err)
 	}
 	a.fails("delete a used value", "DELETE", fmt.Sprintf("/references/doc-types/%d", rt.ID), nil, 409, "ERR-CONFLICT")
@@ -277,7 +278,7 @@ func TestNumbersAreUniqueUnderLoad(t *testing.T) {
 	// A number entered by hand earlier must be skipped, not issued twice.
 	if _, err := e.pool.Exec(ctx,
 		`insert into task (number, doc_type_id, task_type_id, form_id, text, giver_id, distribution, recurrence, due_date)
-		 values ('RT-3', $1, $2, $3, 'x', $4, 'EQUAL', 'ONCE', '2030-01-01')`, rt.ID, typ.ID, form.ID, giver); err != nil {
+		 values ('RT-3', $1, $2, $3, $5, $4, 'EQUAL', 'ONCE', '2030-01-01')`, rt.ID, typ.ID, form.ID, giver, e.vault.Seal(crypt.TaskText, "x")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -301,7 +302,7 @@ func TestNumbersAreUniqueUnderLoad(t *testing.T) {
 		}
 		if _, err := tx.Exec(ctx,
 			`insert into task (number, doc_type_id, task_type_id, form_id, text, giver_id, distribution, recurrence, due_date)
-			 values ($1, $2, $3, $4, 'x', $5, 'EQUAL', 'ONCE', '2030-01-01')`, number, rt.ID, typ.ID, form.ID, giver); err != nil {
+			 values ($1, $2, $3, $4, $6, $5, 'EQUAL', 'ONCE', '2030-01-01')`, number, rt.ID, typ.ID, form.ID, giver, e.vault.Seal(crypt.TaskText, "x")); err != nil {
 			return "", err
 		}
 		return number, tx.Commit(ctx)
@@ -357,8 +358,8 @@ func TestNumbersAreUniqueUnderLoad(t *testing.T) {
 	// Many old tasks entered with their own numbers: numbering steps over all of them.
 	if _, err := e.pool.Exec(ctx,
 		`insert into task (number, doc_type_id, task_type_id, form_id, text, giver_id, distribution, recurrence, due_date)
-		 select 'RT-' || g, $1, $2, $3, 'x', $4, 'EQUAL', 'ONCE', '2030-01-01' from generate_series(66, 1565) g`,
-		rt.ID, typ.ID, form.ID, giver); err != nil {
+		 select 'RT-' || g, $1, $2, $3, $5, $4, 'EQUAL', 'ONCE', '2030-01-01' from generate_series(66, 1565) g`,
+		rt.ID, typ.ID, form.ID, giver, e.vault.Seal(crypt.TaskText, "x")); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := send(false); err != nil || n != "RT-1566" {
@@ -433,7 +434,8 @@ func TestCustomFields(t *testing.T) {
 	e.pool.QueryRow(ctx, `select id from employee limit 1`).Scan(&giver)
 	if _, err := e.pool.Exec(ctx,
 		`insert into task (number, doc_type_id, task_type_id, form_id, text, giver_id, distribution, recurrence, due_date, custom)
-		 values ('RT-1', $1, $2, $3, 'x', $4, 'EQUAL', 'ONCE', '2030-01-01', '{"priority": "high"}')`, doc, typ, frm, giver); err != nil {
+		 values ('RT-1', $1, $2, $3, $5, $4, 'EQUAL', 'ONCE', '2030-01-01', $6)`, doc, typ, frm, giver,
+		e.vault.Seal(crypt.TaskText, "x"), e.vault.Seal(crypt.TaskCustom, `{"priority": "high"}`)); err != nil {
 		t.Fatal(err)
 	}
 	a.fails("delete a field with values", "DELETE", fmt.Sprintf("/custom-fields/%d", prio.ID), nil, 409, "ERR-CONFLICT")
@@ -817,8 +819,8 @@ func TestDismissal(t *testing.T) {
 	task := func(number, exStatus string, completed bool) (id int64) {
 		if err := e.pool.QueryRow(ctx,
 			`insert into task (number, doc_type_id, task_type_id, form_id, text, giver_id, distribution, recurrence, due_date, completed_at)
-			 values ($1, $2, $3, $4, 'x', $5, 'EQUAL', 'ONCE', '2030-01-01', case when $6 then now() end) returning id`,
-			number, doc, typ, frm, giver, completed).Scan(&id); err != nil {
+			 values ($1, $2, $3, $4, $7, $5, 'EQUAL', 'ONCE', '2030-01-01', case when $6 then now() end) returning id`,
+			number, doc, typ, frm, giver, completed, e.vault.Seal(crypt.TaskText, "x")).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := e.pool.Exec(ctx, `insert into task_executor (task_id, employee_id, role, status) values ($1, $2, 'EQUAL', $3)`, id, k.ID, exStatus); err != nil {

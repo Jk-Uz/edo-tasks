@@ -10,6 +10,8 @@ import (
 
 	"edo-backend/internal/access"
 	"edo-backend/internal/auth"
+	"edo-backend/internal/crypt"
+	"edo-backend/internal/customfield"
 	"edo-backend/internal/httpx"
 	"edo-backend/internal/i18n"
 	"edo-backend/internal/numbering"
@@ -63,8 +65,8 @@ func createNext(ctx context.Context, tx pgx.Tx, t *state) error {
 	var (
 		status, distribution, recurrence string
 		giverID, docType, taskType, form int64
-		text, priority                   *string
-		custom                           []byte
+		sealedText, priority             *string
+		sealedCustom                     *string
 		interval, monthDay               *int
 		end                              *time.Time
 		lastSeq                          int
@@ -74,7 +76,7 @@ func createNext(ctx context.Context, tx pgx.Tx, t *state) error {
 		        interval_days, month_day, end_date, priority,
 		        (select coalesce(max(series_seq), 0) from task where series_id = $1)
 		   from task_series where id = $1 for update`, *t.seriesID).
-		Scan(&status, &giverID, &docType, &taskType, &form, &text, &custom, &distribution, &recurrence,
+		Scan(&status, &giverID, &docType, &taskType, &form, &sealedText, &sealedCustom, &distribution, &recurrence,
 			&interval, &monthDay, &end, &priority, &lastSeq)
 	if err != nil {
 		return err
@@ -97,6 +99,26 @@ func createNext(ctx context.Context, tx pgx.Tx, t *state) error {
 		return err
 	}
 
+	// The template's values are sealed for the series; the instance gets its own seals.
+	var text string
+	if sealedText != nil {
+		if text, err = t.v.Open(crypt.SeriesText, *sealedText); err != nil {
+			return err
+		}
+	}
+	custom, err := customfield.Open(t.v, crypt.SeriesCustom, sealedCustom)
+	if err != nil {
+		return err
+	}
+	taskCustom, err := t.v.SealJSON(crypt.TaskCustom, custom)
+	if err != nil {
+		return err
+	}
+	filterable, err := customfield.FilterableCodes(ctx, tx)
+	if err != nil {
+		return err
+	}
+
 	tpl, code, err := numbering.ForDocType(ctx, tx, docType)
 	if err != nil {
 		return err
@@ -108,9 +130,9 @@ func createNext(ctx context.Context, tx pgx.Tx, t *state) error {
 	var id int64
 	if err := tx.QueryRow(ctx,
 		`insert into task (number, doc_type_id, task_type_id, form_id, text, custom, giver_id, distribution,
-		                   recurrence, due_date, series_id, series_seq, priority,
+		                   recurrence, due_date, series_id, series_seq, priority, search_words, custom_index,
 		                   needs_reassign)
-		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
 		         exists (select 1 from task_series_executor x join employee e on e.id = x.employee_id
 		                  where x.series_id = $11
 		                    and (e.status <> 'ACTIVE'
@@ -118,15 +140,16 @@ func createNext(ctx context.Context, tx pgx.Tx, t *state) error {
 		                                          and (r.valid_from is null or r.valid_from <= edo_today())
 		                                          and (r.valid_to is null or r.valid_to >= edo_today())))))
 		 returning id`,
-		number, docType, taskType, form, text, custom, giverID, distribution, recurrence, due, *t.seriesID, lastSeq+1, priority).Scan(&id); err != nil {
+		number, docType, taskType, form, t.v.Seal(crypt.TaskText, text), taskCustom, giverID, distribution, recurrence, due,
+		*t.seriesID, lastSeq+1, priority, t.v.Words(text), customfield.Index(t.v, filterable, custom)).Scan(&id); err != nil {
 		return err
 	}
 	moved, err := copyFiles(ctx, tx, "series_id", *t.seriesID, "task_id", id)
 	if err != nil {
 		return err
 	}
-	if text != nil {
-		if _, err := tx.Exec(ctx, `update task set text = $2 where id = $1`, id, remapImages(*text, moved)); err != nil {
+	if remapped := remapImages(text, moved); remapped != text {
+		if _, err := tx.Exec(ctx, `update task set text = $2 where id = $1`, id, t.v.Seal(crypt.TaskText, remapped)); err != nil {
 			return err
 		}
 	}
@@ -138,8 +161,8 @@ func createNext(ctx context.Context, tx pgx.Tx, t *state) error {
 		   from task_series_executor where series_id = $2`, id, *t.seriesID); err != nil {
 		return err
 	}
-	next := &state{id: id, number: number, giverID: giverID}
-	if err := addHistory(ctx, tx, id, nil, ActSent, nil, nil,
+	next := &state{id: id, number: number, giverID: giverID, v: t.v}
+	if err := addHistory(ctx, tx, t.v, id, nil, ActSent, nil, nil,
 		map[string]any{"number": number, "dueDate": due.Format(dateStyle), "seriesId": *t.seriesID, "after": t.number}, ""); err != nil {
 		return err
 	}
@@ -206,7 +229,7 @@ func (s *Service) SeriesDecision(ctx context.Context, p *auth.Principal, taskID,
 		if approve {
 			verdict = "APPROVED"
 		}
-		if _, err := addEntry(ctx, tx, taskID, &e.id, p.EmployeeID, EntrySeriesDecision, verdict+": "+comment, false); err != nil {
+		if _, err := addEntry(ctx, tx, t.v, taskID, &e.id, p.EmployeeID, EntrySeriesDecision, verdict+": "+comment, false); err != nil {
 			return err
 		}
 		recipients, err := activeExecutors(ctx, tx, taskID, false)
@@ -219,14 +242,14 @@ func (s *Service) SeriesDecision(ctx context.Context, p *auth.Principal, taskID,
 			}
 		}
 		if !approve {
-			return addHistory(ctx, tx, taskID, &p.EmployeeID, ActStopRejected, &e.id, nil, nil, comment)
+			return addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActStopRejected, &e.id, nil, nil, comment)
 		}
 		if _, err := tx.Exec(ctx,
 			`update task_series set status = $2, stopped_at = now(), stopped_by = $3 where id = $1`,
 			*t.seriesID, SeriesStopped, p.EmployeeID); err != nil {
 			return err
 		}
-		if err := addHistory(ctx, tx, taskID, &p.EmployeeID, ActSeriesStopped, &e.id, nil, map[string]any{"by": "executor request"}, comment); err != nil {
+		if err := addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActSeriesStopped, &e.id, nil, map[string]any{"by": "executor request"}, comment); err != nil {
 			return err
 		}
 		return release(ctx, tx, t, e, &p.EmployeeID)
@@ -253,7 +276,7 @@ type Series struct {
 
 var seriesSelect = `
 select s.id, s.status, s.recurrence, s.interval_days, s.weekday, s.month_day, to_char(s.end_date, 'YYYY-MM-DD'),
-       left(` + plainSQL("coalesce(s.text, '')") + `, 200), g.full_name,
+       s.text, g.full_name,
        coalesce((select string_agg(e.full_name, ', ' order by case x.role when 'MAIN' then 0 when 'EQUAL' then 1 else 2 end, e.full_name)
                    from task_series_executor x join employee e on e.id = x.employee_id where x.series_id = s.id), ''),
        (select count(*) from task t where t.series_id = s.id),
@@ -262,10 +285,17 @@ select s.id, s.status, s.recurrence, s.interval_days, s.weekday, s.month_day, to
   join employee g on g.id = s.giver_id
   left join lateral (select t.id, t.number from task t where t.series_id = s.id order by t.series_seq desc limit 1) l on true`
 
-func scanSeries(row pgx.Row) (*Series, error) {
+func scanSeries(v *crypt.Vault, row pgx.Row) (*Series, error) {
 	s := &Series{}
-	err := row.Scan(&s.ID, &s.Status, &s.Recurrence, &s.IntervalDays, &s.Weekday, &s.MonthDay, &s.EndDate,
-		&s.Summary, &s.Giver, &s.Executors, &s.Instances, &s.LastTaskID, &s.LastNumber, &s.StoppedAt)
+	var text *string
+	if err := row.Scan(&s.ID, &s.Status, &s.Recurrence, &s.IntervalDays, &s.Weekday, &s.MonthDay, &s.EndDate,
+		&text, &s.Giver, &s.Executors, &s.Instances, &s.LastTaskID, &s.LastNumber, &s.StoppedAt); err != nil {
+		return nil, err
+	}
+	var err error
+	if text != nil {
+		s.Summary, err = summary(v, crypt.SeriesText, *text)
+	}
 	return s, err
 }
 
@@ -289,14 +319,14 @@ func (s *Service) SeriesList(ctx context.Context, p *auth.Principal, status stri
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Series, error) { return scanSeries(r) })
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Series, error) { return scanSeries(s.v, r) })
 }
 
 // SeriesGet returns one series; one the reader may not see is "not found".
 func (s *Service) SeriesGet(ctx context.Context, p *auth.Principal, id int64) (*Series, error) {
 	args := []any{id}
 	vis := seriesVisible(p, &args)
-	sr, err := scanSeries(s.pool.QueryRow(ctx, seriesSelect+` where s.id = $1 and `+vis, args...))
+	sr, err := scanSeries(s.v, s.pool.QueryRow(ctx, seriesSelect+` where s.id = $1 and `+vis, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, httpx.NotFound()
 	}
@@ -328,7 +358,7 @@ func (s *Service) StopSeries(ctx context.Context, p *auth.Principal, id int64, w
 	if lastTask != nil {
 		if _, err := s.pool.Exec(ctx,
 			`insert into task_history (task_id, actor_id, action, new_value, comment) values ($1, $2, $3, '{"by": "giver"}', $4)`,
-			*lastTask, p.EmployeeID, ActSeriesStopped, why); err != nil {
+			*lastTask, p.EmployeeID, ActSeriesStopped, s.v.Seal(crypt.HistoryComment, why)); err != nil {
 			return nil, err
 		}
 	}

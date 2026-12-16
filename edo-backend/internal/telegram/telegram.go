@@ -70,22 +70,19 @@ func NewService(pool *pgxpool.Pool, box *secret.Box, client *http.Client, apiURL
 type settings struct {
 	enabled bool
 	token   string
-	full    bool // detail level FULL: include the task text
 }
 
 func (s *Service) settings(ctx context.Context) (settings, error) {
 	var st settings
-	var sealed, detail *string
+	var sealed *string
 	var enabled *bool
 	err := s.pool.QueryRow(ctx, `
 		select (select (value #>> '{}')::boolean from system_setting where key = 'telegram.enabled'),
-		       (select value #>> '{}' from system_setting where key = 'telegram.bot_token'),
-		       (select value #>> '{}' from system_setting where key = 'telegram.detail_level')`).
-		Scan(&enabled, &sealed, &detail)
+		       (select value #>> '{}' from system_setting where key = 'telegram.bot_token')`).
+		Scan(&enabled, &sealed)
 	if err != nil {
 		return st, err
 	}
-	st.full = detail != nil && *detail == "FULL"
 	if enabled == nil || !*enabled || sealed == nil || *sealed == "" || s.box == nil {
 		return st, nil
 	}
@@ -239,6 +236,7 @@ type update struct {
 // Poll receives messages for the bot until ctx is cancelled. While Telegram is switched
 // off it just waits, so switching it on in settings needs no restart.
 func (s *Service) Poll(ctx context.Context) {
+	ctx = db.WithActor(ctx, db.Actor{Source: db.SourceSystem, Request: "telegram bot"})
 	var offset int64
 	wait := func(d time.Duration) bool {
 		select {
@@ -371,13 +369,11 @@ func (s *Service) Deliver(ctx context.Context) error {
 		return err
 	}
 	rows, err := s.pool.Query(ctx, `
-		select d.id, d.attempts, n.type, n.payload, n.task_id, e.locale, c.address, c.enabled,
-		       coalesce(left(regexp_replace(t.text, '\[\[img:[0-9]+\]\]', '🖼', 'g'), 300), '')
+		select d.id, d.attempts, n.type, n.payload, n.task_id, e.locale, c.address, c.enabled
 		  from notification_delivery d
 		  join notification n on n.id = d.notification_id
 		  join employee e on e.id = n.recipient_id
 		  left join employee_channel c on c.employee_id = e.id and c.channel = 'TELEGRAM'
-		  left join task t on t.id = n.task_id
 		 where d.channel = 'TELEGRAM' and d.status = 'PENDING' and d.next_try_at <= now()
 		 order by d.id limit $1`, batchSize)
 	if err != nil {
@@ -391,10 +387,9 @@ func (s *Service) Deliver(ctx context.Context) error {
 		locale       string
 		chat         *string
 		enabled      *bool
-		summary      string
 	}
 	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (it item, err error) {
-		err = r.Scan(&it.id, &it.attempts, &it.typ, &it.payload, &it.taskID, &it.locale, &it.chat, &it.enabled, &it.summary)
+		err = r.Scan(&it.id, &it.attempts, &it.typ, &it.payload, &it.taskID, &it.locale, &it.chat, &it.enabled)
 		return
 	})
 	if err != nil {
@@ -417,9 +412,6 @@ func (s *Service) Deliver(ctx context.Context) error {
 			continue
 		}
 		text := notify.Text(it.locale, it.typ, it.payload)
-		if st.full && it.summary != "" {
-			text += "\n\n" + it.summary
-		}
 		if it.taskID != nil && s.publicURL != "" {
 			text += fmt.Sprintf("\n%s/tasks/%d", s.publicURL, *it.taskID)
 		}

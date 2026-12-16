@@ -7,11 +7,13 @@ import (
 	"slices"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
 	"edo-backend/internal/access"
 	"edo-backend/internal/auth"
+	"edo-backend/internal/crypt"
 	"edo-backend/internal/httpx"
 )
 
@@ -86,8 +88,8 @@ func copyFiles(ctx context.Context, tx pgx.Tx, fromColumn string, fromID int64, 
 	for _, id := range ids {
 		var copyID int64
 		if err := tx.QueryRow(ctx, `
-			insert into attachment (`+toColumn+`, file_name, content_type, size, sha256, storage_key, scan_status, uploaded_by, uploaded_at)
-			select $2, file_name, content_type, size, sha256, storage_key, scan_status, uploaded_by, uploaded_at
+			insert into attachment (`+toColumn+`, file_name, content_type, size, sha256, storage_key, file_key, scan_status, uploaded_by, uploaded_at)
+			select $2, file_name, content_type, size, sha256, storage_key, file_key, scan_status, uploaded_by, uploaded_at
 			  from attachment where id = $1 returning id`, id, toID).Scan(&copyID); err != nil {
 			return nil, err
 		}
@@ -127,9 +129,18 @@ func remapImages(text string, moved map[int64]int64) string {
 // image becomes the picture sign.
 func PlainText(text string) string { return imageMarker.ReplaceAllString(text, "🖼") }
 
-// plainSQL is PlainText in SQL, for a column or expression.
-func plainSQL(expr string) string {
-	return `regexp_replace(` + expr + `, '\[\[img:[0-9]+\]\]', '🖼', 'g')`
+// summary opens a sealed text and gives its first 200 characters for a list, images as
+// the picture sign.
+func summary(v *crypt.Vault, f crypt.Field, sealed string) (string, error) {
+	text, err := v.Open(f, sealed)
+	if err != nil {
+		return "", err
+	}
+	text = PlainText(text)
+	if utf8.RuneCountInString(text) > 200 {
+		text = string([]rune(text)[:200])
+	}
+	return text, nil
 }
 
 // syncDraftFiles keeps a draft's uploads tied to it, so the cleanup job leaves them alone
@@ -152,7 +163,16 @@ func (s *Service) taskFiles(ctx context.Context, taskID int64) ([]FileRef, error
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, scanFileRef)
+	list, err := pgx.CollectRows(rows, scanFileRef)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].Name, err = s.v.Open(crypt.AttachmentName, list[i].Name); err != nil {
+			return nil, err
+		}
+	}
+	return list, nil
 }
 
 // entryFiles are the files of the given entries, by entry. A withdrawn file is listed only
@@ -173,6 +193,10 @@ func (s *Service) entryFiles(ctx context.Context, p *auth.Principal, entryIDs []
 		var entry int64
 		var f FileRef
 		if err := rows.Scan(&entry, &f.ID, &f.Name, &f.Size, &f.ContentType, &f.ScanStatus, &f.UploadedAt, &f.UploadedBy, &f.Withdrawn); err != nil {
+			return nil, err
+		}
+		var err error
+		if f.Name, err = s.v.Open(crypt.AttachmentName, f.Name); err != nil {
 			return nil, err
 		}
 		out[entry] = append(out[entry], f)
@@ -201,6 +225,6 @@ func (s *Service) WithdrawFile(ctx context.Context, p *auth.Principal, taskID, f
 		if err != nil {
 			return err
 		}
-		return addHistory(ctx, tx, taskID, &p.EmployeeID, ActFileWithdrawn, &executorID, nil, map[string]any{"fileId": fileID, "entryId": entryID}, "")
+		return addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActFileWithdrawn, &executorID, nil, map[string]any{"fileId": fileID, "entryId": entryID}, "")
 	})
 }

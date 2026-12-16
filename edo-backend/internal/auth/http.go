@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"edo-backend/internal/config"
+	"edo-backend/internal/db"
 	"edo-backend/internal/i18n"
 	"edo-backend/internal/response"
 )
@@ -161,6 +162,12 @@ func (h *Handler) Authenticate(next http.Handler) http.Handler {
 				}
 			}
 		}
+		// Who the database changes of this request are logged under (data_change).
+		actor := db.Actor{Source: db.SourceApp, IP: clientIP(r), Request: truncate(r.Method+" "+r.URL.Path, 300)}
+		if p := PrincipalFrom(ctx); p != nil {
+			actor.EmployeeID = p.EmployeeID
+		}
+		ctx = db.WithActor(ctx, actor)
 		next.ServeHTTP(w, r.WithContext(i18n.WithLang(ctx, lang)))
 	})
 }

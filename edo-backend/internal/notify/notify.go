@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"edo-backend/internal/auth"
+	"edo-backend/internal/crypt"
 	"edo-backend/internal/httpx"
 	"edo-backend/internal/i18n"
 	"edo-backend/internal/response"
@@ -31,9 +32,12 @@ type Notification struct {
 	Read      bool            `json:"read"`
 }
 
-type Service struct{ pool *pgxpool.Pool }
+type Service struct {
+	pool *pgxpool.Pool
+	v    *crypt.Vault
+}
 
-func NewService(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+func NewService(pool *pgxpool.Pool, v *crypt.Vault) *Service { return &Service{pool: pool, v: v} }
 
 // Text renders a notification's message: the template for its type with the payload's
 // values in the {placeholders}.
@@ -69,7 +73,13 @@ func (s *Service) List(ctx context.Context, employeeID int64, unreadOnly bool, l
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (n Notification, err error) {
 		var payload []byte
-		err = r.Scan(&n.ID, &n.Type, &n.TaskID, &payload, &n.CreatedAt, &n.Read)
+		if err = r.Scan(&n.ID, &n.Type, &n.TaskID, &payload, &n.CreatedAt, &n.Read); err != nil {
+			return
+		}
+		// A comment or a reason in the payload is sealed (D7); the reader may read it.
+		if payload, err = s.v.OpenFields(crypt.NotificationValue, payload); err != nil {
+			return
+		}
 		n.Payload = payload
 		n.Text = Text(lang, n.Type, payload)
 		return

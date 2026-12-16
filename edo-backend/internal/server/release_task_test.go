@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"edo-backend/internal/crypt"
 )
 
 // The giver takes a task off control as a whole ("nazoratdan olish") at any time, with a
@@ -58,9 +60,12 @@ func TestGiverTakesTaskOffControl(t *testing.T) {
 	if got := ntf(w, w.karimovID, c.ID); got != "NTF-01,NTF-05" {
 		t.Errorf("Karimov's notifications: %s", got)
 	}
-	var comment string
+	var sealed, comment string
 	w.e.pool.QueryRow(t.Context(), `select payload ->> 'comment' from notification where recipient_id = $1 and task_id = $2 and type = 'NTF-05'`,
-		w.saidovID, c.ID).Scan(&comment)
+		w.saidovID, c.ID).Scan(&sealed)
+	if w.e.vault.OpenJSON(crypt.NotificationValue, sealed, &comment) != nil || !crypt.IsSealed(sealed) {
+		t.Errorf("NTF-05 comment is not sealed: %q", sealed)
+	}
 	if comment != "Masala hal qilindi" {
 		t.Errorf("NTF-05 comment: %q", comment)
 	}

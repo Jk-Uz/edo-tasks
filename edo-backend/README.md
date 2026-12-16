@@ -118,7 +118,7 @@ Every action answers with the updated task card. The card lists the actions the 
 | Late digest | after `reminder.time` | one notice a day with the number of overdue tasks: to each giver (`GIVER`) and, with `HEADS`, to each head for their vertical (all tasks for a head without a scope); one digest per person, each task counted once. Recipients: setting `reminder.late_recipients` (FR-033), default `["EXECUTORS", "GIVER"]` |
 | Cleanup | every tick | long-expired sessions, stale link codes |
 
-**Telegram.** The administrator stores the bot token (`PUT /settings/telegram.bot_token`, kept encrypted — needs `EDO_SECRET_KEY`) and sets `telegram.enabled`. A person links their chat with `POST /me/telegram/link` (a one-time `t.me` link), checks with `GET /me/telegram/`, unlinks with `DELETE /me/telegram/` or `/stop` in the bot. The bot uses long polling, so only outbound access to the Bot API is needed (`TELEGRAM_API_URL` to go through a proxy). `telegram.detail_level`: `MINIMAL` sends the notice and a link; `FULL` adds the task text.
+**Telegram.** The administrator stores the bot token (`PUT /settings/telegram.bot_token`, kept encrypted — needs `EDO_SECRET_KEY`) and sets `telegram.enabled`. A person links their chat with `POST /me/telegram/link` (a one-time `t.me` link), checks with `GET /me/telegram/`, unlinks with `DELETE /me/telegram/` or `/stop` in the bot. The bot uses long polling, so only outbound access to the Bot API is needed (`TELEGRAM_API_URL` to go through a proxy). Messages carry the notice and a link only, never the task text (task content is encrypted, [../docs/data-encryption.md](../docs/data-encryption.md) D36); `telegram.detail_level` is still accepted but has no effect.
 
 **Name by PINFL.** `GET /employees/lookup?pinfl=` asks the state population register — the one urban-dashboard-api reads for `/api/exchange/fiz-own` — for the person's name, so the staff form fills Ф.И.О. by itself. EDO logs in at `reestr-user-api` (`REESTR_LOGIN_URL`) with `REESTR_USERNAME` / `REESTR_PASSWORD` (the same account as `api.fizOwn` in urban-dashboard-api) and reads `reestr-indv-admin-api` (`REESTR_SERVICE_URL`); the token is kept until the register refuses it. With the register on, `POST /employees` and `PATCH /employees/{id}` ignore a sent `fullName` and save the register's name for the PINFL (`docs/pinfl-lookup.md`). Without the username and password the lookup answers 503 `PINFL-LOOKUP-OFF` and the name is typed by hand. On staging the deploy passes the GitLab CI/CD variables `EDO_STG_REESTR_USERNAME` and `EDO_STG_REESTR_PASSWORD`. Only the name and birth date are used; the register's answer (passport, address, contacts) is neither logged nor stored. Every lookup goes to the audit log (`PINFL_LOOKUP`, PINFL masked).
 
@@ -162,8 +162,11 @@ Needs Go 1.26+ and PostgreSQL 18.
 
 ```
 # database "edo" owned by user "edo" must exist
+export EDO_DATA_MASTER_KEY=$(openssl rand -base64 32)   # once; keep it, see below
 DB_PASSWORD=...  EDO_ADMIN_LOGIN=admin  EDO_ADMIN_PASSWORD=...  AUTH_COOKIE_SECURE=false  go run ./cmd/server
 ```
+
+**Encryption.** Task content (texts, results, comments, files, custom values, drafts, history) is stored encrypted ([../docs/data-encryption.md](../docs/data-encryption.md)). The server and `cmd/devseed` need `EDO_DATA_MASTER_KEY`: 32 random bytes, base64 or 64 hex digits. It is never in the configuration files. The first start makes the data keys and wraps them with it; later starts refuse a missing or different key. Losing it loses the data of that database, so keep the key of a local database next to its password. A database that holds content from before encryption is converted at the first start (log line `crypt: conversion finished`). The integration tests make their own keys.
 
 Or with Docker: copy `deploy/.env.example` to `deploy/.env`, set the passwords, then
 

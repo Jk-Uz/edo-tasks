@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"edo-backend/internal/crypt"
 )
 
 func TestUrbanRolesAreCopiedAtSignIn(t *testing.T) {
@@ -65,7 +67,7 @@ func TestUrbanRolesAreCopiedAtSignIn(t *testing.T) {
 	e.pool.QueryRow(ctx, `select employee_id from role_assignment where role = 'ADMIN'`).Scan(&giver)
 	if err := e.pool.QueryRow(ctx,
 		`insert into task (number, doc_type_id, task_type_id, form_id, text, giver_id, distribution, recurrence, due_date)
-		 values ('RT-1', $1, $2, $3, 'x', $4, 'EQUAL', 'ONCE', '2030-01-01') returning id`, doc, typ, frm, giver).Scan(&task); err != nil {
+		 values ('RT-1', $1, $2, $3, $5, $4, 'EQUAL', 'ONCE', '2030-01-01') returning id`, doc, typ, frm, giver, e.vault.Seal(crypt.TaskText, "x")).Scan(&task); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.pool.Exec(ctx, `insert into task_executor (task_id, employee_id, role, status) values ($1, $2, 'EQUAL', 'IN_PROGRESS')`, task, p.ID); err != nil {

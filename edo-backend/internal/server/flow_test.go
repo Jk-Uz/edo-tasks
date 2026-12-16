@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"edo-backend/internal/crypt"
 )
 
 type flowCard struct {
@@ -427,6 +429,7 @@ func TestReplaceAddAndRenumber(t *testing.T) {
 	g.ok("PATCH", p+"/number", map[string]any{"number": "RT-A-1", "reason": "Xato raqam"}, &c)
 	var oldV, newV, why string
 	w.e.pool.QueryRow(ctx, `select old_value #>> '{}', new_value #>> '{}', comment from task_history where task_id = $1 and action = 'NUMBER_CHANGED'`, id).Scan(&oldV, &newV, &why)
+	why, _ = w.e.vault.Open(crypt.HistoryComment, why) // the reason is sealed; the numbers are not
 	if c.Number != "RT-A-1" || oldV != old || newV != "RT-A-1" || why != "Xato raqam" {
 		t.Fatalf("renumbering: card %s, history %s → %s (%s)", c.Number, oldV, newV, why)
 	}

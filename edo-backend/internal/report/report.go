@@ -5,7 +5,6 @@ package report
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -20,6 +19,7 @@ import (
 
 	"edo-backend/internal/access"
 	"edo-backend/internal/auth"
+	"edo-backend/internal/crypt"
 	"edo-backend/internal/customfield"
 	"edo-backend/internal/dashboard"
 	"edo-backend/internal/httpx"
@@ -83,7 +83,7 @@ func (s *Service) ExportTasks(ctx context.Context, p *auth.Principal, f task.Fil
 		       coalesce(nullif(d.name ->> $1, ''), d.name ->> 'uz'),
 		       coalesce(nullif(y.name ->> $1, ''), y.name ->> 'uz'),
 		       coalesce(nullif(fm.name ->> $1, ''), fm.name ->> 'uz'),
-		       coalesce(t.text, ''), g.full_name, e.full_name, x.role,
+		       t.text, g.full_name, e.full_name, x.role,
 		       (select coalesce(nullif(u.name ->> $1, ''), u.name ->> 'uz') from org_unit u
 		         where u.id = coalesce(x.unit_id_at_close, edo_employee_unit(x.employee_id))),
 		       t.due_date, t.status, x.status,
@@ -150,12 +150,11 @@ func (s *Service) ExportTasks(ctx context.Context, p *auth.Principal, f task.Fil
 	n := 1
 	for rows.Next() {
 		var (
-			number, doc, typ, form, text, giver, executor, role string
-			unit, exStatus, comment                             *string
-			due, doneDate                                       *time.Time
-			status                                              string
-			late                                                bool
-			custom                                              []byte
+			number, doc, typ, form, giver, executor, role string
+			text, unit, exStatus, comment, custom         *string // text, comment and custom are sealed
+			due, doneDate                                 *time.Time
+			status                                        string
+			late                                          bool
 		)
 		if err := rows.Scan(&number, &doc, &typ, &form, &text, &giver, &executor, &role, &unit,
 			&due, &status, &exStatus, &comment, &doneDate, &late, &custom); err != nil {
@@ -172,10 +171,21 @@ func (s *Service) ExportTasks(ctx context.Context, p *auth.Principal, f task.Fil
 				lateText = tr(lang, "YES")
 			}
 		}
-		row := []any{number, doc, typ, form, task.PlainText(text), giver, executor, tr(lang, "ROLE-"+role), deref(unit),
+		// Opened row by row, just before the cell is written.
+		v := s.tasks.Vault()
+		plain, err := v.Open(crypt.TaskText, deref(text))
+		if err != nil {
+			return nil, err
+		}
+		if comment, err = v.OpenPtr(crypt.EntryText, comment); err != nil {
+			return nil, err
+		}
+		values, err := customfield.Open(v, crypt.TaskCustom, custom)
+		if err != nil {
+			return nil, err
+		}
+		row := []any{number, doc, typ, form, task.PlainText(plain), giver, executor, tr(lang, "ROLE-"+role), deref(unit),
 			dateCell(due), tr(lang, "ST-"+status), statusText(lang, exStatus), deref(comment), dateCell(doneDate), lateText}
-		values := map[string]any{}
-		json.Unmarshal(custom, &values)
 		for _, d := range extra {
 			row = append(row, customText(d, values[d.Code], lang))
 		}

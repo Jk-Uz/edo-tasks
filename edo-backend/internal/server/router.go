@@ -16,6 +16,7 @@ import (
 	"edo-backend/internal/auditlog"
 	"edo-backend/internal/auth"
 	"edo-backend/internal/config"
+	"edo-backend/internal/crypt"
 	"edo-backend/internal/customfield"
 	"edo-backend/internal/dashboard"
 	"edo-backend/internal/file"
@@ -41,6 +42,7 @@ type Deps struct {
 	Session  config.Session
 	Audit    *history.Audit
 	Box      *secret.Box       // nil when the installation has no secret key
+	Vault    *crypt.Vault      // seals and opens the task content; required
 	Tasks    *task.Service     // nil: created here
 	Telegram *telegram.Service // nil: no Telegram endpoints
 	Files    *file.Service
@@ -54,7 +56,7 @@ type Deps struct {
 func New(d Deps) http.Handler {
 	authH := auth.NewHandler(d.Auth, d.Session)
 	refs := reference.NewService(d.Pool, d.Audit)
-	fields := customfield.NewService(d.Pool, d.Audit)
+	fields := customfield.NewService(d.Pool, d.Audit, d.Vault)
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -94,7 +96,7 @@ func New(d Deps) http.Handler {
 		org.NewHandler(org.NewService(d.Pool, d.Audit, auth.HashPassword).WithRolesFromUrban(d.Auth.UrbanEnabled()).WithReestr(d.Reestr)).Routes(r)
 		tasks := d.Tasks
 		if tasks == nil {
-			tasks = task.NewService(d.Pool, d.Audit, fields)
+			tasks = task.NewService(d.Pool, d.Audit, fields, d.Vault)
 		}
 		task.NewHandler(tasks).Routes(r)
 		dash := dashboard.NewService(d.Pool, tasks)
@@ -104,8 +106,8 @@ func New(d Deps) http.Handler {
 			telegram.NewHandler(d.Telegram).Routes(r)
 		}
 		file.NewHandler(d.Files).Routes(r)
-		auditlog.NewHandler(auditlog.NewService(d.Pool)).Routes(r)
-		notify.NewHandler(notify.NewService(d.Pool)).Routes(r)
+		auditlog.NewHandler(auditlog.NewService(d.Pool, d.Vault)).Routes(r)
+		notify.NewHandler(notify.NewService(d.Pool, d.Vault)).Routes(r)
 
 		// Everything the task form and the list filters need, in one call.
 		r.With(auth.RequireAuth).Get("/task-form", func(w http.ResponseWriter, r *http.Request) {

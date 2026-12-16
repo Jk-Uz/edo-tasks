@@ -10,6 +10,7 @@ import (
 
 	"edo-backend/internal/access"
 	"edo-backend/internal/auth"
+	"edo-backend/internal/crypt"
 )
 
 // Entry is something written on a task: a result, a later note, a co-executor's comment,
@@ -64,6 +65,11 @@ func (s *Service) Entries(ctx context.Context, p *auth.Principal, taskID int64) 
 	})
 	if err != nil {
 		return nil, err
+	}
+	for i := range list {
+		if list[i].Text, err = s.v.Open(crypt.EntryText, list[i].Text); err != nil {
+			return nil, err
+		}
 	}
 	ids := make([]int64, len(list))
 	for i, e := range list {

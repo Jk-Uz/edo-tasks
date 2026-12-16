@@ -19,6 +19,8 @@ import (
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/database"
 	"github.com/pressly/goose/v3/lock"
+
+	"edo-backend/internal/db"
 )
 
 //go:embed sql/*.sql
@@ -66,13 +68,32 @@ func New(ctx context.Context, pool *pgxpool.Pool, schema string) (*Runner, error
 func (r *Runner) Close() { r.sqlDB.Close() }
 
 // Up applies all pending migrations.
+// Afterwards every table a migration added gets the data_change triggers.
 func (r *Runner) Up(ctx context.Context) error {
+	ctx = db.WithActor(ctx, db.Actor{Source: db.SourceSystem, Request: "migration"})
 	results, err := r.provider.Up(ctx)
 	for _, res := range results {
 		slog.Info("migration applied", "version", res.Source.Version, "file", res.Source.Path, "duration", res.Duration)
 	}
 	if err != nil {
 		return fmt.Errorf("migrations: %w", err)
+	}
+	return r.attachChangeLog(ctx)
+}
+
+// attachChangeLog puts the data_change triggers on tables that lack them (migration 20).
+func (r *Runner) attachChangeLog(ctx context.Context) error {
+	var exists bool
+	if err := r.sqlDB.QueryRowContext(ctx,
+		`select to_regprocedure('edo_data_change_attach()') is not null`).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	var n int
+	if err := r.sqlDB.QueryRowContext(ctx, `select edo_data_change_attach()`).Scan(&n); err != nil {
+		return fmt.Errorf("migrations: attach data_change triggers: %w", err)
+	}
+	if n > 0 {
+		slog.Info("data_change log switched on", "tables", n)
 	}
 	return nil
 }

@@ -502,12 +502,12 @@ func TestTelegram(t *testing.T) {
 	}
 	// Saidov has no chat linked: nothing of his went anywhere.
 
-	// With the detail level FULL the task text is included.
+	// The task text never goes to Telegram, whatever the detail level (data-encryption.md, D36).
 	a.ok("PUT", "/settings/telegram.detail_level", map[string]any{"value": "FULL"}, nil)
 	c2 := w.send(with(w.base(w.karimovID), "text", "Ochiq mazmun"))
 	deliver()
 	same(t, "delivered (full)", bot.take(),
-		fmt.Sprintf("555: Sizga yangi topshiriq yuborildi: %s\n\nOchiq mazmun\n%s/tasks/%d", c2.Number, e.url, c2.ID))
+		fmt.Sprintf("555: Sizga yangi topshiriq yuborildi: %s\n%s/tasks/%d", c2.Number, e.url, c2.ID))
 
 	// Telegram is down: the message waits and is retried, not lost.
 	bot.failing, bot.status = 1, 500

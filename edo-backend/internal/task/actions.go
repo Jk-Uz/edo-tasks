@@ -13,6 +13,7 @@ import (
 
 	"edo-backend/internal/access"
 	"edo-backend/internal/auth"
+	"edo-backend/internal/crypt"
 	"edo-backend/internal/db"
 	"edo-backend/internal/history"
 	"edo-backend/internal/httpx"
@@ -74,6 +75,7 @@ type state struct {
 	seriesSeq     *int
 	today         time.Time
 	needsReassign bool
+	v             *crypt.Vault // seals what the action writes
 }
 
 // exec is one executor row of the task being acted on.
@@ -95,7 +97,7 @@ func conflict(format string, a ...any) error { return httpx.Conflict(format, a..
 func (s *Service) act(ctx context.Context, p *auth.Principal, taskID int64, manage bool, fn func(tx pgx.Tx, t *state) error) error {
 	denied := false
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		t := &state{id: taskID}
+		t := &state{id: taskID, v: s.v}
 		err := tx.QueryRow(ctx,
 			`select number, giver_id, distribution, recurrence, due_date, completed_at is not null,
 			        closed_by_main_at is not null, series_id, series_seq, edo_today(), needs_reassign
@@ -149,22 +151,25 @@ func myExec(ctx context.Context, tx pgx.Tx, taskID, employeeID int64) (*exec, er
 	return loadExec(ctx, tx, `task_id = $1 and employee_id = $2 and removed_at is null`, taskID, employeeID)
 }
 
+// notify queues a notification. Comments and reasons in the payload are sealed (D7);
+// the number, names, dates and counts stay readable for the templates.
 func notify(ctx context.Context, tx pgx.Tx, recipient int64, typ string, t *state, extra map[string]any) error {
 	payload := map[string]any{"number": t.number}
 	for k, v := range extra {
 		payload[k] = v
 	}
+	t.v.SealFields(crypt.NotificationValue, payload, "comment", "reason")
 	_, err := tx.Exec(ctx,
 		`insert into notification (recipient_id, type, task_id, payload) values ($1, $2, $3, $4)`,
 		recipient, typ, t.id, mustJSON(payload))
 	return err
 }
 
-func addEntry(ctx context.Context, tx pgx.Tx, taskID int64, executorID *int64, author int64, kind, text string, stop bool) (int64, error) {
+func addEntry(ctx context.Context, tx pgx.Tx, v *crypt.Vault, taskID int64, executorID *int64, author int64, kind, text string, stop bool) (int64, error) {
 	var id int64
 	err := tx.QueryRow(ctx,
 		`insert into task_entry (task_id, executor_id, author_id, kind, text, stop_series_requested)
-		 values ($1, $2, $3, $4, $5, $6) returning id`, taskID, executorID, author, kind, text, stop).Scan(&id)
+		 values ($1, $2, $3, $4, $5, $6) returning id`, taskID, executorID, author, kind, v.Seal(crypt.EntryText, text), stop).Scan(&id)
 	return id, err
 }
 
@@ -266,7 +271,7 @@ func (s *Service) SubmitResult(ctx context.Context, p *auth.Principal, taskID in
 			// The client shows the confirmation and repeats the request with confirmClose.
 			return &response.AppError{Status: http.StatusConflict, Code: i18n.MsgConfirmClose}
 		}
-		entryID, err := addEntry(ctx, tx, taskID, &me.id, p.EmployeeID, EntryResult, text, in.StopSeries)
+		entryID, err := addEntry(ctx, tx, t.v, taskID, &me.id, p.EmployeeID, EntryResult, text, in.StopSeries)
 		if err != nil {
 			return err
 		}
@@ -281,7 +286,7 @@ func (s *Service) SubmitResult(ctx context.Context, p *auth.Principal, taskID in
 				return err
 			}
 		}
-		if err := addHistory(ctx, tx, taskID, &p.EmployeeID, ActResult, &me.id, me.status, ExSubmitted, ""); err != nil {
+		if err := addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActResult, &me.id, me.status, ExSubmitted, ""); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx, t.giverID, NtfResult, t, map[string]any{"executor": name}); err != nil {
@@ -325,14 +330,14 @@ func (s *Service) AddEntry(ctx context.Context, p *auth.Principal, taskID int64,
 		case me.is(ExReleased):
 			return conflict("you are released from this task")
 		}
-		id, err := addEntry(ctx, tx, taskID, &me.id, p.EmployeeID, kind, text, false)
+		id, err := addEntry(ctx, tx, t.v, taskID, &me.id, p.EmployeeID, kind, text, false)
 		if err != nil {
 			return err
 		}
 		if err := claimFiles(ctx, tx, fileIDs, p.EmployeeID, "entry_id", id, nil); err != nil {
 			return err
 		}
-		return addHistory(ctx, tx, taskID, &p.EmployeeID, ActEntryAdded, &me.id, nil, map[string]any{"entryId": id, "kind": kind}, "")
+		return addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActEntryAdded, &me.id, nil, map[string]any{"entryId": id, "kind": kind}, "")
 	})
 }
 
@@ -359,7 +364,7 @@ func (s *Service) WithdrawEntry(ctx context.Context, p *auth.Principal, taskID, 
 			where entry_id = $1 and withdrawn_at is null`, entryID, p.EmployeeID); err != nil {
 			return err
 		}
-		return addHistory(ctx, tx, taskID, &p.EmployeeID, ActEntryWithdrawn, &executorID, nil, map[string]any{"entryId": entryID}, "")
+		return addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActEntryWithdrawn, &executorID, nil, map[string]any{"entryId": entryID}, "")
 	})
 }
 
@@ -400,7 +405,7 @@ func settle(ctx context.Context, tx pgx.Tx, t *state, actor *int64) error {
 		return err
 	}
 	t.completed = true
-	if err := addHistory(ctx, tx, t.id, actor, ActCompleted, nil, nil, map[string]any{"late": late}, ""); err != nil {
+	if err := addHistory(ctx, tx, t.v, t.id, actor, ActCompleted, nil, nil, map[string]any{"late": late}, ""); err != nil {
 		return err
 	}
 	// The giver, and co-executors — who are never released and would otherwise not learn it closed.
@@ -473,14 +478,14 @@ func (s *Service) ReleaseTask(ctx context.Context, p *auth.Principal, taskID int
 		}
 		extra := map[string]any{}
 		if text != "" || len(uniqueIDs(fileIDs)) > 0 {
-			id, err := addEntry(ctx, tx, taskID, nil, p.EmployeeID, EntryRelease, text, false)
+			id, err := addEntry(ctx, tx, t.v, taskID, nil, p.EmployeeID, EntryRelease, text, false)
 			if err != nil {
 				return err
 			}
 			if err := claimFiles(ctx, tx, fileIDs, p.EmployeeID, "entry_id", id, nil); err != nil {
 				return err
 			}
-			if err := addHistory(ctx, tx, taskID, &p.EmployeeID, ActEntryAdded, nil, nil, map[string]any{"entryId": id, "kind": EntryRelease}, ""); err != nil {
+			if err := addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActEntryAdded, nil, nil, map[string]any{"entryId": id, "kind": EntryRelease}, ""); err != nil {
 				return err
 			}
 			if text != "" {
@@ -491,7 +496,7 @@ func (s *Service) ReleaseTask(ctx context.Context, p *auth.Principal, taskID int
 			if _, err := tx.Exec(ctx, `update task_executor set status = $2, released_at = now() where id = $1`, e.id, ExReleased); err != nil {
 				return err
 			}
-			if err := addHistory(ctx, tx, t.id, &p.EmployeeID, ActReleased, &e.id, e.status, ExReleased, text); err != nil {
+			if err := addHistory(ctx, tx, t.v, t.id, &p.EmployeeID, ActReleased, &e.id, e.status, ExReleased, text); err != nil {
 				return err
 			}
 			if err := notify(ctx, tx, e.employeeID, NtfReleased, t, extra); err != nil {
@@ -523,7 +528,7 @@ func release(ctx context.Context, tx pgx.Tx, t *state, e *exec, actor *int64) er
 	if _, err := tx.Exec(ctx, `update task_executor set status = $2, released_at = now() where id = $1`, e.id, ExReleased); err != nil {
 		return err
 	}
-	if err := addHistory(ctx, tx, t.id, actor, ActReleased, &e.id, ExSubmitted, ExReleased, ""); err != nil {
+	if err := addHistory(ctx, tx, t.v, t.id, actor, ActReleased, &e.id, ExSubmitted, ExReleased, ""); err != nil {
 		return err
 	}
 	if err := notify(ctx, tx, e.employeeID, NtfReleased, t, nil); err != nil {
@@ -555,10 +560,10 @@ func (s *Service) Return(ctx context.Context, p *auth.Principal, taskID, executo
 				return err
 			}
 		}
-		if _, err := addEntry(ctx, tx, taskID, &e.id, p.EmployeeID, EntryReturn, comment, false); err != nil {
+		if _, err := addEntry(ctx, tx, t.v, taskID, &e.id, p.EmployeeID, EntryReturn, comment, false); err != nil {
 			return err
 		}
-		if err := addHistory(ctx, tx, taskID, &p.EmployeeID, ActReturned, &e.id, ExSubmitted, ExReturned, comment); err != nil {
+		if err := addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActReturned, &e.id, ExSubmitted, ExReturned, comment); err != nil {
 			return err
 		}
 		return notify(ctx, tx, e.employeeID, NtfReturned, t, map[string]any{"comment": comment})
@@ -677,7 +682,7 @@ func (s *Service) Replace(ctx context.Context, p *auth.Principal, taskID, execut
 				return err
 			}
 		}
-		if err := addHistory(ctx, tx, taskID, &p.EmployeeID, ActReplaced, &e.id,
+		if err := addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActReplaced, &e.id,
 			map[string]any{"employeeId": e.employeeID}, map[string]any{"employeeId": newEmployeeID, "executorId": newID}, why); err != nil {
 			return err
 		}
@@ -772,7 +777,7 @@ func (s *Service) MakeMain(ctx context.Context, p *auth.Principal, taskID, execu
 			old["employeeId"] = oldEmployee
 			old["kept"] = oldActive
 		}
-		if err := addHistory(ctx, tx, taskID, &p.EmployeeID, ActMainChanged, &e.id, old, map[string]any{"employeeId": e.employeeID}, why); err != nil {
+		if err := addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActMainChanged, &e.id, old, map[string]any{"employeeId": e.employeeID}, why); err != nil {
 			return err
 		}
 		if hasOld {
@@ -826,7 +831,7 @@ func (s *Service) AddExecutor(ctx context.Context, p *auth.Principal, taskID, em
 				return err
 			}
 		}
-		if err := addHistory(ctx, tx, taskID, &p.EmployeeID, ActExecutorAdded, &newID, nil,
+		if err := addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActExecutorAdded, &newID, nil,
 			map[string]any{"employeeId": employeeID, "role": role}, why); err != nil {
 			return err
 		}
@@ -877,7 +882,7 @@ func (s *Service) ChangeDueDate(ctx context.Context, p *auth.Principal, taskID i
 			return err
 		}
 		old := t.due.Format(dateStyle)
-		if err := addHistory(ctx, tx, taskID, &p.EmployeeID, ActDueChanged, nil, old, dueDate, why); err != nil {
+		if err := addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActDueChanged, nil, old, dueDate, why); err != nil {
 			return err
 		}
 		recipients, err := activeExecutors(ctx, tx, taskID, false)
@@ -915,7 +920,7 @@ func (s *Service) ChangeNumber(ctx context.Context, p *auth.Principal, taskID in
 		if _, err := tx.Exec(ctx, `update task set number = $2 where id = $1`, taskID, number); err != nil {
 			return err
 		}
-		return addHistory(ctx, tx, taskID, &p.EmployeeID, ActNumberChanged, nil, t.number, number, why)
+		return addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActNumberChanged, nil, t.number, number, why)
 	})
 }
 
@@ -942,7 +947,7 @@ func (s *Service) Reopen(ctx context.Context, p *auth.Principal, taskID int64, w
 		if err := refreshReassignFlag(ctx, tx, taskID); err != nil {
 			return err
 		}
-		if err := addHistory(ctx, tx, taskID, &p.EmployeeID, ActReopened, nil, nil, nil, why); err != nil {
+		if err := addHistory(ctx, tx, t.v, taskID, &p.EmployeeID, ActReopened, nil, nil, nil, why); err != nil {
 			return err
 		}
 		recipients, err := activeExecutors(ctx, tx, taskID, false)

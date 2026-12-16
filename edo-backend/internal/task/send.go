@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"edo-backend/internal/auth"
+	"edo-backend/internal/crypt"
 	"edo-backend/internal/customfield"
 	"edo-backend/internal/db"
 	"edo-backend/internal/history"
@@ -22,11 +23,15 @@ type Service struct {
 	pool   *pgxpool.Pool
 	audit  *history.Audit
 	fields *customfield.Service
+	v      *crypt.Vault
 }
 
-func NewService(pool *pgxpool.Pool, audit *history.Audit, fields *customfield.Service) *Service {
-	return &Service{pool: pool, audit: audit, fields: fields}
+func NewService(pool *pgxpool.Pool, audit *history.Audit, fields *customfield.Service, v *crypt.Vault) *Service {
+	return &Service{pool: pool, audit: audit, fields: fields, v: v}
 }
+
+// Vault is the service's vault, for the reports that read task content.
+func (s *Service) Vault() *crypt.Vault { return s.v }
 
 // History actions written to task_history.
 const (
@@ -38,19 +43,31 @@ const (
 	NtfNewTask = "NTF-01"
 )
 
+// historyContent are the keys of a history value that carry task content; they are
+// sealed, the rest (statuses, dates, ids) stays readable to SQL (D8).
+var historyContent = []string{"text", "basisDocNo", "custom"}
+
 // addHistory appends one line to a task's history. actor nil means the system.
-func addHistory(ctx context.Context, tx pgx.Tx, taskID int64, actor *int64, action string, executorID *int64, oldV, newV any, comment string) error {
-	enc := func(v any) []byte {
-		if v == nil {
+func addHistory(ctx context.Context, tx pgx.Tx, v *crypt.Vault, taskID int64, actor *int64, action string, executorID *int64, oldV, newV any, comment string) error {
+	enc := func(x any) []byte {
+		if x == nil {
 			return nil
 		}
-		b, _ := json.Marshal(v)
+		if m, ok := x.(map[string]any); ok {
+			sealed := make(map[string]any, len(m))
+			for k, val := range m {
+				sealed[k] = val
+			}
+			v.SealFields(crypt.HistoryValue, sealed, historyContent...)
+			x = sealed
+		}
+		b, _ := json.Marshal(x)
 		return b
 	}
 	_, err := tx.Exec(ctx,
 		`insert into task_history (task_id, actor_id, action, executor_id, old_value, new_value, comment)
 		 values ($1, $2, $3, $4, $5, $6, nullif($7, ''))`,
-		taskID, actor, action, executorID, enc(oldV), enc(newV), comment)
+		taskID, actor, action, executorID, enc(oldV), enc(newV), v.Seal(crypt.HistoryComment, comment))
 	return err
 }
 
@@ -71,7 +88,18 @@ func (s *Service) Send(ctx context.Context, p *auth.Principal, in Input, draftID
 	if err != nil {
 		return nil, err
 	}
-	customJSON, _ := json.Marshal(custom)
+	customIndex, err := s.fields.Index(ctx, custom)
+	if err != nil {
+		return nil, err
+	}
+	seriesCustom, err := s.v.SealJSON(crypt.SeriesCustom, custom)
+	if err != nil {
+		return nil, err
+	}
+	taskCustom, err := s.v.SealJSON(crypt.TaskCustom, custom)
+	if err != nil {
+		return nil, err
+	}
 
 	var taskID int64
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -142,7 +170,7 @@ func (s *Service) Send(ctx context.Context, p *auth.Principal, in Input, draftID
 				`insert into task_series (giver_id, doc_type_id, task_type_id, form_id, text, custom, distribution,
 				                          recurrence, interval_days, weekday, month_day, start_date, end_date, priority)
 				 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id`,
-				p.EmployeeID, c.DocTypeID, c.TaskTypeID, c.FormID, c.Text, customJSON, c.Distribution,
+				p.EmployeeID, c.DocTypeID, c.TaskTypeID, c.FormID, s.v.Seal(crypt.SeriesText, c.Text), seriesCustom, c.Distribution,
 				c.Recurrence, c.IntervalDays, c.weekday, c.monthDay, *c.start, c.end, c.Priority).Scan(&id); err != nil {
 				return err
 			}
@@ -159,10 +187,12 @@ func (s *Service) Send(ctx context.Context, p *auth.Principal, in Input, draftID
 
 		err = tx.QueryRow(ctx,
 			`insert into task (number, doc_type_id, task_type_id, form_id, text, basis_doc_no, basis_doc_date, custom,
-			                   giver_id, distribution, recurrence, due_date, series_id, series_seq, priority)
-			 values ($1, $2, $3, $4, $5, nullif($6, ''), $7, $8, $9, $10, $11, $12, $13, $14, $15) returning id`,
-			number, c.DocTypeID, c.TaskTypeID, c.FormID, c.Text, c.BasisDocNo, c.basisDate, customJSON,
-			p.EmployeeID, c.Distribution, c.Recurrence, c.due, seriesID, seriesSeq, c.Priority).Scan(&taskID)
+			                   giver_id, distribution, recurrence, due_date, series_id, series_seq, priority,
+			                   search_words, custom_index)
+			 values ($1, $2, $3, $4, $5, nullif($6, ''), $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) returning id`,
+			number, c.DocTypeID, c.TaskTypeID, c.FormID, s.v.Seal(crypt.TaskText, c.Text), s.v.Seal(crypt.TaskBasisDocNo, c.BasisDocNo),
+			c.basisDate, taskCustom, p.EmployeeID, c.Distribution, c.Recurrence, c.due, seriesID, seriesSeq, c.Priority,
+			s.v.Words(c.Text, c.BasisDocNo), customIndex).Scan(&taskID)
 		if err != nil {
 			return err
 		}
@@ -177,7 +207,7 @@ func (s *Service) Send(ctx context.Context, p *auth.Principal, in Input, draftID
 			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `update task_series set text = $2 where id = $1`, *seriesID, remapImages(c.Text, moved)); err != nil {
+			if _, err := tx.Exec(ctx, `update task_series set text = $2 where id = $1`, *seriesID, s.v.Seal(crypt.SeriesText, remapImages(c.Text, moved))); err != nil {
 				return err
 			}
 		}
@@ -198,7 +228,7 @@ func (s *Service) Send(ctx context.Context, p *auth.Principal, in Input, draftID
 				return err
 			}
 		}
-		if err := addHistory(ctx, tx, taskID, &p.EmployeeID, ActSent, nil, nil,
+		if err := addHistory(ctx, tx, s.v, taskID, &p.EmployeeID, ActSent, nil, nil,
 			map[string]any{"number": number, "executors": c.Executors, "dueDate": c.DueDate, "manualNumber": c.Number != nil}, ""); err != nil {
 			return err
 		}

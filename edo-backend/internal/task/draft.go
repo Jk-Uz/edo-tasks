@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"edo-backend/internal/auth"
+	"edo-backend/internal/crypt"
 	"edo-backend/internal/db"
 	"edo-backend/internal/httpx"
 	"edo-backend/internal/i18n"
@@ -50,15 +51,23 @@ func checkPayload(raw json.RawMessage) error {
 	return nil
 }
 
-func scanDraft(row pgx.Row) (*Draft, error) {
+// scanDraft reads a draft row and opens its sealed payload.
+func (s *Service) scanDraft(row pgx.Row) (*Draft, error) {
 	d := &Draft{}
-	var payload []byte
+	var payload string
 	err := row.Scan(&d.ID, &payload, &d.CreatedAt, &d.UpdatedAt)
-	d.Payload = payload
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, httpx.NotFound() // also when the draft belongs to someone else
 	}
-	return d, err
+	if err != nil {
+		return nil, err
+	}
+	plain, err := s.v.Open(crypt.DraftPayload, payload)
+	if err != nil {
+		return nil, err
+	}
+	d.Payload = json.RawMessage(plain)
+	return d, nil
 }
 
 const draftColumns = `id, payload, created_at, updated_at`
@@ -68,11 +77,11 @@ func (s *Service) Drafts(ctx context.Context, p *auth.Principal) ([]*Draft, erro
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Draft, error) { return scanDraft(r) })
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (*Draft, error) { return s.scanDraft(r) })
 }
 
 func (s *Service) Draft(ctx context.Context, p *auth.Principal, id int64) (*Draft, error) {
-	return scanDraft(s.pool.QueryRow(ctx, `select `+draftColumns+` from task_draft where id = $1 and author_id = $2`, id, p.EmployeeID))
+	return s.scanDraft(s.pool.QueryRow(ctx, `select `+draftColumns+` from task_draft where id = $1 and author_id = $2`, id, p.EmployeeID))
 }
 
 // draftFileIDs reads the file ids a draft's payload names; anything unreadable counts as none.
@@ -91,8 +100,8 @@ func (s *Service) CreateDraft(ctx context.Context, p *auth.Principal, payload js
 	var d *Draft
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		d, err = scanDraft(tx.QueryRow(ctx,
-			`insert into task_draft (author_id, payload) values ($1, $2) returning `+draftColumns, p.EmployeeID, []byte(payload)))
+		d, err = s.scanDraft(tx.QueryRow(ctx,
+			`insert into task_draft (author_id, payload) values ($1, $2) returning `+draftColumns, p.EmployeeID, s.v.Seal(crypt.DraftPayload, string(payload))))
 		if err != nil {
 			return err
 		}
@@ -108,9 +117,9 @@ func (s *Service) UpdateDraft(ctx context.Context, p *auth.Principal, id int64, 
 	var d *Draft
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		d, err = scanDraft(tx.QueryRow(ctx,
+		d, err = s.scanDraft(tx.QueryRow(ctx,
 			`update task_draft set payload = $3, updated_at = now() where id = $1 and author_id = $2 returning `+draftColumns,
-			id, p.EmployeeID, []byte(payload)))
+			id, p.EmployeeID, s.v.Seal(crypt.DraftPayload, string(payload))))
 		if err != nil {
 			return err
 		}

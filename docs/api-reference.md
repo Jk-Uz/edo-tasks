@@ -672,7 +672,7 @@ Only these keys can be read through `GET /settings` or written through `PUT /set
 | `file.allowed_types` | string[] | 1–50 items (`SET-EXTS`); each `^[a-z0-9]{1,10}$`, lower-case with no dot (`SET-EXT`, param `ext`) | `["pdf","doc","docx","xls","xlsx","ppt","pptx","jpg","jpeg","png","zip","rar"]` (zip and rar added by migration 21 to the existing list too) |
 | `branding.system_name` | object | `{"uz":…, "uz-Cyrl":…, "ru":…}`: `uz` required and non-empty, no other language keys, each value at most 500 bytes (`SET-NAME`) | `{"uz":"EDO Topshiriqlar","uz-Cyrl":"ЭДО Топшириқлар","ru":"ЭДО Поручения"}` |
 | `telegram.enabled` | boolean | Must be a JSON boolean (`SET-BOOL`) | `false` |
-| `telegram.detail_level` | string | `MINIMAL` or `FULL` (`SET-TEXT` / `SET-DETAIL`). `FULL` adds up to 300 characters of the task text to Telegram messages. | `"MINIMAL"` |
+| `telegram.detail_level` | string | `MINIMAL` or `FULL` (`SET-TEXT` / `SET-DETAIL`). **Has no effect since data encryption:** both send the notice and a link only, never the task text. Kept so existing clients keep working; may be removed later. | `"MINIMAL"` |
 | `telegram.bot_token` | string (secret) | `""` (removes the token) or `^[0-9]{5,15}:[A-Za-z0-9_-]{20,100}$` (`SET-TEXT` / `SET-TOKEN`). Stored encrypted. | not seeded |
 
 `branding.logo_file_id` also lives in `system_setting`, but it is managed only through the logo endpoints. It is not listed by `GET /settings` and cannot be set with `PUT`.
@@ -2338,7 +2338,7 @@ Paged list of the tasks the caller may see, with filters and sorting.
 | `to` | date | deadline on or before |
 | `sentFrom` | date | sent on or after this day (in the `app.timezone` setting, default `Asia/Tashkent`) |
 | `sentTo` | date | sent on or before this day (same time zone) |
-| `q` | string | case-insensitive substring of the number or the text (`%`, `_`, `\` are literal). Note: matched against the raw text, including `[[img:…]]` markers |
+| `q` | string | the number: case-insensitive substring (`%`, `_`, `\` literal). The text and the basis document number: **whole words and word beginnings**, every word of `q` must match (AND), case-insensitive, Uzbek Cyrillic and Latin interchangeable, apostrophes ignored, letters and digits separate words (`№45-B` is found by `45`); not the middle of a word; `[[img:…]]` markers are not searchable. A task matches when the number matches **or** all words do (docs/data-encryption.md, D17) |
 | `sort` | string | `dueDate` (default; nulls last, then id desc), `-dueDate`, `sentAt`, `-sentAt`, `number`; anything else → 400 |
 | `cf.<code>` | string | custom-field filter, e.g. `cf.priority=HIGH`. The field must be marked filterable (inactive fields included). `MULTI_SELECT`: the stored list contains the value; other types: text equality with the stored value (`BOOLEAN` → `true`/`false`). Only the first value of a repeated parameter is used |
 
@@ -3596,7 +3596,7 @@ Parsed by `task.FilterFromQuery` for every endpoint in this section and validate
 | `to` | date | due date ≤ | `YYYY-MM-DD`; else 400 |
 | `sentFrom` | date | period start: sent on or after this day (00:00 in `app.timezone`) | `YYYY-MM-DD`; else 400 |
 | `sentTo` | date | period end: sent on or before this day (inclusive, `< day+1` in `app.timezone`) | `YYYY-MM-DD`; else 400 |
-| `q` | string | case-insensitive substring of the task number or text (`%`, `_`, `\` taken literally) | trimmed; empty = ignored |
+| `q` | string | the number: case-insensitive substring (`%`, `_`, `\` literal). The text and the basis document number: **whole words and word beginnings**, every word of `q` must match (AND), case-insensitive, Uzbek Cyrillic and Latin interchangeable, apostrophes ignored, letters and digits separate words (`№45-B` is found by `45`); not the middle of a word; `[[img:…]]` markers are not searchable. A task matches when the number matches **or** all words do (docs/data-encryption.md, D17) | trimmed; empty = ignored |
 | `mine` | bool | only tasks where the reader is an active executor (any role, `CO` included) | only `true` enables |
 | `needsReassign` | bool | only tasks flagged `needs_reassign` | only `true` enables |
 | `awaitingReview` | bool | only open tasks with at least one active executor in status `RESULT_SUBMITTED` | only `true` enables |

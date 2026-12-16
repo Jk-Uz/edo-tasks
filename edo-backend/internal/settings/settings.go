@@ -164,6 +164,8 @@ var validators = map[string]func(json.RawMessage) error{
 		}
 		return nil
 	}),
+	// Still accepted, so the settings screen keeps working, but it changes nothing: the
+	// task text never goes to Telegram, only the notice and a link (data-encryption.md, D36).
 	KeyTelegramDetail: str(func(s string) error {
 		if s != "MINIMAL" && s != "FULL" {
 			return bad("SET-DETAIL")

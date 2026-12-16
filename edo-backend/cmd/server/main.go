@@ -17,6 +17,8 @@ import (
 
 	"edo-backend/internal/auth"
 	"edo-backend/internal/config"
+	"edo-backend/internal/convert"
+	"edo-backend/internal/crypt"
 	"edo-backend/internal/db"
 	"edo-backend/internal/file"
 	"edo-backend/internal/history"
@@ -55,6 +57,24 @@ func run() error {
 		return err
 	}
 
+	// The task content is encrypted (docs/data-encryption.md). Without the master key, or
+	// with one that does not open the data keys, the backend does not start (D26).
+	master, err := crypt.ParseMasterKey(os.Getenv(crypt.MasterKeyEnv))
+	if err != nil {
+		return err
+	}
+	vault, err := crypt.Load(ctx, pool, master)
+	if err != nil {
+		return err
+	}
+	store, err := file.NewStorage(ctx, cfg.Files)
+	if err != nil {
+		return err
+	}
+	if err := convert.Run(ctx, pool, vault, store); err != nil {
+		return err
+	}
+
 	audit := history.NewAudit(pool)
 	box, err := secret.New(cfg.Auth.SecretKey)
 	if err != nil {
@@ -72,17 +92,13 @@ func run() error {
 	}
 
 	tg := telegram.NewService(pool, box, nil, cfg.Telegram.APIURL, cfg.Auth.PublicURL)
-	store, err := file.NewStorage(ctx, cfg.Files)
-	if err != nil {
-		return err
-	}
 	var scanner file.Scanner
 	if cfg.Files.ClamAV != "" {
 		scanner = &file.ClamAV{Addr: cfg.Files.ClamAV}
 	} else {
 		slog.Info("files.clamav is not set: uploaded files are not scanned for viruses")
 	}
-	files := file.NewService(pool, store, scanner, audit)
+	files := file.NewService(pool, store, scanner, audit, vault)
 	if cfg.Jobs.Enabled {
 		every := cfg.Jobs.Every
 		if every <= 0 {
@@ -104,6 +120,7 @@ func run() error {
 			Session:  cfg.Auth.Session,
 			Audit:    audit,
 			Box:      box,
+			Vault:    vault,
 			Telegram: tg,
 			Files:    files,
 			Version:  cfg.App.Version,

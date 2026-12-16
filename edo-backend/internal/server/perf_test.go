@@ -12,6 +12,10 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"edo-backend/internal/crypt"
 )
 
 const perfTasks = 10000
@@ -28,15 +32,38 @@ func TestListPerformance(t *testing.T) {
 	// done, executors spread over three units (one in a subordinate organisation).
 	start := time.Now()
 	if _, err := w.e.pool.Exec(ctx, `
-		insert into task (number, doc_type_id, task_type_id, form_id, text, giver_id, distribution, recurrence,
+		insert into task (number, doc_type_id, task_type_id, form_id, giver_id, distribution, recurrence,
 		                  due_date, sent_at, completed_at, completed_late)
 		select 'PERF-' || g, s.doc_type_id, s.task_type_id, s.form_id,
-		       'Yuklama sinovi topshirig''i ' || g || case when g % 97 = 0 then ' maxsus kalit' else '' end,
 		       s.giver_id, 'EQUAL', 'ONCE',
 		       current_date - 60 + (g % 121), now() - (g % 90) * interval '1 day',
 		       case when g % 3 = 0 then now() end, g % 6 = 0
 		  from task s, generate_series(1, $2::int) g
 		 where s.id = $1`, seed.ID, perfTasks); err != nil {
+		t.Fatal(err)
+	}
+	// The texts are sealed, with their search words, as the backend writes them.
+	rows, err := w.e.pool.Query(ctx, `select id, substr(number, 6)::int from task where number like 'PERF-%'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := &pgx.Batch{}
+	for rows.Next() {
+		var id int64
+		var g int
+		if err := rows.Scan(&id, &g); err != nil {
+			t.Fatal(err)
+		}
+		text := fmt.Sprintf("Yuklama sinovi topshirig'i %d", g)
+		if g%97 == 0 {
+			text += " maxsus kalit"
+		}
+		batch.Queue(`update task set text = $2, search_words = $3 where id = $1`, id, w.e.vault.Seal(crypt.TaskText, text), w.e.vault.Words(text))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.e.pool.SendBatch(ctx, batch).Close(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.e.pool.Exec(ctx, `
