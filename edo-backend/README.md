@@ -162,11 +162,11 @@ Needs Go 1.26+ and PostgreSQL 18.
 
 ```
 # database "edo" owned by user "edo" must exist
-export EDO_DATA_MASTER_KEY=$(openssl rand -base64 32)   # once; keep it, see below
+export EDO_DATA_MASTER_KEY=$(openssl rand -hex 32)   # once; keep it, see below
 DB_PASSWORD=...  EDO_ADMIN_LOGIN=admin  EDO_ADMIN_PASSWORD=...  AUTH_COOKIE_SECURE=false  go run ./cmd/server
 ```
 
-**Encryption.** Task content (texts, results, comments, files, custom values, drafts, history) is stored encrypted ([../docs/data-encryption.md](../docs/data-encryption.md)). The server and `cmd/devseed` need `EDO_DATA_MASTER_KEY`: 32 random bytes, base64 or 64 hex digits. It is never in the configuration files. The first start makes the data keys and wraps them with it; later starts refuse a missing or different key. Losing it loses the data of that database, so keep the key of a local database next to its password. A database that holds content from before encryption is converted at the first start (log line `crypt: conversion finished`). The integration tests make their own keys.
+**Encryption.** Task content (texts, results, comments, files, custom values, drafts, history) is stored encrypted ([../docs/data-encryption.md](../docs/data-encryption.md)). The server and `cmd/devseed` need `EDO_DATA_MASTER_KEY`: 32 random bytes, base64 or 64 hex digits; how to make and set the keys: [deploy/MASTER-KEYS.md](deploy/MASTER-KEYS.md). It is never in the configuration files. The first start makes the data keys and wraps them with it; later starts refuse a missing or different key. Losing it loses the data of that database, so keep the key of a local database next to its password. A database that holds content from before encryption is converted at the first start (log line `crypt: conversion finished`). The integration tests make their own keys.
 
 Or with Docker: copy `deploy/.env.example` to `deploy/.env`, set the passwords, then
 

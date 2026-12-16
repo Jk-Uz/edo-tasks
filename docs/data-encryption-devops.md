@@ -15,10 +15,10 @@ One key for staging, a different one for production. Never reuse one for the oth
 On a trusted machine (not the CI runner, not a shared server):
 
 ```bash
-openssl rand -base64 32
+openssl rand -hex 32
 ```
 
-Run it twice. Each result is a 44-character string ending in `=`. If GitLab refuses to mask a base64 value, use `openssl rand -hex 32` instead (64 characters); the backend accepts either form.
+Run it twice. Each result is 64 hex digits, which GitLab can always mask (base64 from `openssl rand -base64 32` is accepted too). A step-by-step guide, with a PowerShell command for Windows, is in the backend repository: `deploy/MASTER-KEYS.md`.
 
 Don't paste the keys into chat, tickets, e-mail or wiki pages.
 
@@ -105,7 +105,7 @@ They have to be **changed**, not just moved, because the old values stay in the 
 
 | When | What |
 |---|---|
-| Someone who knew the production key leaves | Rotate the master key: generate a new one, tell us. We run the re-wrap (D30), which takes seconds and needs no outage. Then new sealed copies. |
-| Yearly | Same master key rotation. |
+| Someone who knew the production key leaves | Master key rotation (D30) re-wraps the data keys in seconds without an outage, but it is **not built yet**. Tell us; we build it when first needed. Then new sealed copies. |
+| Yearly | Same master key rotation, once built. |
 | Restoring production from a backup | First get the master key from a sealed copy; then restore; then start. Without the key the restored database is unreadable. |
-| A database dump may have leaked | Tell the team lead and us at once; we rotate the data keys (D29). |
+| A database dump may have leaked | Tell the team lead and us at once. Data key rotation (D29) is not built yet either. |
